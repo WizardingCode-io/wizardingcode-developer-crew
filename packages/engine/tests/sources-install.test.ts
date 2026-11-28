@@ -504,7 +504,9 @@ test(`${ITEM} AC-12: crew sources backend --project prints each row's state afte
       "",
     ].join("\n"),
   );
-  const made = sourcesCommand(root, ["backend"], { project: { cwd: laravelSentryAndFastapi() } });
+  const made = sourcesCommand(root, ["backend"], {
+    project: { cwd: laravelSentryAndFastapi(), claudeFolder: null },
+  });
   expect(made.text.split("\n").slice(3, 13)).toEqual([
     "rows for this project's frameworks:",
     "| PHP | Laravel's own package | a page | `composer require x/y` |",

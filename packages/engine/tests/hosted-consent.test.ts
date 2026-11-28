@@ -62,7 +62,7 @@ function ownRoot(given: Partial<Record<Team, string>>): string {
 const project = () => makeRepo({ "README.md": "x\n" });
 const linesOf = (answer: { text: string }) => answer.text.split("\n");
 const form = (root: string, team: string, cwd: string) =>
-  linesOf(sourcesCommand(root, [team], { project: { cwd } }));
+  linesOf(sourcesCommand(root, [team], { project: { cwd, claudeFolder: null } }));
 /** The lines printed under the row that holds a text, to the next row, heading or count. */
 function under(lines: readonly string[], holds: string): string[] {
   const at = lines.findIndex((line) => line.startsWith("| ") && line.includes(holds));
@@ -104,7 +104,7 @@ test(`${ITEM} AC-7: a consent is recorded for a row held only for being hosted, 
   const cwd = project();
   const root = ownRoot({ qa: QA });
   const record = (flags: Record<string, string>, at = AT) =>
-    recordSourcesCommand(root, ["qa"], flags, cwd, at);
+    recordSourcesCommand(root, ["qa"], flags, cwd, at, null);
   // The refusals of its own, before anything is recorded.
   expect(record({ consented: "https://a.test/plain" })).toEqual(refused(NOT_HOSTED));
   expect(record({ consented: "https://a.test/beta" })).toEqual(refused(NOT_HOSTED));
@@ -205,6 +205,7 @@ test(`${ITEM} AC-8: a consent of the row's own team lifts the hosted hold and no
   plant(alone, "qa", ONE, "installed");
   expect(under(form(only, "qa", alone), "| Hosted one |")).toEqual([
     "  install: installed, recorded on 2026-11-26",
+    "    version: not told, the row's lines install no Claude Code plugin",
     NO_ENTRY,
   ]);
   expect(counts(form(only, "qa", alone))).toBe("ready: 2 rows; held: 6 rows");
@@ -256,7 +257,7 @@ test(`${ITEM} AC-8: the backend's form lifts its own row by a consent, and never
   const cwd = laravel();
   const root = backendRoot(READY, "a server of the stack, hosted");
   const record = (flags: Record<string, string>) =>
-    recordSourcesCommand(root, ["backend"], flags, cwd, AT);
+    recordSourcesCommand(root, ["backend"], flags, cwd, AT, null);
   const PAGE = "https://b.test/php";
   expect(under(form(root, "backend", cwd), "| PHP |")).toEqual([HOSTED, offer("backend", PAGE)]);
   expect(under(form(root, "backend", cwd), "| Errors in production: Sentry |")).toEqual([
@@ -278,7 +279,7 @@ test(`${ITEM} AC-8: the backend's form lifts its own row by a consent, and never
   const tokened = backendRoot("`npx skills add a/b --token x`", "a server of the stack, hosted");
   const other = laravel();
   expect(under(form(tokened, "backend", other), "| PHP |")).toEqual([HOSTED]);
-  expect(recordSourcesCommand(tokened, ["backend"], { consented: PAGE }, other, AT)).toEqual(
+  expect(recordSourcesCommand(tokened, ["backend"], { consented: PAGE }, other, AT, null)).toEqual(
     refused(stillHeld(TOKEN)),
   );
   plant(other, "backend", PAGE, "consented", ["npx skills add a/b --token x"]);
@@ -301,7 +302,7 @@ test(`${ITEM} AC-9: each team's row takes its own consent, and a lifted row is r
     ]),
   });
   const record = (team: string, flags: Record<string, string>, at = AT) =>
-    recordSourcesCommand(root, [team], flags, cwd, at);
+    recordSourcesCommand(root, [team], flags, cwd, at, null);
   const held = `  install: held, ${OTHER_TEAM}`;
   // A row ready by its own cells is held by the other team's hosted row at its page.
   expect(under(form(root, "qa", cwd), "| Ready by itself |")).toEqual([held]);
@@ -337,11 +338,12 @@ test(`${ITEM} AC-9: each team's row takes its own consent, and a lifted row is r
   ]);
   expect(under(form(root, "qa", cwd), "| Ours |")).toEqual([
     "  install: installed, recorded on 2026-11-27",
+    "    version: not told, the row's lines install no Claude Code plugin",
     NO_ENTRY,
   ]);
   // With no consent, a hosted row is not recorded as installed.
   const fresh = project();
-  expect(recordSourcesCommand(root, ["qa"], { installed: SHARED }, fresh, AT)).toEqual(
+  expect(recordSourcesCommand(root, ["qa"], { installed: SHARED }, fresh, AT, null)).toEqual(
     refused("not recorded: the row is held, hosted, so what a session asks leaves the machine"),
   );
 });
@@ -446,7 +448,9 @@ test(`${ITEM} AC-13: the hook asks for a consent in every policy, a word it cann
 });
 
 test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the ADR say the third flag`, async () => {
-  expect(recordSourcesCommand(pluginRoot(), ["qa"], {}, project(), AT)).toEqual(refused(USAGE));
+  expect(recordSourcesCommand(pluginRoot(), ["qa"], {}, project(), AT, null)).toEqual(
+    refused(USAGE),
+  );
   expect(LAST_LINE).toBe(
     "Nothing is installed by this command. A row's install line is what its page gave on the day its definition names. The session installs, a row at a time: only a row that crew sources <team> --project calls ready, after the person's own yes in that session, where its page read again still gives the same line; a row held for being hosted, after the person's own consent recorded with crew sources <team> --consented <page>; with nobody present, nothing (ADR 0025).",
   );
@@ -484,6 +488,7 @@ test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the A
     "Amendment of 2026-11-26 (item 2026-11-26-002)",
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
+    "Amendment of 2026-11-28 (item 2026-11-28-002)",
   ]);
   for (const said of [
     "--consented <page>",

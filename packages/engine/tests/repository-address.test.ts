@@ -112,7 +112,7 @@ const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 test(`${ITEM} AC-6: the three rows of the real declarations are ready, and no row is hosted by a repository's address alone`, () => {
   const cwd = makeRepo({ "README.md": "x\n" });
   const form = (team: string) =>
-    sourcesCommand(pluginRoot(), [team], { project: { cwd } }).text.split("\n");
+    sourcesCommand(pluginRoot(), [team], { project: { cwd, claudeFolder: null } }).text.split("\n");
   for (const [team, page] of PAGES) {
     const lines = form(team);
     const at = lines.findIndex((l) => l.startsWith("| ") && cells(l)[2] === page);
@@ -135,6 +135,7 @@ test(`${ITEM} AC-6: the three rows of the real declarations are ready, and no ro
         { consented: page },
         cwd,
         "2026-11-26T10:00:00.000Z",
+        null,
       ),
     ).toEqual({ code: 1, text: "not recorded: the row is not held for being hosted" });
   }
@@ -182,6 +183,7 @@ test(`${ITEM} AC-7: ADR 0025 ends with the amendment that says what the hosted o
   expect(later.map((part) => part.split("\n")[0])).toEqual([
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
+    "Amendment of 2026-11-28 (item 2026-11-28-002)",
   ]);
   for (const said of [
     "`https://github.com/<owner>/<repo>`",

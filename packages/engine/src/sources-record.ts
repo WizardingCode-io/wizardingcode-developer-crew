@@ -5,6 +5,12 @@
 
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
+import {
+  PLUGIN_COMMIT,
+  PLUGIN_SCOPES,
+  PLUGIN_VERSION,
+  type PluginScope,
+} from "./claude-plugins.ts";
 import { ensureDir, readRegular, writeText } from "./fs.ts";
 import { TEAMS } from "./team.ts";
 
@@ -21,6 +27,16 @@ export interface SourceEntry {
   at: string;
   /** The row's install lines as the declaration held them when it was recorded. */
   lines: string[];
+  /** On an install, each Claude Code plugin the lines installed, with what Claude Code's record held of it. */
+  plugins?: RecordedPlugin[];
+}
+
+/** A plugin of an installed row, with the version and the commit Claude Code's record held of it when it was recorded. */
+export interface RecordedPlugin {
+  plugin: string;
+  scope: PluginScope;
+  version: string;
+  commit: string | null;
 }
 
 /** The record's name as the commands print it. */
@@ -33,6 +49,13 @@ const MAX_TEXT = 2000;
 const VERSION = 1;
 const AT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const ENTRY_KEYS: readonly string[] = ["team", "page", "decision", "at", "lines"];
+/** The keys of an installed entry that records its plugins (item 2026-11-28-002). */
+const PLUGIN_ENTRY_KEYS: readonly string[] = [...ENTRY_KEYS, "plugins"];
+const PLUGIN_KEYS: readonly string[] = ["plugin", "scope", "version", "commit"];
+const MAX_PLUGINS = 20;
+const MAX_PLUGIN_NAME = 200;
+/** A plugin as a line names it: a name, an `@` and a marketplace's name. */
+const PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function sourcesRecordFile(root: string): string {
   return join(root, ".crew", "local", "sources.json");
@@ -72,11 +95,40 @@ function isTime(value: unknown): value is string {
 const sameKeys = (value: object, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 
+function isRecordedPlugin(value: unknown): value is RecordedPlugin {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!sameKeys(value, PLUGIN_KEYS)) return false;
+  const { plugin, scope, version, commit } = value as Record<string, unknown>;
+  return (
+    typeof plugin === "string" &&
+    plugin.length <= MAX_PLUGIN_NAME &&
+    PLUGIN_NAME.test(plugin) &&
+    PLUGIN_SCOPES.includes(scope as PluginScope) &&
+    typeof version === "string" &&
+    PLUGIN_VERSION.test(version) &&
+    (commit === null || (typeof commit === "string" && PLUGIN_COMMIT.test(commit)))
+  );
+}
+
+/** Whether an entry's `plugins` is as the recorder writes it: on an install alone, one to twenty plugins of their shape. */
+function pluginsFit(entry: Record<string, unknown>): boolean {
+  if (!Object.hasOwn(entry, "plugins")) return true;
+  const { plugins } = entry;
+  return (
+    entry.decision === "installed" &&
+    Array.isArray(plugins) &&
+    plugins.length >= 1 &&
+    plugins.length <= MAX_PLUGINS &&
+    plugins.every(isRecordedPlugin)
+  );
+}
+
 function isEntry(value: unknown): value is SourceEntry {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  if (!sameKeys(value, ENTRY_KEYS)) return false;
+  if (!sameKeys(value, ENTRY_KEYS) && !sameKeys(value, PLUGIN_ENTRY_KEYS)) return false;
   const entry = value as Record<string, unknown>;
   return (
+    pluginsFit(entry) &&
     typeof entry.team === "string" &&
     Object.hasOwn(TEAMS, entry.team) &&
     isText(entry.page) &&
@@ -135,7 +187,13 @@ export type Recorded =
  */
 export function recordSourceRow(
   root: string,
-  row: { team: string; page: string; decision: SourceDecision; lines: readonly string[] },
+  row: {
+    team: string;
+    page: string;
+    decision: SourceDecision;
+    lines: readonly string[];
+    plugins?: readonly RecordedPlugin[];
+  },
   at: string,
 ): Recorded {
   // A folder at the file's own name cannot be replaced by the write's rename.
@@ -147,6 +205,7 @@ export function recordSourceRow(
     decision: row.decision,
     at,
     lines: [...row.lines],
+    ...(row.plugins === undefined ? {} : { plugins: row.plugins.map((plugin) => ({ ...plugin })) }),
   };
   if (!isEntry(entry)) return { ok: false, why: "bounds" };
   const read = readSourcesRecord(root);

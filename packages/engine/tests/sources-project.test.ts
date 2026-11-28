@@ -322,7 +322,9 @@ test(`${ITEM} AC-16: a project with no target says so, a heading with no row say
   const sub = await cliIo(join(crewOnly, "sub"), testEnv())("sources", "backend", "--project");
   expect(sub.out.trimEnd().split("\n")).toEqual([BACKEND, NO_PROJECT, LAST_LINE]);
   // In the folder that holds .crew itself the project is read.
-  const atCrew = sourcesCommand(pluginRoot(), ["backend"], { project: { cwd: crewOnly } });
+  const atCrew = sourcesCommand(pluginRoot(), ["backend"], {
+    project: { cwd: crewOnly, claudeFolder: null },
+  });
   expect(atCrew.text.split("\n")[1]).toBe("this project: php (laravel)");
 });
 
@@ -407,7 +409,7 @@ test(`${ITEM} AC-6: crew sources backend --project writes nothing, with no .crew
       "",
     ].join("\n"),
   );
-  const answer = sourcesCommand(made, ["backend"], { project: { cwd: root } });
+  const answer = sourcesCommand(made, ["backend"], { project: { cwd: root, claudeFolder: null } });
   expect(answer.code).toBe(0);
   expect(answer.text.split("\n")).toEqual([
     join(made, "teams", "backend.md"),

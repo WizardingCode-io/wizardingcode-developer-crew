@@ -301,7 +301,9 @@ export function testEnv(): NodeJS.ProcessEnv {
   // A suite run under Claude Code inherits the plugin's variables, which would turn the pack
   // discovery on in every fixture (SP6 Task 2, round 3): a test that wants them sets them.
   delete env.CLAUDE_PLUGIN_ROOT;
-  delete env.CLAUDE_CONFIG_DIR;
+  // Claude Code's configuration folder is the fixture's own, so no test reads the person's record of
+  // installed plugins (item 2026-11-28-002); a test that plants one under a HOME names its folder.
+  env.CLAUDE_CONFIG_DIR = join(home, "claude-config");
   return env;
 }
 

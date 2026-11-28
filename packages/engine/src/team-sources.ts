@@ -4,6 +4,13 @@
 // sections and tables, and answers `crew sources`. Nothing here installs or writes.
 
 import { join } from "node:path";
+import {
+  type InstalledPlugins,
+  installedPlugin,
+  PLUGIN_SCOPES,
+  type PluginScope,
+  readInstalledPlugins,
+} from "./claude-plugins.ts";
 import { FRAMEWORKS, frameworkIds, NOT_IN_A_MANIFEST } from "./detect/frameworks.ts";
 import { detectTargets } from "./detect/index.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
@@ -11,6 +18,7 @@ import { TOOLS, toolIds } from "./detect/tools.ts";
 import { readRegular } from "./fs.ts";
 import { findRoot } from "./paths.ts";
 import {
+  type RecordedPlugin,
   readSourcesRecord,
   recordSourceRow,
   SOURCES_RECORD_NAME,
@@ -484,6 +492,51 @@ function formsOf(lines: readonly string[]): InstallForm[] | null {
   return forms;
 }
 
+/** A plugin a line installs, with the scope it is installed at. */
+export interface RowPlugin {
+  plugin: string;
+  scope: PluginScope;
+}
+
+const PLUGIN_INSTALL = "claude plugin install ";
+const PROMPT_INSTALL = "/plugin install ";
+const PLUGIN_ID = new RegExp(`^${PROMPT_NAME}@${PROMPT_NAME}$`);
+
+/** The plugin a `claude plugin install` line installs: its one `<name>@<name>` and at most one scope option with its value; `not read` for any other word. */
+function commandPlugin(line: string): RowPlugin | "not read" {
+  const words = line.slice(PLUGIN_INSTALL.length).split(" ");
+  let scope: PluginScope | undefined;
+  const names: string[] = [];
+  for (let at = 0; at < words.length; at++) {
+    const word = words[at] ?? "";
+    if (word !== "--scope" && word !== "-s") {
+      names.push(word);
+      continue;
+    }
+    const value = PLUGIN_SCOPES.find((known) => known === words[at + 1]);
+    if (scope !== undefined || value === undefined) return "not read";
+    scope = value;
+    at++;
+  }
+  const [plugin = "", ...more] = names;
+  if (more.length > 0 || !PLUGIN_ID.test(plugin)) return "not read";
+  return { plugin, scope: scope ?? "user" };
+}
+
+/**
+ * The plugins a row's lines install, in their order (item 2026-11-28-002): a prompt line that is read
+ * installs its plugin at the project's scope, as its `runs` line does; a `claude plugin install` line
+ * at its scope option's, else at Claude Code's default, the user's; `not read` for a `claude plugin
+ * install` line of another shape. Every other line installs no plugin.
+ */
+export function pluginsOf(lines: readonly string[]): (RowPlugin | "not read")[] {
+  return lines.flatMap((line): (RowPlugin | "not read")[] => {
+    if (promptLine(line)?.form.form === PLUGIN_INSTALL.trim())
+      return [{ plugin: line.slice(PROMPT_INSTALL.length), scope: "project" }];
+    return line.startsWith(PLUGIN_INSTALL) ? [commandPlugin(line)] : [];
+  });
+}
+
 /** The package that alone shows a tool in a stack: undefined where the tool has a second sign, of any kind. */
 function onlyPackageOf(tool: (typeof TOOLS)[number], stack: string): string | undefined {
   const signs = Object.hasOwn(tool.stacks, stack) ? tool.stacks[stack] : undefined;
@@ -722,6 +775,52 @@ function consentOffered(row: StatedRow): boolean {
   );
 }
 
+/** Where a later read finds what is installed: the project's root and Claude Code's record, read once for the command. */
+interface InstalledNow {
+  root: string;
+  claude: InstalledPlugins;
+}
+
+const commitText = (commit: string | null) =>
+  commit === null ? "no commit given by Claude Code" : `commit ${commit}`;
+const versionText = (held: { version: string; commit: string | null }) =>
+  `version ${held.version}, ${commitText(held.commit)}`;
+const pluginHead = (plugin: RecordedPlugin) =>
+  `plugin ${plugin.plugin} at the ${plugin.scope} scope:`;
+const NO_PLUGIN_VERSION = "version: not told, the row's lines install no Claude Code plugin";
+
+/** The line a recorded plugin prints at a later read, by what Claude Code's record holds of it now. */
+function pluginNowLine(
+  plugin: RecordedPlugin,
+  now: { plugins: Record<string, unknown> },
+  root: string,
+): string {
+  const held = installedPlugin(now, plugin.plugin, plugin.scope, root);
+  const was = `${pluginHead(plugin)} recorded at ${versionText(plugin)}; Claude Code's record`;
+  if (held === "absent") return `    ${was} no longer holds it for this project`;
+  if (held === "odd") return `    ${was} holds it in a form the engine does not read`;
+  if (held.version === plugin.version && held.commit === plugin.commit)
+    return `    ${pluginHead(plugin)} ${versionText(plugin)}, as recorded`;
+  return `    ${was} now holds ${versionText(held)}`;
+}
+
+/** The lines under a row recorded as installed with its own lines: what is installed now of each plugin it recorded, or why no version is told. */
+function versionLines(entry: SourceEntry, cells: readonly string[], now: InstalledNow): string[] {
+  if (entry.plugins !== undefined) {
+    const { claude } = now;
+    if (claude === "unread")
+      return [
+        "    what is installed now is not told: Claude Code's record of installed plugins could not be read",
+      ];
+    return entry.plugins.map((plugin) => pluginNowLine(plugin, claude, now.root));
+  }
+  if (pluginsOf(installSpans(cells)).length > 0)
+    return [
+      "    version: not recorded; the install was recorded before the engine recorded versions",
+    ];
+  return [`    ${NO_PLUGIN_VERSION}`];
+}
+
 /** The entry a record holds for a row of a team's, by the row's page. */
 function entryOf(
   entries: readonly SourceEntry[],
@@ -741,6 +840,7 @@ function entryOf(
 function stateLines(
   row: StatedRow,
   entries: readonly SourceEntry[],
+  now: InstalledNow,
   team: string = PROJECT_TEAM,
 ): string[] {
   if (consentOffered(row))
@@ -759,7 +859,10 @@ function stateLines(
   const entry = recorded?.decision === "consented" ? undefined : recorded;
   if (entry === undefined) return installLines(row.install);
   if (sameLines(entry.lines, installSpans(row.cells)))
-    return [`  install: ${entry.decision}, recorded on ${dayOf(entry)}`];
+    return [
+      `  install: ${entry.decision}, recorded on ${dayOf(entry)}`,
+      ...(entry.decision === "installed" ? versionLines(entry, row.cells, now) : []),
+    ];
   const [, ...notes] = installLines(row.install);
   return [
     `  install: ready, its line changed since it was recorded as ${entry.decision} on ${dayOf(entry)}`,
@@ -772,12 +875,15 @@ function projectRowLines(
   declaration: string,
   targets: readonly Target[],
   entries: readonly SourceEntry[],
+  now: InstalledNow,
 ): string[] {
   const rows = projectRows(declaration, targets, entries);
   const of = (mark: RowMark) => rows.filter((row) => row.mark === mark);
   const orNone = (lines: string[]) => (lines.length ? lines : ["  none"]);
   const printed = (mark: RowMark) =>
-    orNone(of(mark).flatMap((row) => [declarationLine(row.line), ...stateLines(row, entries)]));
+    orNone(
+      of(mark).flatMap((row) => [declarationLine(row.line), ...stateLines(row, entries, now)]),
+    );
   const held = installLines({ state: "held", reason: ERROR_SERVICE_HOLD });
   return [
     "rows for this project's frameworks:",
@@ -797,7 +903,7 @@ function projectRowLines(
 }
 
 /** The lines of `crew sources backend --project`, after the declaration's path. The two short answers hold nothing of a project's rows nor of its record. */
-function projectLines(declaration: string, cwd: string): string[] {
+function projectLines(declaration: string, cwd: string, claudeFolder: string | null): string[] {
   const project = detectedProject(cwd);
   if (project === null) return [NO_PROJECT];
   if (project.targets.length === 0)
@@ -807,7 +913,10 @@ function projectLines(declaration: string, cwd: string): string[] {
   const record = readSourcesRecord(project.root);
   return [
     ...describedProject(project.targets),
-    ...projectRowLines(declaration, project.targets, record.entries),
+    ...projectRowLines(declaration, project.targets, record.entries, {
+      root: project.root,
+      claude: readInstalledPlugins(claudeFolder),
+    }),
     ...(record.unread ? [UNREAD_RECORD] : []),
   ];
 }
@@ -918,18 +1027,20 @@ function teamProjectLines(
   team: string,
   declaration: string,
   cwd: string,
+  claudeFolder: string | null,
 ): string[] | { refused: string } {
   const project = detectedProject(cwd);
   if (project === null) return [NO_PROJECT];
   const record = readSourcesRecord(project.root);
   const rows = teamRows(root, team, declaration, record.entries);
   if ("refused" in rows) return rows;
+  const now = { root: project.root, claude: readInstalledPlugins(claudeFolder) };
   const lines: string[] = [];
   let section = 0;
   for (const row of rows) {
     if (row.section !== section) lines.push(`${declarationLine(row.heading.replace(/^#+ /, ""))}:`);
     section = row.section;
-    lines.push(declarationLine(row.line), ...stateLines(row, record.entries, team));
+    lines.push(declarationLine(row.line), ...stateLines(row, record.entries, now, team));
     // Whether the project shows the row's tool is said of a row a session may install, and of no other.
     if (row.install.state === "ready")
       lines.push(rowProjectLine(row.cells[2] ?? "", project.root, project.targets));
@@ -985,6 +1096,48 @@ function recordedRow(
   return row;
 }
 
+/**
+ * What Claude Code's record holds of each plugin a row's lines install, for an install's record
+ * (item 2026-11-28-002): none where the lines install no plugin; refused, by the first plugin in the
+ * lines' order it does not show, where a plugin line is of a shape the engine does not read or the
+ * record cannot be read.
+ */
+function shownPlugins(
+  lines: readonly string[],
+  root: string,
+  claudeFolder: string | null,
+): { plugins?: RecordedPlugin[] } | { refused: string } {
+  const found = pluginsOf(lines);
+  if (found.length === 0) return {};
+  const wanted = found.filter((plugin): plugin is RowPlugin => plugin !== "not read");
+  if (wanted.length < found.length)
+    return {
+      refused:
+        "not recorded: a line of the row installs a plugin in a form the engine does not read",
+    };
+  const claude = readInstalledPlugins(claudeFolder);
+  if (claude === "unread")
+    return {
+      refused:
+        "not recorded: Claude Code's record of installed plugins (plugins/installed_plugins.json in its configuration folder) could not be read",
+    };
+  const plugins: RecordedPlugin[] = [];
+  for (const want of wanted) {
+    const held = installedPlugin(claude, want.plugin, want.scope, root);
+    const where = `${want.plugin} at the ${want.scope} scope for this project`;
+    if (held === "absent")
+      return {
+        refused: `not recorded: Claude Code's record of installed plugins shows no ${where}; the row's lines run first`,
+      };
+    if (held === "odd")
+      return {
+        refused: `not recorded: Claude Code's record holds ${where} in a form the engine does not read`,
+      };
+    plugins.push({ ...want, ...held });
+  }
+  return { plugins };
+}
+
 /** The flags that record a row, each named after the decision it records. */
 const RECORDING: readonly SourceDecision[] = ["installed", "declined", "consented"];
 
@@ -1002,6 +1155,8 @@ export function recordSourcesCommand(
   flags: Readonly<Record<string, string | boolean>>,
   cwd: string,
   at: string,
+  /** Claude Code's configuration folder, where its record of installed plugins is; null where none is named. */
+  claudeFolder: string | null,
 ): { code: number; text: string } {
   const refuse = (text: string) => ({ code: 1, text });
   // One of the three flags, and no more: which one is the decision, and its value the page.
@@ -1034,11 +1189,10 @@ export function recordSourcesCommand(
     return refuse(`not recorded: the row is held, ${row.install.reason}`);
   else if (row.install.state === "in the project already")
     return refuse("not recorded: the row is in the project already");
-  const recorded = recordSourceRow(
-    project.root,
-    { team, page, decision, lines: installSpans(row.cells) },
-    at,
-  );
+  const lines = installSpans(row.cells);
+  const shown = decision === "installed" ? shownPlugins(lines, project.root, claudeFolder) : {};
+  if ("refused" in shown) return refuse(shown.refused);
+  const recorded = recordSourceRow(project.root, { team, page, decision, lines, ...shown }, at);
   if (!recorded.ok) return refuse(`not recorded: ${NOT_RECORDED[recorded.why]}`);
   return {
     code: 0,
@@ -1048,6 +1202,11 @@ export function recordSourcesCommand(
       ...(recorded.replaced
         ? [`it replaces: ${recorded.replaced.decision} on ${dayOf(recorded.replaced)}`]
         : []),
+      ...(decision !== "installed"
+        ? []
+        : (shown.plugins?.map((plugin) => `  ${pluginHead(plugin)} ${versionText(plugin)}`) ?? [
+            `  ${NO_PLUGIN_VERSION}`,
+          ])),
       ...(recorded.notKept
         ? [
             `the record that stood (${SOURCES_RECORD_NAME}) could not be read as the engine writes it and was not kept`,
@@ -1067,7 +1226,7 @@ export function sourcesCommand(
   root: string,
   args: readonly string[],
   /** `project`: the folder whose project's rows are asked for, with `--project`. */
-  options: { project?: { cwd: string } } = {},
+  options: { project?: { cwd: string; claudeFolder: string | null } } = {},
 ): { code: number; text: string } {
   const refuse = (text: string) => ({ code: 1, text });
   const done = (lines: string[]) => ({ code: 0, text: [...lines, LAST_LINE].join("\n") });
@@ -1088,8 +1247,17 @@ export function sourcesCommand(
   if ("refused" in read) return refuse(read.refused);
   if (options.project) {
     if (team === PROJECT_TEAM)
-      return done([read.path, ...projectLines(read.text, options.project.cwd)]);
-    const lines = teamProjectLines(root, team, read.text, options.project.cwd);
+      return done([
+        read.path,
+        ...projectLines(read.text, options.project.cwd, options.project.claudeFolder),
+      ]);
+    const lines = teamProjectLines(
+      root,
+      team,
+      read.text,
+      options.project.cwd,
+      options.project.claudeFolder,
+    );
     return "refused" in lines ? refuse(lines.refused) : done([read.path, ...lines]);
   }
   const sections = declarationSections(read.text);

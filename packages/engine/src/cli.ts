@@ -44,6 +44,7 @@ import {
   tightenAnswers,
   validateAnswers,
 } from "./classify.ts";
+import { claudeConfigFolder } from "./claude-plugins.ts";
 import { loadConfig, saveConfig, setConfigValue } from "./config.ts";
 import { continuationsView, isEngineEntry } from "./continuations.ts";
 import {
@@ -4599,7 +4600,9 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const answer = sourcesCommand(
         pluginRoot(),
         args,
-        parsed.flags.project === true ? { project: { cwd: io.cwd } } : {},
+        parsed.flags.project === true
+          ? { project: { cwd: io.cwd, claudeFolder: claudeConfigFolder(io.env) } }
+          : {},
       );
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
     }
@@ -5587,6 +5590,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         parsed.flags,
         io.cwd,
         new Date().toISOString(),
+        claudeConfigFolder(io.env),
       );
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
     }

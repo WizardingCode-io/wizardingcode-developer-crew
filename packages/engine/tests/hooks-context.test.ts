@@ -398,13 +398,23 @@ test("SP6-T2 AC-6: SessionStart discovers packs from the plugin registry when CL
       .additionalContext;
   // The fixture's environment never inherits the plugin's variables from the process (round 3).
   expect(base.CLAUDE_PLUGIN_ROOT).toBeUndefined();
-  expect(base.CLAUDE_CONFIG_DIR).toBeUndefined();
+  expect(base.CLAUDE_CONFIG_DIR).toBe(join(base.WIZARDINGCODE_HOME ?? "", "claude-config"));
   // No CLAUDE_PLUGIN_ROOT: no discovery, no packs sentence.
-  const plain = text(hookContext({ session_id: "s1", cwd: root }, { ...base, HOME: home }));
+  const plain = text(
+    hookContext(
+      { session_id: "s1", cwd: root },
+      { ...base, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") },
+    ),
+  );
   expect(listPacks(userDir)).toEqual([]);
   expect(plain).not.toContain("Packs:");
   // With it: the pack registered by discovery before the profile refresh, so its rule is in this start's profile.
-  const env = { ...base, HOME: home, CLAUDE_PLUGIN_ROOT: "/x" };
+  const env = {
+    ...base,
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CLAUDE_PLUGIN_ROOT: "/x",
+  };
   const started = text(hookContext({ session_id: "s2", cwd: root }, env));
   expect(listPacks(userDir).map((p) => [p.name, p.registration?.by])).toEqual([
     ["wizardingcode-pack-laravel", "discovery"],
@@ -457,7 +467,12 @@ test("SP6-T2 AC-6 (round 2): a pack the hooks cannot read costs the session noth
     "src/a.php": "x",
   });
   const base = testEnv();
-  const env = { ...base, HOME: home, CLAUDE_PLUGIN_ROOT: "/x" };
+  const env = {
+    ...base,
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CLAUDE_PLUGIN_ROOT: "/x",
+  };
   const text = (ctx: ReturnType<typeof hookContext>) =>
     (onSessionStart(ctx, { source: "startup" }).hookSpecificOutput as { additionalContext: string })
       .additionalContext;

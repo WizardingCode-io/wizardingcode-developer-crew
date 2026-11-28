@@ -72,7 +72,7 @@ function ownRoot(given: Partial<Record<Team, string>>, absent: readonly Team[] =
   return root;
 }
 const form = (root: string, team: string, cwd: string) =>
-  sourcesCommand(root, [team], { project: { cwd } });
+  sourcesCommand(root, [team], { project: { cwd, claudeFolder: null } });
 const linesOf = (answer: { text: string }) => answer.text.split("\n");
 /** The state line printed under the row that holds a text. */
 function stateOf(lines: readonly string[], holds: string): string {
@@ -471,6 +471,7 @@ test(`${ITEM} AC-17: an absent declaration of the other seven refuses the form a
       { installed: "https://a.test/mine" },
       project,
       "2026-11-24T10:00:00.000Z",
+      null,
     ),
   ).toEqual({ code: 1, text: refusal });
   expect(readSourcesRecord(project)).toEqual({ entries: [], unread: false });
@@ -507,7 +508,7 @@ test(`${ITEM} AC-14: a ready row of any team is recorded by its page, and the re
   ]);
   const root = ownRoot({ qa, etl });
   const record = (team: string, flags: Record<string, string>) =>
-    recordSourcesCommand(root, [team], flags, project, at);
+    recordSourcesCommand(root, [team], flags, project, at, null);
   const refused = (text: string) => ({ code: 1, text });
   const before = linesOf(form(root, "qa", project));
   expect(before.at(-3)).toBe("ready: 2 rows; held: 4 rows");
@@ -529,7 +530,12 @@ test(`${ITEM} AC-14: a ready row of any team is recorded by its page, and the re
   // A ready row is recorded with its team.
   expect(record("qa", { installed: "https://a.test/mine" })).toEqual({
     code: 0,
-    text: [mine, "recorded: installed on 2026-11-24", LAST_LINE].join("\n"),
+    text: [
+      mine,
+      "recorded: installed on 2026-11-24",
+      "  version: not told, the row's lines install no Claude Code plugin",
+      LAST_LINE,
+    ].join("\n"),
   });
   expect(readSourcesRecord(project).entries).toEqual([
     {
@@ -545,8 +551,12 @@ test(`${ITEM} AC-14: a ready row of any team is recorded by its page, and the re
   expect(stateOf(after, "| Mine |")).toBe("  install: installed, recorded on 2026-11-24");
   expect(after.at(-3)).toBe("ready: 2 rows; held: 4 rows");
   // 2026-11-24-002: the lines under the recorded row, where a comparison of lengths stood.
-  const underMine = after.slice(after.indexOf(mine) + 1, after.indexOf(mine) + 3);
-  expect(underMine).toEqual(["  install: installed, recorded on 2026-11-24", NO_ENTRY]);
+  const underMine = after.slice(after.indexOf(mine) + 1, after.indexOf(mine) + 4);
+  expect(underMine).toEqual([
+    "  install: installed, recorded on 2026-11-24",
+    "    version: not told, the row's lines install no Claude Code plugin",
+    NO_ENTRY,
+  ]);
   expect(before.slice(before.indexOf(mine) + 1, before.indexOf(mine) + 4)).toEqual([
     "  install: ready",
     SKILLS_NOTE,
@@ -650,6 +660,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-11-26 (item 2026-11-26-002)",
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
+    "Amendment of 2026-11-28 (item 2026-11-28-002)",
   ]);
   for (const phrase of [
     "every team",

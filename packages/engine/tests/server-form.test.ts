@@ -247,7 +247,7 @@ test(`${ITEM} AC-11: every row of the form in the declarations is classified, an
 const offer = (team: string, page: string) =>
   `    a person's consent for this project lifts this hold: crew sources ${team} --consented ${page}`;
 const formOf = (team: string, cwd: string) =>
-  sourcesCommand(pluginRoot(), [team], { project: { cwd } }).text.split("\n");
+  sourcesCommand(pluginRoot(), [team], { project: { cwd, claudeFolder: null } }).text.split("\n");
 function under(lines: readonly string[], page: string): string[] {
   const at = lines.findIndex((line) => line.startsWith("| ") && line.includes(` ${page} `));
   if (at < 0) throw new Error(`no row is read at ${page}`);
@@ -284,14 +284,16 @@ test(`${ITEM} AC-12: a consent makes ClickHouse's row ready with the local note,
   const clickhouse = "https://clickhouse.com/docs/use-cases/AI/MCP/remote_mcp";
   const prisma = "https://www.prisma.io/docs/postgres/integrations/mcp-server";
   const at = "2026-11-26T10:00:00.000Z";
-  expect(recordSourcesCommand(pluginRoot(), ["etl"], { consented: prisma }, cwd, at)).toEqual({
-    code: 1,
-    text: `not recorded: with the hosted hold lifted the row is still held, ${NOT_READING}`,
-  });
-  expect(readSourcesRecord(cwd).entries).toEqual([]);
-  expect(recordSourcesCommand(pluginRoot(), ["etl"], { consented: clickhouse }, cwd, at).code).toBe(
-    0,
+  expect(recordSourcesCommand(pluginRoot(), ["etl"], { consented: prisma }, cwd, at, null)).toEqual(
+    {
+      code: 1,
+      text: `not recorded: with the hosted hold lifted the row is still held, ${NOT_READING}`,
+    },
   );
+  expect(readSourcesRecord(cwd).entries).toEqual([]);
+  expect(
+    recordSourcesCommand(pluginRoot(), ["etl"], { consented: clickhouse }, cwd, at, null).code,
+  ).toBe(0);
   const lines = under(formOf("etl", cwd), clickhouse);
   expect(lines.slice(0, 3)).toEqual([
     "  install: ready",
@@ -318,6 +320,7 @@ test(`${ITEM} AC-13: ADR 0025 ends with this item's amendment`, () => {
   const [part = "", ...later] = adr.slice(adr.indexOf(heading)).split("\n## ");
   expect(later.map((next) => next.split("\n")[0])).toEqual([
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
+    "Amendment of 2026-11-28 (item 2026-11-28-002)",
   ]);
   for (const words of [
     "`claude mcp add`",

@@ -334,8 +334,11 @@ test(`${ITEM} AC-9: the reference tells the session what to say and never to add
   );
   const parts = adr.split("\n## Amendment of 2026-11-28 (item 2026-11-28-001)\n");
   expect(parts).toHaveLength(2);
-  const amendment = parts[1] ?? "";
-  // It is the last: no heading follows it.
+  // Only the next item's amendment follows it (item 2026-11-28-002).
+  const [amendment = "", next] = (parts[1] ?? "").split(
+    "\n## Amendment of 2026-11-28 (item 2026-11-28-002)\n",
+  );
+  expect(next).toBeDefined();
   expect(amendment.includes("\n## ")).toBe(false);
   for (const said of [
     "`/plugin install <name>@<name>`",

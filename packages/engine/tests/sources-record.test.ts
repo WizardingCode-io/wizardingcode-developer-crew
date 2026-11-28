@@ -289,6 +289,7 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
   expect(first.out.trimEnd().split("\n")).toEqual([
     rowLine("FastAPI's skill"),
     `recorded: installed on ${day}`,
+    "  version: not told, the row's lines install no Claude Code plugin",
     LAST_LINE,
   ]);
   const second = await run("sources", "backend", "--declined", FASTAPI);
@@ -409,6 +410,7 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
       { installed: page },
       bounded,
       at,
+      null,
     );
     expect({ last: last.length, answer }).toEqual({
       last: last.length,
@@ -425,6 +427,7 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
       { declined: "https://example.test/twenty" },
       bounded,
       at,
+      null,
     ).code,
   ).toBe(0);
   expect(entriesOf(bounded)[0]?.lines).toHaveLength(20);
@@ -620,7 +623,12 @@ test(`${ITEM} AC-13: the project form prints a recorded row's state in place of 
   expect(await printed()).toEqual(expected(READY));
   // An entry whose lines are the row's: the day is the first ten characters of its time.
   plant(root, { version: 1, rows: [entry({ at: "2026-01-02T23:59:59.000Z" })] });
-  expect(await printed()).toEqual(expected(["  install: installed, recorded on 2026-01-02"]));
+  expect(await printed()).toEqual(
+    expected([
+      "  install: installed, recorded on 2026-01-02",
+      "    version: not told, the row's lines install no Claude Code plugin",
+    ]),
+  );
   plant(root, {
     version: 1,
     rows: [entry({ decision: "declined", at: "2026-12-31T00:00:00.000Z" })],
@@ -769,6 +777,7 @@ test(`${ITEM} AC-14: the reference, the ADR's amendment, the help and the usage 
     "Amendment of 2026-11-26 (item 2026-11-26-002)",
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
+    "Amendment of 2026-11-28 (item 2026-11-28-002)",
   ]);
   for (const phrase of [
     NAME,
@@ -807,12 +816,16 @@ test(`${ITEM} AC-15: from the bundle under Node the form records, and the projec
   expect(recorded.stdout.trimEnd().split("\n")).toEqual([
     rowLine("FastAPI's skill"),
     `recorded: installed on ${made.at.slice(0, 10)}`,
+    "  version: not told, the row's lines install no Claude Code plugin",
     LAST_LINE,
   ]);
   const printed = crew("sources", "backend", "--project");
   expect({ status: printed.status, err: printed.stderr }).toEqual({ status: 0, err: "" });
   expect(printed.stdout.trimEnd().split("\n")).toEqual(
-    expected([`  install: installed, recorded on ${made.at.slice(0, 10)}`]),
+    expected([
+      `  install: installed, recorded on ${made.at.slice(0, 10)}`,
+      "    version: not told, the row's lines install no Claude Code plugin",
+    ]),
   );
 });
 
@@ -842,6 +855,7 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
       { installed: "https://example.test/long" },
       bounded,
       at,
+      null,
     ),
   ).toEqual({ code: 1, text: NO_FIT });
   expect(existsSync(file(bounded))).toBe(false);
@@ -910,7 +924,7 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
     .split("\n");
   expect(printed).toEqual(expected(["  install: ready", FASTAPI_NOTE], [UNREAD]));
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { declined: FASTAPI }, linked, at),
+    recordSourcesCommand(pluginRoot(), ["backend"], { declined: FASTAPI }, linked, at, null),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect(record(linked)).toEqual({ ok: false, why: "place" });
   // Through the command: exit 1, the refusal alone, the folder behind the link as it was.
@@ -928,13 +942,14 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
       { installed: "https://example.test/no-row" },
       linked,
       at,
+      null,
     ),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect([listing(outside), readFileSync(join(outside, "sources.json"), "utf8")]).toEqual(there);
   // A folder in no project is told so, and nothing is made in it.
   const nowhere = tempDir("crew-no-project-");
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, nowhere, at),
+    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, nowhere, at, null),
   ).toEqual({
     code: 1,
     text: "this folder is in no project (no .git at or above it, no .crew in it): nothing was read of it",
@@ -946,7 +961,7 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
   writeFileSync(join(blocked, ".crew", "local"), "x");
   expect(readSourcesRecord(blocked)).toEqual({ entries: [], unread: true });
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, blocked, at),
+    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, blocked, at, null),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect(readFileSync(join(blocked, ".crew", "local"), "utf8")).toBe("x");
   // The engine's own folder a link: the same, on the functions.

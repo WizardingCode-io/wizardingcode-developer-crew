@@ -8636,7 +8636,12 @@ test("SP6-T2 AC-2, AC-3, AC-4, AC-5, AC-6: the pack commands end to end (add wit
       },
     }),
   );
-  const sync = io(root, { ...env, HOME: home, CLAUDE_PLUGIN_ROOT: "/x" });
+  const sync = io(root, {
+    ...env,
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CLAUDE_PLUGIN_ROOT: "/x",
+  });
   expect((await sync.run("pack", "sync")).out.trim()).toBe(
     "wizardingcode-pack-agentic-os 0.1.0 registered (wizardingcode-pack-agentic-os@m)",
   );
