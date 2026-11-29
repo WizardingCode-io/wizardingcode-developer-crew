@@ -489,3 +489,20 @@ writeFileSync(dir + "/home-default.json", ${JSON.stringify(JSON.stringify(meta))
   expect(existsSync(join(root, ".crew", "work", id, "design", "fingerprint.json"))).toBe(true);
   expect(existsSync(historyPath(userDirOf(env)))).toBe(true);
 }, 60000);
+
+test("AC-1 (2026-11-29-002): the system skill's Type step says the norm and the limits the probe holds", () => {
+  const root = join(import.meta.dir, "..", "..", "..");
+  const skill = readFileSync(
+    join(root, "plugins/core/skills/wizardingcode-design-system/SKILL.md"),
+    "utf8",
+  );
+  const source = readFileSync(join(root, "packages/engine/src/design-grade.ts"), "utf8");
+  const families = source.match(/probe\.families > (\d+)\) add\("type\/font-count"/)?.[1];
+  const sizes = source.match(/probe\.sizes > (\d+)\) add\("type\/size-count"/)?.[1];
+  expect([families, sizes]).toEqual(["3", "9"]);
+  const step = skill.split("\n").find((line) => line.startsWith("1. **Type.**")) ?? "";
+  expect(step).toContain("at most two families and five sizes");
+  expect(step).toContain(
+    "The probe names `type/font-count` above three families and `type/size-count` above nine sizes.",
+  );
+});
