@@ -414,8 +414,46 @@ export interface DealOption {
 export interface Deal {
   seed: number;
   options: DealOption[];
+  sector?: string;
 }
 export const DEAL_OPTIONS = 3;
+/** The sectors a direction row carries: taste-skill 2.1.2's closed list (`scripts/draw.mjs`, line 40). */
+export const SECTORS: readonly string[] = [
+  "saas",
+  "dev-tool",
+  "ai-product",
+  "consumer-app",
+  "finance",
+  "agency",
+  "studio-portfolio",
+  "personal-portfolio",
+  "ecommerce",
+  "physical-product",
+  "fashion",
+  "hospitality",
+  "restaurant",
+  "real-estate",
+  "architecture",
+  "event",
+  "health",
+  "education",
+  "nonprofit",
+  "culture",
+  "music",
+  "other",
+];
+
+/** Whether a value is one of `SECTORS`: only such a value is written in a deal or printed. */
+export function isSector(value: unknown): value is string {
+  return typeof value === "string" && SECTORS.includes(value);
+}
+
+/** The direction rows a sector's deal draws from; every row when the deal has no sector. */
+function directionRows(library: Library, sector: string | undefined): LibraryRow[] {
+  const rows = library.directions ?? [];
+  if (sector === undefined) return rows;
+  return rows.filter((r) => Array.isArray(r.sectors) && (r.sectors as unknown[]).includes(sector));
+}
 export const RECENT_ROWS = 5;
 
 function pick(
@@ -436,7 +474,7 @@ function pick(
 /** Three directions for one seed, whole and unlike each other, none using what `recent` names. */
 export function dealDirections(
   library: Library,
-  options: { seed: number; recent: readonly string[]; count?: number },
+  options: { seed: number; recent: readonly string[]; count?: number; sector?: string },
 ): Deal {
   const next = mulberry32(options.seed);
   const avoid = new Set(options.recent);
@@ -444,7 +482,7 @@ export function dealDirections(
   const rows = (name: string) => library[name] ?? [];
   const dealt: DealOption[] = [];
   for (let i = 0; i < (options.count ?? DEAL_OPTIONS); i++) {
-    const direction = pick(rows("directions"), avoid, used, next);
+    const direction = pick(directionRows(library, options.sector), avoid, used, next);
     const heroes = rows("heroes").filter(
       (h) => Array.isArray(h.directions) && (h.directions as string[]).includes(direction),
     );
@@ -457,7 +495,11 @@ export function dealDirections(
       grammar: pick(rows("grammars"), avoid, used, next),
     });
   }
-  return { seed: options.seed, options: dealt };
+  return {
+    seed: options.seed,
+    options: dealt,
+    ...(options.sector === undefined ? {} : { sector: options.sector }),
+  };
 }
 
 export interface DealRecord extends Deal {
@@ -497,7 +539,8 @@ export function redrawSlot(
     macrostructure: "macrostructures",
     grammar: "grammars",
   };
-  const table = library[names[key] ?? ""] ?? [];
+  const table =
+    key === "direction" ? directionRows(library, deal.sector) : (library[names[key] ?? ""] ?? []);
   const was = String(option[key] ?? "");
   const seen = new Set(deal.redraws.filter((r) => r.slot === slot).map((r) => r.was));
   seen.add(was);

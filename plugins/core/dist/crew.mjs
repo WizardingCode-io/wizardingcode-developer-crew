@@ -5376,6 +5376,39 @@ function mulberry32(seed) {
   };
 }
 var DEAL_OPTIONS = 3;
+var SECTORS = [
+  "saas",
+  "dev-tool",
+  "ai-product",
+  "consumer-app",
+  "finance",
+  "agency",
+  "studio-portfolio",
+  "personal-portfolio",
+  "ecommerce",
+  "physical-product",
+  "fashion",
+  "hospitality",
+  "restaurant",
+  "real-estate",
+  "architecture",
+  "event",
+  "health",
+  "education",
+  "nonprofit",
+  "culture",
+  "music",
+  "other"
+];
+function isSector(value) {
+  return typeof value === "string" && SECTORS.includes(value);
+}
+function directionRows(library, sector) {
+  const rows = library.directions ?? [];
+  if (sector === undefined)
+    return rows;
+  return rows.filter((r) => Array.isArray(r.sectors) && r.sectors.includes(sector));
+}
 var RECENT_ROWS = 5;
 function pick(rows, avoid, used, next) {
   const fresh = rows.filter((r) => !avoid.has(r.id) && !used.has(r.id));
@@ -5393,7 +5426,7 @@ function dealDirections(library, options) {
   const rows = (name) => library[name] ?? [];
   const dealt = [];
   for (let i = 0;i < (options.count ?? DEAL_OPTIONS); i++) {
-    const direction = pick(rows("directions"), avoid, used, next);
+    const direction = pick(directionRows(library, options.sector), avoid, used, next);
     const heroes = rows("heroes").filter((h) => Array.isArray(h.directions) && h.directions.includes(direction));
     dealt.push({
       direction,
@@ -5404,7 +5437,11 @@ function dealDirections(library, options) {
       grammar: pick(rows("grammars"), avoid, used, next)
     });
   }
-  return { seed: options.seed, options: dealt };
+  return {
+    seed: options.seed,
+    options: dealt,
+    ...options.sector === undefined ? {} : { sector: options.sector }
+  };
 }
 function readDeal(paths, id) {
   return readProtectedJson(paths, dealFile(paths, id)).data;
@@ -5428,7 +5465,7 @@ function redrawSlot(library, deal, slot, reason, at) {
     macrostructure: "macrostructures",
     grammar: "grammars"
   };
-  const table = library[names[key] ?? ""] ?? [];
+  const table = key === "direction" ? directionRows(library, deal.sector) : library[names[key] ?? ""] ?? [];
   const was = String(option[key] ?? "");
   const seen = new Set(deal.redraws.filter((r) => r.slot === slot).map((r) => r.was));
   seen.add(was);
@@ -27427,7 +27464,8 @@ var KNOWN_FLAGS = {
     "source",
     "replication",
     "evidence",
-    "shots"
+    "shots",
+    "sector"
   ],
   audit: ["only"],
   criteria: ["kind", "contract", "by", "screen"],
@@ -30077,7 +30115,7 @@ function choiceCommand(paths, id, args, flag) {
   }
 }
 async function designCommand(env, args, parsed) {
-  const usage = 'usage: crew design <id> surface <persuade|operate|read|experience> --invention <extend|surface|world> | kind <kind> --metric "<text>" [--name "<kind>"] [--reason "<why>"] | choice add "<choice>" --label <label> [--source "<where>"] [--replication "<note>"] [--evidence <path>] | choice relabel DC-n --label <hypothesis|measured-here> [--reason "<why>"] [--evidence <path>] | choice list | check | deal [--seed n] [--redraw <slot> --reason "<why>"] | choose <n> | pictures "<query>" | picture <n> | score | bar --shots <shot@width>,… | comp generate "<prompt>" | comp approve <n> --regions <file>';
+  const usage = 'usage: crew design <id> surface <persuade|operate|read|experience> --invention <extend|surface|world> | kind <kind> --metric "<text>" [--name "<kind>"] [--reason "<why>"] | choice add "<choice>" --label <label> [--source "<where>"] [--replication "<note>"] [--evidence <path>] | choice relabel DC-n --label <hypothesis|measured-here> [--reason "<why>"] [--evidence <path>] | choice list | check | deal [--seed n] [--sector <sector>] [--redraw <slot> --reason "<why>"] | choose <n> | pictures "<query>" | picture <n> | score | bar --shots <shot@width>,… | comp generate "<prompt>" | comp approve <n> --regions <file>';
   const id = args[0] ?? "";
   if (!validItemId(id))
     return refuse(usage);
@@ -30141,22 +30179,38 @@ async function designCommand(env, args, parsed) {
       }
       if (reason.length > REASON_MAX)
         return refuse(`--reason is over ${REASON_MAX} characters`);
+      const given = parsed.flags.sector;
+      if (given !== undefined && !isSector(given))
+        return refuse(`--sector takes one of: ${SECTORS.join(", ")}`);
       const seedFlag = flag("seed");
       const seed = seedFlag === undefined ? freshSeed() : Number(seedFlag);
       if (!Number.isInteger(seed) || seed < 1)
         return refuse("--seed takes a positive whole number");
+      const earlier = readDeal(env.paths, work.id);
+      if (earlier && "sector" in earlier && !isSector(earlier.sector))
+        return refuse("design/deal.json holds a sector the engine does not know");
+      if (earlier && given !== undefined && given !== earlier.sector)
+        return refuse(earlier.sector === undefined ? "the deal was dealt with no sector: give none" : `the deal was dealt for sector ${earlier.sector}: give that sector or none`);
       const library = loadLibrary();
       const history = readHistory(env.paths.userDir);
-      const earlier = readDeal(env.paths, work.id);
       const deal = earlier ?? {
-        ...dealDirections(library, { seed, recent: recentDealt(history.rows) }),
+        ...dealDirections(library, {
+          seed,
+          recent: recentDealt(history.rows),
+          ...given === undefined ? {} : { sector: given }
+        }),
         redraws: [],
         chosen: null
       };
       const next = slot !== undefined ? redrawSlot(library, deal, slot, reason, nowIso()) : deal;
-      saveDeal(env.paths, work.id, next);
+      if (next !== earlier)
+        saveDeal(env.paths, work.id, next);
       const lines = next.options.map((o, i) => `${i + 1}. direction ${o.direction}, hero ${o.hero}, type ${o.type}, palette ${o.palette}, structure ${o.macrostructure}, grammar ${o.grammar}`);
-      return ok([`deal ${next.seed}:`, ...lines, ...history.warning ? [history.warning] : []].join(`
+      return ok([
+        next.sector === undefined ? `deal ${next.seed}:` : `deal ${next.seed} (sector ${next.sector}):`,
+        ...lines,
+        ...history.warning ? [history.warning] : []
+      ].join(`
 `), { ...next });
     }
     case "choose": {

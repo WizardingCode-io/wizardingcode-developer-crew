@@ -67,6 +67,7 @@ import {
   freshSeed,
   INVENTIONS,
   type Invention,
+  isSector,
   loadLibrary,
   parseScore,
   QUERY_MAX,
@@ -81,6 +82,7 @@ import {
   recordSurface,
   redrawSlot,
   type ScoreRecord,
+  SECTORS,
   SURFACES,
   type Surface,
   saveComp,
@@ -631,6 +633,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
     "replication",
     "evidence",
     "shots",
+    "sector",
   ],
   audit: ["only"],
   criteria: ["kind", "contract", "by", "screen"],
@@ -4424,7 +4427,7 @@ function choiceCommand(
 /** `crew design <id> surface|check|deal|choose`: what a new site is built from (item 2026-10-30-005). */
 async function designCommand(env: Env, args: string[], parsed: Parsed): Promise<Outcome> {
   const usage =
-    'usage: crew design <id> surface <persuade|operate|read|experience> --invention <extend|surface|world> | kind <kind> --metric "<text>" [--name "<kind>"] [--reason "<why>"] | choice add "<choice>" --label <label> [--source "<where>"] [--replication "<note>"] [--evidence <path>] | choice relabel DC-n --label <hypothesis|measured-here> [--reason "<why>"] [--evidence <path>] | choice list | check | deal [--seed n] [--redraw <slot> --reason "<why>"] | choose <n> | pictures "<query>" | picture <n> | score | bar --shots <shot@width>,… | comp generate "<prompt>" | comp approve <n> --regions <file>';
+    'usage: crew design <id> surface <persuade|operate|read|experience> --invention <extend|surface|world> | kind <kind> --metric "<text>" [--name "<kind>"] [--reason "<why>"] | choice add "<choice>" --label <label> [--source "<where>"] [--replication "<note>"] [--evidence <path>] | choice relabel DC-n --label <hypothesis|measured-here> [--reason "<why>"] [--evidence <path>] | choice list | check | deal [--seed n] [--sector <sector>] [--redraw <slot> --reason "<why>"] | choose <n> | pictures "<query>" | picture <n> | score | bar --shots <shot@width>,… | comp generate "<prompt>" | comp approve <n> --regions <file>';
   const id = args[0] ?? "";
   if (!validItemId(id)) return refuse(usage);
   const opened = openForChange(env, id);
@@ -4481,26 +4484,47 @@ async function designCommand(env: Env, args: string[], parsed: Parsed): Promise<
         if (!reason.trim()) return refuse('a redraw needs its reason: --reason "<why>"');
       }
       if (reason.length > REASON_MAX) return refuse(`--reason is over ${REASON_MAX} characters`);
+      const given = parsed.flags.sector;
+      if (given !== undefined && !isSector(given))
+        return refuse(`--sector takes one of: ${SECTORS.join(", ")}`);
       const seedFlag = flag("seed");
       const seed = seedFlag === undefined ? freshSeed() : Number(seedFlag);
       if (!Number.isInteger(seed) || seed < 1)
         return refuse("--seed takes a positive whole number");
+      const earlier = readDeal(env.paths, work.id);
+      if (earlier && "sector" in earlier && !isSector(earlier.sector))
+        return refuse("design/deal.json holds a sector the engine does not know");
+      if (earlier && given !== undefined && given !== earlier.sector)
+        return refuse(
+          earlier.sector === undefined
+            ? "the deal was dealt with no sector: give none"
+            : `the deal was dealt for sector ${earlier.sector}: give that sector or none`,
+        );
       const library = loadLibrary();
       const history = readHistory(env.paths.userDir);
-      const earlier = readDeal(env.paths, work.id);
       const deal: DealRecord = earlier ?? {
-        ...dealDirections(library, { seed, recent: recentDealt(history.rows) }),
+        ...dealDirections(library, {
+          seed,
+          recent: recentDealt(history.rows),
+          ...(given === undefined ? {} : { sector: given }),
+        }),
         redraws: [],
         chosen: null,
       };
       const next = slot !== undefined ? redrawSlot(library, deal, slot, reason, nowIso()) : deal;
-      saveDeal(env.paths, work.id, next);
+      if (next !== earlier) saveDeal(env.paths, work.id, next);
       const lines = next.options.map(
         (o, i) =>
           `${i + 1}. direction ${o.direction}, hero ${o.hero}, type ${o.type}, palette ${o.palette}, structure ${o.macrostructure}, grammar ${o.grammar}`,
       );
       return ok(
-        [`deal ${next.seed}:`, ...lines, ...(history.warning ? [history.warning] : [])].join("\n"),
+        [
+          next.sector === undefined
+            ? `deal ${next.seed}:`
+            : `deal ${next.seed} (sector ${next.sector}):`,
+          ...lines,
+          ...(history.warning ? [history.warning] : []),
+        ].join("\n"),
         { ...next },
       );
     }
