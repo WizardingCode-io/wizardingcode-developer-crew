@@ -29,7 +29,7 @@ import {
 } from "../shell-words.ts";
 import { loadState, recordWorking, updateSession } from "../state.ts";
 import type { Policy } from "../types.ts";
-import { activeWork, isBeforeBuild, loadWork } from "../work.ts";
+import { activeWork, isBeforeBuild, kindOfItem, loadWork } from "../work.ts";
 import { worktreeRoots } from "../worktree.ts";
 import { actingAsk, actingDeny, actingIn, actingList } from "./acting.ts";
 import { lane } from "./context.ts";
@@ -1956,10 +1956,18 @@ function copiesOut(found: Found): boolean {
   const targets = writtenPaths(found);
   return targets.length > 0 && !targets.some(({ word }) => namesEngineTarget(word));
 }
-/** The phase rule on a watched file, for an Edit and for a Bash write alike: on the standard and full routes source files change in the build phase. */
+/** The phase rule on a watched file, for an Edit and for a Bash write alike: on the standard and full routes source files change in the build phase, and in a research item never. */
 function beforeBuildDenial(ctx: HookContext): HookResponse | null {
   const work = activeWork(ctx.paths)?.work;
-  if (!work || work.route === "fast" || !isBeforeBuild(work)) return null;
+  if (!work) return null;
+  // A research item writes no watched file, on any route and in any phase (item 2026-11-29-001):
+  // its proof is its answer, and a code change is an item of its own.
+  if (kindOfItem(work) === "research")
+    return answer(
+      "deny",
+      `Crew: work ${work.id} is a research item, and a research item changes no code: its answer is .crew/work/${work.id}/answer.md (a change to the code is an item of its own)`,
+    );
+  if (work.route === "fast" || !isBeforeBuild(work)) return null;
   return answer(
     "deny",
     `Crew: work ${work.id} is in phase ${work.phase} on the ${work.route} route; source files change in the build phase (crew phase ${work.id} next)`,

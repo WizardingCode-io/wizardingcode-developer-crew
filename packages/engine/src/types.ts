@@ -50,7 +50,8 @@ export type JudgementGateName =
   | "architecture"
   | "data"
   | "infra"
-  | "strategy";
+  | "strategy"
+  | "research";
 export const JUDGEMENT_GATES: readonly JudgementGateName[] = [
   "code-quality",
   "test-quality",
@@ -61,6 +62,7 @@ export const JUDGEMENT_GATES: readonly JudgementGateName[] = [
   "data",
   "infra",
   "strategy",
+  "research",
 ];
 export function isJudgementGateName(value: unknown): value is JudgementGateName {
   return JUDGEMENT_GATES.includes(value as JudgementGateName);
@@ -528,7 +530,8 @@ export type WorkType =
   | "chore"
   | "new-product"
   | "question"
-  | "audit";
+  | "audit"
+  | "research";
 
 /** The kind of work (SP7 §7.1): it picks the phases with the route. The answers' choice lists the six; `audit` is derived from its type alone (SP8). */
 export type WorkKind =
@@ -537,7 +540,8 @@ export type WorkKind =
   | "new-project"
   | "feature"
   | "issue"
-  | "audit";
+  | "audit"
+  | "research";
 
 /** The phases, in the order of the method: `analyse` (an issue's, SP7 §7.4) and `audit` (an audit's own, §7.5) after recognize; `strategy` (a new project's, §7.3) before specify. */
 export type Phase =
@@ -545,6 +549,7 @@ export type Phase =
   | "recognize"
   | "analyse"
   | "audit"
+  | "research"
   | "understand"
   | "strategy"
   | "specify"
@@ -560,6 +565,7 @@ export const PHASE_ORDER: readonly Phase[] = [
   "recognize",
   "analyse",
   "audit",
+  "research",
   "understand",
   "strategy",
   "specify",
@@ -855,6 +861,9 @@ export interface WorkItem {
     /** The strategy's own rounds (SP8 Task 3): a record on a new strategy hash opens one. */
     strategy?: number;
     strategyHash?: string | null;
+    /** A research item's own rounds (item 2026-11-29-001): a record on a new answer hash opens one. */
+    research?: number;
+    researchHash?: string | null;
   };
   /** The leads' verdicts on the spec, the plan and the delivery (SP7 §6.4), recorded by `crew validation`. */
   validations?: Validation[];

@@ -22,6 +22,7 @@ import {
   fingerprintMethod,
   gitHead,
   gitShowFile,
+  isGitRepo,
   MAX_WATCHED_FILES,
   reviewPatch,
 } from "./fingerprint.ts";
@@ -34,11 +35,12 @@ import { isFrontendPath } from "./paths-kind.ts";
 import { decisionCounts, type StandingState, standingState, standingWhy } from "./policy.ts";
 import { namedFiles } from "./problems.ts";
 import { runProse } from "./prose.ts";
+import { readResearchState } from "./research-answer.ts";
 import { reviewSignals } from "./review-signals.ts";
 import { gaveNoResult, runCommand, shellWord } from "./run.ts";
 import { scanSecrets } from "./secrets.ts";
 import { changedDesignRecords, removedItemRecords } from "./store.ts";
-import { plannedSeats, primaryTeam, teamsFor } from "./team.ts";
+import { plannedSeats, primaryTeam, researchSeats, teamsFor } from "./team.ts";
 import type {
   Evidence,
   GateName,
@@ -55,7 +57,7 @@ import type {
 } from "./types.ts";
 import { e2eTarget, GATE_NAMES, isBuiltInGate } from "./types.ts";
 import { stampVerdict } from "./witness.ts";
-import { isSkipped, raiseRoute } from "./work.ts";
+import { isSkipped, kindOfItem, raiseRoute } from "./work.ts";
 
 const MANIFESTS = new Set([
   "package.json",
@@ -947,10 +949,13 @@ export async function runGates(
   const judgement = itemJudgement(work, changed, policy, registry);
   // Every path the item changed, watched or not: the templates' globs and the reviewers read it.
   const allChanged = changedPaths(paths.root, base);
-  work.seats = plannedSeats(work.route, work.riskAreas, changed, policy, {
-    registry,
-    templatePaths: allChanged,
-  });
+  work.seats =
+    kindOfItem(work) === "research"
+      ? researchSeats()
+      : plannedSeats(work.route, work.riskAreas, changed, policy, {
+          registry,
+          templatePaths: allChanged,
+        });
   // What crew team records at the conclave, recorded again with the paths the change touched (SP6
   // Task 6), so the report shows the packs and the expert's files even when crew team never ran.
   recordPackUse(work, { userDir: paths.userDir, profile, changed, policy, registry });
@@ -1032,6 +1037,8 @@ export interface Assessment {
   ledger: ObjectionLedger;
   /** An audit's records as they stand (SP7 §7.5, SP8 Task 5): the run at HEAD or not, the report current or not. */
   audit: { run: boolean; runAtHead: boolean; report: boolean; reportCurrent: boolean };
+  /** A research item's records (item 2026-11-29-001): the check's faults on the files as they are, their hash, the watched files changed and whether there is git; the ruling is read from the evidence. */
+  research?: { faults: string[]; hash: string | null; changed: readonly string[]; git: boolean };
   /** Whether any engine-owned file of the item was changed outside the engine. */
   tampered: boolean;
   /** The project's standing e2e skip as it stands (finding 223). */
@@ -1110,10 +1117,24 @@ export function assess(
         report: audit.report !== null,
         reportCurrent: audit.reportCurrent,
       },
+      ...(kindOfItem(work) === "research"
+        ? { research: researchInputs(paths, work, read.evidence, changed) }
+        : {}),
     },
     work,
     policy,
   );
+}
+
+/** A research item's inputs to its verdict (item 2026-11-29-001): the check on the files as they are, and the code changed since the base. */
+function researchInputs(
+  paths: CrewPaths,
+  work: WorkItem,
+  evidence: Evidence,
+  changed: readonly string[],
+): NonNullable<Assessment["research"]> {
+  const state = readResearchState(paths, work, evidence);
+  return { faults: state.faults, hash: state.hash, changed, git: isGitRepo(paths.root) };
 }
 
 /** What an assessment is judged from: everything but the verdict. */
@@ -1135,6 +1156,7 @@ export function reassess(a: AssessmentInputs, work: WorkItem, policy: Policy): A
     currentFingerprint: a.currentFingerprint,
     tampered: a.tampered,
     audit: a.audit,
+    ...(a.research ? { research: a.research } : {}),
     policy,
     specText: a.specText,
     ...(a.design ? { design: a.design } : {}),

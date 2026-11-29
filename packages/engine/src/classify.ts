@@ -19,6 +19,8 @@ const WORK_TYPES: Record<WorkType, string> = {
   chore: "tooling, dependencies, configuration or documentation",
   "new-product": "a new application or service from scratch",
   question: "the user wants an answer, not a change",
+  research:
+    "a question answered from sources and kept: no code changes, every claim carries its source",
 };
 
 /** The same shape Jev and Laya accept, so a later backend can answer the same questions. */
@@ -74,6 +76,8 @@ export const QUESTIONS = {
       issue: "a defect to analyse to its origin before it is fixed",
       audit:
         "an existing codebase audited end to end, with a report a person signs (work_type audit)",
+      research:
+        "a question answered from sources, proven by its check and the judge (work_type research)",
     },
   },
   priority: {
@@ -240,6 +244,11 @@ export function validateAnswers(raw: unknown): Answers {
       problems.push("kind: an audit is an audit");
     if (input.work_type !== "audit" && input.kind === "audit")
       problems.push("kind: an audit is work_type audit");
+    // A research item's phases and its proof are reached by its type alone (item 2026-11-29-001).
+    if (input.work_type === "research" && input.kind !== "research")
+      problems.push("kind: work_type research is a research item");
+    if (input.work_type !== "research" && input.kind === "research")
+      problems.push("kind: a research item is work_type research");
   }
   if (problems.length) throw new AnswerError(problems);
   return input as unknown as Answers;
@@ -261,6 +270,7 @@ export function kindOf(answers: Answers, context: KindContext): { kind: WorkKind
   if (answers.work_type === "new-product")
     return { kind: "new-project", from: "work_type new-product" };
   if (answers.work_type === "audit") return { kind: "audit", from: "work_type audit" };
+  if (answers.work_type === "research") return { kind: "research", from: "work_type research" };
   if (answers.kind !== undefined) return { kind: answers.kind, from: "answer" };
   if (context.origin) return { kind: "cross-project", from: "origin" };
   if (context.sourceChannel)
@@ -522,7 +532,9 @@ export function computeRoute(
     route = "full";
     reasons.push(`risk areas: ${riskAreas.join(", ")}`);
   } else if (
-    (answers.work_type === "fix" || answers.work_type === "chore") &&
+    (answers.work_type === "fix" ||
+      answers.work_type === "chore" ||
+      answers.work_type === "research") &&
     answers.is_vague < VAGUE_THRESHOLD &&
     answers.scope === 0
   ) {

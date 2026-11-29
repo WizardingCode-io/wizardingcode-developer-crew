@@ -5,7 +5,7 @@ description: "Use when the user asks for a code change in this repository: a fix
 
 # Crew: deliver a change that is proven done
 
-The `crew` command is the engine: it keeps the state in `.crew/work/<id>/`, records test-first runs, runs the gates, writes the evidence and says when the work is done.
+The `crew` engine keeps the state in `.crew/work/<id>/`, records test-first runs, runs the gates, writes the evidence and says when work is done.
 
 ## The method
 
@@ -34,7 +34,7 @@ Answer them first; they go to `crew start` as `--answers`; 0.3 or more on a risk
 
 | Id | Type | Question |
 | :- | :- | :- |
-| `work_type` | choice | `fix`, `feature`, `refactor`, `chore`, `new-product`, `question` |
+| `work_type` | choice | `fix`, `feature`, `refactor`, `chore`, `new-product`, `question`, `research` |
 | `is_vague` | 0 to 1 | Is information missing without which two competent engineers would build different things? |
 | `scope` | 0 to 3 | 0 one spot, 1 one module, 2 several modules, 3 the whole system |
 | `touches_auth` | 0 to 1 | Authentication, authorization or sessions |
@@ -44,7 +44,7 @@ Answer them first; they go to `crew start` as `--answers`; 0.3 or more on a risk
 | `touches_infra` | 0 to 1 | Infrastructure, deployment or CI |
 | `touches_public_api` | 0 to 1 | An interface other systems depend on |
 
-`work_type: question` means answer the user; `crew start` creates nothing.
+`question`: answer the user, nothing is created; `research`: `references/research.md`.
 
 ## The fast route, in three calls
 

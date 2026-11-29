@@ -1,7 +1,7 @@
 // packages/engine/src/cli.ts
 import { existsSync as existsSync31, lstatSync as lstatSync14, readFileSync as readFileSync14, realpathSync as realpathSync15, rmSync as rmSync12, statSync as statSync14 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute17, join as join79, relative as relative16, resolve as resolve10, sep as sep10 } from "node:path";
+import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute17, join as join80, relative as relative16, resolve as resolve10, sep as sep10 } from "node:path";
 
 // packages/engine/src/adapters.ts
 import { existsSync as existsSync5 } from "node:fs";
@@ -1455,7 +1455,8 @@ var JUDGEMENT_GATES = [
   "architecture",
   "data",
   "infra",
-  "strategy"
+  "strategy",
+  "research"
 ];
 function isJudgementGateName(value) {
   return JUDGEMENT_GATES.includes(value);
@@ -1480,6 +1481,7 @@ var PHASE_ORDER = [
   "recognize",
   "analyse",
   "audit",
+  "research",
   "understand",
   "strategy",
   "specify",
@@ -1534,7 +1536,8 @@ var WORK_TYPES = {
   refactor: "changes structure without changing behaviour",
   chore: "tooling, dependencies, configuration or documentation",
   "new-product": "a new application or service from scratch",
-  question: "the user wants an answer, not a change"
+  question: "the user wants an answer, not a change",
+  research: "a question answered from sources and kept: no code changes, every claim carries its source"
 };
 var QUESTIONS = {
   work_type: {
@@ -1584,7 +1587,8 @@ var QUESTIONS = {
       "new-project": "a new project or a feature the conclave raises to a strategy",
       feature: "a change to a project that exists",
       issue: "a defect to analyse to its origin before it is fixed",
-      audit: "an existing codebase audited end to end, with a report a person signs (work_type audit)"
+      audit: "an existing codebase audited end to end, with a report a person signs (work_type audit)",
+      research: "a question answered from sources, proven by its check and the judge (work_type research)"
     }
   },
   priority: {
@@ -1687,6 +1691,10 @@ function validateAnswers(raw) {
       problems.push("kind: an audit is an audit");
     if (input.work_type !== "audit" && input.kind === "audit")
       problems.push("kind: an audit is work_type audit");
+    if (input.work_type === "research" && input.kind !== "research")
+      problems.push("kind: work_type research is a research item");
+    if (input.work_type !== "research" && input.kind === "research")
+      problems.push("kind: a research item is work_type research");
   }
   if (problems.length)
     throw new AnswerError(problems);
@@ -1699,6 +1707,8 @@ function kindOf(answers, context) {
     return { kind: "new-project", from: "work_type new-product" };
   if (answers.work_type === "audit")
     return { kind: "audit", from: "work_type audit" };
+  if (answers.work_type === "research")
+    return { kind: "research", from: "work_type research" };
   if (answers.kind !== undefined)
     return { kind: answers.kind, from: "answer" };
   if (context.origin)
@@ -1885,7 +1895,7 @@ function computeRoute(answers, pathRisk, policy) {
   } else if (riskAreas.length > 0) {
     route = "full";
     reasons.push(`risk areas: ${riskAreas.join(", ")}`);
-  } else if ((answers.work_type === "fix" || answers.work_type === "chore") && answers.is_vague < VAGUE_THRESHOLD && answers.scope === 0) {
+  } else if ((answers.work_type === "fix" || answers.work_type === "chore" || answers.work_type === "research") && answers.is_vague < VAGUE_THRESHOLD && answers.scope === 0) {
     route = "fast";
     reasons.push(`${answers.work_type} in one spot, clear request, no risk area`);
   } else {
@@ -2161,6 +2171,12 @@ function plannedSeats(route, riskAreas, changed, policy, options = {}) {
   if (seats.some((s) => s.kind === "gate"))
     plan({ role: "judge", team: null, kind: "debate", reason: "a gate is planned" });
   return seats;
+}
+function researchSeats() {
+  return [
+    { role: "researcher", team: "researchers", kind: "debate", reason: "research item: the facts" },
+    { role: "judge", team: null, kind: "debate", reason: "research item: verifier of the answer" }
+  ];
 }
 function auditSeats(scope, policy) {
   const seats = [];
@@ -5122,10 +5138,10 @@ function refreshAdapters(paths, o) {
 
 // packages/engine/src/analysis.ts
 import { existsSync as existsSync22, lstatSync as lstatSync8, mkdirSync as mkdirSync10 } from "node:fs";
-import { dirname as dirname12, isAbsolute as isAbsolute11, join as join56 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute11, join as join57 } from "node:path";
 
 // packages/engine/src/evidence.ts
-import { join as join55 } from "node:path";
+import { join as join56 } from "node:path";
 
 // packages/engine/src/design.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
@@ -5678,7 +5694,7 @@ import {
   statSync as statSync7,
   unlinkSync as unlinkSync5
 } from "node:fs";
-import { join as join43, relative as relative6, sep as sep5 } from "node:path";
+import { join as join44, relative as relative6, sep as sep5 } from "node:path";
 
 // packages/engine/src/console.ts
 import { existsSync as existsSync6, readFileSync as readFileSync7 } from "node:fs";
@@ -5983,7 +5999,7 @@ import {
   unlinkSync as unlinkSync3,
   writeFileSync as writeFileSync4
 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 
 // packages/engine/src/run.ts
 import { spawn } from "node:child_process";
@@ -6258,11 +6274,11 @@ import {
   rmSync as rmSync4,
   unlinkSync as unlinkSync2
 } from "node:fs";
-import { basename as basename6, dirname as dirname7, join as join24, resolve as resolve5, sep as sep3 } from "node:path";
+import { basename as basename6, dirname as dirname7, join as join25, resolve as resolve5, sep as sep3 } from "node:path";
 
 // packages/engine/src/judgement.ts
 import { copyFileSync as copyFileSync2, existsSync as existsSync10, readdirSync as readdirSync8, unlinkSync } from "node:fs";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 
 // packages/engine/src/review-signals.ts
 import { basename as basename5, join as join17 } from "node:path";
@@ -6656,7 +6672,7 @@ function isPhraseInput(value) {
 
 // packages/engine/src/work.ts
 import { existsSync as existsSync9, readdirSync as readdirSync7 } from "node:fs";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 
 // packages/engine/src/criteria.ts
 function tddDone(record, kind) {
@@ -7226,6 +7242,9 @@ function blockingObjections(ledger, work, evidence, policy, statuses) {
   return ledger.objections.filter((o) => o.severity === "blocking" && statuses.includes(objectionStatus(o, work, evidence, policy)));
 }
 
+// packages/engine/src/research-answer.ts
+import { join as join22 } from "node:path";
+
 // packages/engine/src/source.ts
 import { existsSync as existsSync8, realpathSync as realpathSync3, statSync as statSync4 } from "node:fs";
 import { isAbsolute as isAbsolute3, join as join21, relative as relative4 } from "node:path";
@@ -7321,8 +7340,521 @@ function sourceText(source, root, input) {
   return readText(file.file) ?? "";
 }
 
-// packages/engine/src/spec-review.ts
+// packages/engine/src/research.ts
+var SECTION = /^##\s+What the documentation says\s*$/m;
+var LINE = /^-\s+(.+?)\s+·\s+["“”](.+?)["“”]\s+·\s+(.+?)\s*$/;
+function factsWithLines(text) {
+  const facts = [];
+  const lines = text.split(`
+`);
+  const start = lines.findIndex((l) => SECTION.test(l));
+  if (start === -1)
+    return facts;
+  for (let i = start + 1;i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (/^##\s/.test(raw))
+      break;
+    const m = LINE.exec(raw.trim());
+    if (!m?.[1] || !m[2] || !m[3])
+      continue;
+    facts.push({
+      id: `F-${facts.length + 1}`,
+      source: m[1],
+      quote: m[2],
+      claim: m[3],
+      line: i + 1
+    });
+  }
+  return facts;
+}
+function factIdsByLine(text) {
+  return new Map(factsWithLines(text).map((f) => [f.line, f.id]));
+}
+function parseFacts(text) {
+  return factsWithLines(text).map(({ line: _line, ...fact }) => fact);
+}
+var TEXT_TYPES = /^(?:text\/|application\/json|application\/xhtml\+xml)/i;
+var MAX_HOPS = 3;
+function urlRefusal(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return "not a URL";
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return "not http(s)";
+  if (url.username || url.password)
+    return "userinfo";
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const mapped = host.startsWith("::ffff:") ? host.slice("::ffff:".length) : null;
+  const linkLocalV4 = (h) => /^169\.254\./.test(h) || /^a9fe:/.test(h);
+  if (host === "metadata.google.internal" || host === "fd00:ec2::254" || linkLocalV4(host) || mapped !== null && linkLocalV4(mapped) || /^fe[89ab][0-9a-f]:/.test(host))
+    return `refused host ${host}`;
+  return null;
+}
+async function fetchSource(source, root, options = {}) {
+  if (/^https?:\/\//i.test(source)) {
+    const doFetch = options.fetch ?? fetch;
+    const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
+    let url = source;
+    for (let hop = 0;; hop++) {
+      const bad = urlRefusal(url);
+      if (bad)
+        return { refused: `${source}: ${bad}` };
+      let response;
+      try {
+        response = await doFetch(url, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(options.timeoutMs ?? 15000)
+        });
+      } catch (error) {
+        return { refused: `${source}: ${errorText(error)}` };
+      }
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location || hop >= MAX_HOPS)
+          return { refused: `${source}: ${response.status}` };
+        try {
+          url = new URL(location, url).toString();
+        } catch {
+          return { refused: `${source}: not a URL` };
+        }
+        continue;
+      }
+      if (response.status < 200 || response.status >= 300)
+        return { refused: `${source}: ${response.status}` };
+      const type = response.headers.get("content-type") ?? "";
+      if (!TEXT_TYPES.test(type))
+        return { refused: `${source}: not a text source (${type || "unknown"})` };
+      let text;
+      try {
+        text = await response.text();
+      } catch (error) {
+        return { refused: `${source}: ${errorText(error)}` };
+      }
+      return { text: text.length > maxBytes ? text.slice(0, maxBytes) : text };
+    }
+  }
+  if (checkPath(root, source) !== null)
+    return { refused: `${source}: not a tracked file` };
+  const file = confinedDocument(root, source);
+  if ("refused" in file)
+    return { refused: `${source}: not a tracked file` };
+  return { text: readText(file.file) ?? "" };
+}
+function normalise(text) {
+  return text.replace(/[“”„«»]/g, '"').replace(/[‘’‚]/g, "'").replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
+}
+var EXCERPT = 300;
+function findQuote(quote, text) {
+  const needle = normalise(quote);
+  if (!needle)
+    return null;
+  const hay = normalise(text);
+  const at = hay.indexOf(needle);
+  if (at === -1)
+    return null;
+  const from = Math.max(0, at - EXCERPT);
+  const to = Math.min(hay.length, at + needle.length + EXCERPT);
+  return { excerpt: hay.slice(from, to) };
+}
+
+// packages/engine/src/strategy.ts
+var STRATEGY_SECTIONS = ["Viability", "Cost", "Time", "Stack", "Scaling phases"];
+var RESEARCH_AND_BASE = "from the research and the base";
+var FACT_HEADINGS = new Set(["What the code does today", "What the documentation says"]);
+var MARK = /\[R(\d+)\]/g;
+var KNOWLEDGE_MARK = /\[K:([^\]]+)\]/g;
+var SEPARATOR_CELL = /^:?-+:?$/;
+function isSection(name) {
+  return STRATEGY_SECTIONS.includes(name);
+}
+function parseStrategy(text) {
+  const bullets = {
+    Viability: [],
+    Cost: [],
+    Time: [],
+    Stack: [],
+    "Scaling phases": []
+  };
+  const present = [];
+  const rows = [];
+  let current = null;
+  for (const raw of text.split(`
+`)) {
+    const line = raw.trimEnd();
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) {
+      const name = (heading[1] ?? "").trim();
+      current = isSection(name) ? name : null;
+      if (current && !present.includes(current))
+        present.push(current);
+      continue;
+    }
+    if (!current)
+      continue;
+    if (current === "Scaling phases") {
+      if (!line.startsWith("|"))
+        continue;
+      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+      if (cells.every((c) => SEPARATOR_CELL.test(c)))
+        continue;
+      if (cells.map((c) => c.toLowerCase()).join("|") === "trigger|change|cost")
+        continue;
+      rows.push({ trigger: cells[0] ?? "", change: cells[1] ?? "", cost: cells[2] ?? "" });
+    } else if (line.startsWith("- "))
+      bullets[current].push(line.slice(2).trim());
+  }
+  return { present, bullets, rows };
+}
+function factLines(researcherText) {
+  const facts = new Set;
+  let under = false;
+  researcherText.split(`
+`).forEach((raw, i) => {
+    const line = raw.trimEnd();
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) {
+      under = FACT_HEADINGS.has((heading[1] ?? "").trim());
+      return;
+    }
+    if (under && line.startsWith("- ") && line.trim() !== "- none")
+      facts.add(i + 1);
+  });
+  return facts;
+}
+var RESEARCHER_FIRST = "conclave/researcher.md: the researcher's pass comes before the strategy (references/strategy.md)";
+function checkStrategy(text, researcherText, listed = []) {
+  const faults = [];
+  const parsed = parseStrategy(text);
+  const facts = factLines(researcherText);
+  for (const section of STRATEGY_SECTIONS) {
+    const empty = section === "Scaling phases" ? !parsed.present.includes(section) : parsed.bullets[section].length === 0;
+    if (empty) {
+      faults.push(`a "${section}" section with content in strategy.md`);
+      continue;
+    }
+    if (section === "Scaling phases") {
+      if (parsed.rows.length === 0)
+        faults.push("no row in the Scaling phases table (| Trigger | Change | Cost |): every project has a first trigger at which its design changes");
+      parsed.rows.forEach((row, i) => {
+        if (!row.trigger || !row.change || !row.cost)
+          faults.push(`row ${i + 1} of the Scaling phases table has an empty cell`);
+      });
+      continue;
+    }
+    for (const bullet of parsed.bullets[section]) {
+      const knowledge = [...bullet.matchAll(KNOWLEDGE_MARK)];
+      for (const [k, id] of knowledge) {
+        if (!listed.includes(id ?? ""))
+          faults.push(`${k} in ${section}: ${id} is not listed in knowledge.md (not in the base, or marked for another workspace: rule 13)`);
+      }
+      const marks = [...bullet.matchAll(MARK)].map((m) => Number(m[1]));
+      if (marks.length === 0 && knowledge.length === 0)
+        faults.push(`no mark on "${bullet.slice(0, 60)}" in ${section}: every claim ends with [R<n>] naming a fact line of conclave/researcher.md`);
+      for (const n of marks)
+        if (!facts.has(n))
+          faults.push(`[R${n}] in ${section} is not a fact line of conclave/researcher.md`);
+    }
+  }
+  return faults;
+}
+function strategyHash(strategyText, researcherText) {
+  return sha256(`${strategyText}
+---
+${researcherText}`);
+}
+function strategyReport(strategyText, researcherText, evidence, listed = []) {
+  if (strategyText === null)
+    return null;
+  const research = researcherText ?? "";
+  const parsed = parseStrategy(strategyText);
+  const counts = {
+    Viability: parsed.bullets.Viability.length,
+    Cost: parsed.bullets.Cost.length,
+    Time: parsed.bullets.Time.length,
+    Stack: parsed.bullets.Stack.length,
+    "Scaling phases": 0
+  };
+  const faults = researcherText === null ? [RESEARCHER_FIRST] : checkStrategy(strategyText, research, listed);
+  const record = evidence?.judgement?.find((j) => j.gate === "strategy") ?? null;
+  const ruling = record ? {
+    verdict: record.verdict,
+    reviewer: record.reviewer ?? "judge",
+    findings: record.findings.length,
+    stale: record.fingerprint !== strategyHash(strategyText, research)
+  } : null;
+  return { faults, counts, rows: parsed.rows.length, ruling };
+}
+function verdictText(verdict) {
+  return verdict === "not-proven" ? "not proven" : verdict === "not-run" ? "not run" : "proven";
+}
+
+// packages/engine/src/validation.ts
 import { createHash as createHash3 } from "node:crypto";
+var LEAD_TEAMS = Object.entries(TEAMS).filter(([, team]) => team.validates).map(([name]) => name).join("|");
+var LEAD_OPENING = `# (${LEAD_TEAMS}) lead's validation of `;
+var LEAD_HEADING = new RegExp(`^(?=${LEAD_OPENING})`, "m");
+var LEAD_LINE = `^${LEAD_OPENING}(\\S+): (spec|plan|delivery)\\b`;
+function leadHeading(text) {
+  const last = [...text.matchAll(new RegExp(LEAD_LINE, "gm"))].pop();
+  if (!last)
+    return null;
+  return {
+    team: last[1],
+    item: last[2],
+    what: last[3]
+  };
+}
+function parseValidation(text) {
+  const blocks = text.split(LEAD_HEADING);
+  const lines = (blocks.length > 1 ? blocks[blocks.length - 1] ?? text : text).split(`
+`);
+  const verdictLine = lines.slice(0, 4).find((l) => /^verdict:\s*(validated|returned)\s*$/.test(l.trim()));
+  if (!verdictLine)
+    return {
+      refused: "no verdict line: the second line is `verdict: validated` or `verdict: returned`"
+    };
+  const verdict = verdictLine.trim().endsWith("validated") ? "validated" : "returned";
+  const start = lines.findIndex((l) => l.trim() === "## Returns");
+  const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
+  const section = start === -1 ? [] : lines.slice(start + 1, end === -1 ? undefined : end);
+  const returns = section.filter((l) => /^- R-\d+\s*·/.test(l.trim())).length;
+  if (verdict === "validated" && returns > 0)
+    return {
+      refused: `validated with ${returns} open return${returns === 1 ? "" : "s"} under ## Returns: the lead returns the spec, or closes the return in its file; the engine records neither as validated`
+    };
+  if (verdict === "returned" && returns === 0)
+    return {
+      refused: "returned with no return under ## Returns: a return names what must change at a file and a line"
+    };
+  return { verdict, returns };
+}
+function fileHash(text) {
+  return `sha256:${createHash3("sha256").update(text).digest("hex")}`;
+}
+function leadSuffix(what) {
+  return what === "plan" || what === "delivery" ? `.${what}` : "";
+}
+function replyFile(name, what) {
+  return `conclave/${name}${leadSuffix(what)}-reply.md`;
+}
+function validationHash(what, specText, planText, evidenceFingerprint) {
+  if (what === "delivery")
+    return evidenceFingerprint;
+  const text = what === "spec" ? specText : planText;
+  return `sha256:${createHash3("sha256").update(text ?? "").digest("hex")}`;
+}
+function validationRound(validations, what, by, hash, spentSpecRounds) {
+  const same = validations.filter((v) => v.what === what);
+  if (what === "spec") {
+    const lastMine = same.filter((v) => v.by === by).at(-1);
+    const round = !lastMine ? 1 : lastMine.hash === hash ? lastMine.round : lastMine.round + 1;
+    return { round, newRound: round > spentSpecRounds };
+  }
+  const last = same.at(-1);
+  const newRound = !last || last.hash !== hash;
+  return { round: newRound ? (last?.round ?? 0) + 1 : last?.round ?? 1, newRound };
+}
+function leadSeats(work) {
+  return (work.seats ?? []).filter((s) => s.kind === "lead");
+}
+function leadsMissing(work, ctx, what) {
+  if (work.route === "fast")
+    return [];
+  const hash = validationHash(what, ctx.specText, null, ctx.evidence?.fingerprint ?? "");
+  const missing = [];
+  for (const seat of leadSeats(work)) {
+    const mine = (work.validations ?? []).filter((v) => v.what === what && v.by === seat.role);
+    const latest = mine[mine.length - 1];
+    const file = `conclave/${seat.role}${what === "delivery" ? ".delivery" : ""}.md`;
+    if (!latest) {
+      missing.push(`validation of ${what} by ${seat.role} (crew validation <id> record --what ${what} --by ${seat.role} --file ${file})`);
+    } else if (latest.hash !== hash) {
+      missing.push(`validation of ${what} by ${seat.role}: stale (${what === "spec" ? "spec" : "the evidence"} changed); record the lead again`);
+    } else if (latest.verdict === "returned") {
+      missing.push(`validation of ${what} by ${seat.role}: returned ${latest.returns} return${latest.returns === 1 ? "" : "s"} (${latest.file}); revise the ${what === "spec" ? "spec" : "delivery"} and record the lead again (a resumed lead's answer: its -reply.md file)`);
+    }
+  }
+  return missing;
+}
+
+// packages/engine/src/research-answer.ts
+var ANSWER_SECTIONS = ["Question", "Answer", "What is not known"];
+var RESEARCH_FIRST = "conclave/researcher.md: the researcher's pass comes before the answer (references/research.md)";
+var ANSWER_FIRST = "answer.md in the work folder (references/research.md)";
+var NOT_FILED = "conclave/researcher.md is not the researcher's filed answer: launch the researcher, and the hook files its answer";
+var MARK2 = /\[R(\d+)\]/g;
+var KNOWLEDGE_MARK2 = /\[K:([^\]]+)\]/g;
+function factJev(configured, asked, runUnavailable, marked) {
+  if (!configured)
+    return "not-configured";
+  if (!asked)
+    return "not-asked";
+  return !runUnavailable && marked ? "answered" : "unavailable";
+}
+function parseAnswer(text) {
+  const sections = {};
+  let current = null;
+  for (const raw of text.split(`
+`)) {
+    const line = raw.trimEnd();
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) {
+      const name = (heading[1] ?? "").trim();
+      current = ANSWER_SECTIONS.includes(name) ? name : null;
+      if (current && !sections[current])
+        sections[current] = [];
+      continue;
+    }
+    if (current && line.trim() !== "")
+      sections[current]?.push(line);
+  }
+  return { sections };
+}
+function bulletsOf(parsed, section) {
+  return (parsed.sections[section] ?? []).filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim());
+}
+function questionOf(parsed) {
+  return (parsed.sections.Question ?? []).map((l) => l.trim()).join(" ");
+}
+function researchHash(answerText, researcherText) {
+  return sha256(`${answerText}
+---
+${researcherText}`);
+}
+function filedRefusal(researcherText, roles) {
+  const hash = fileHash(researcherText);
+  const filed = roles.some((r) => r.agent === "researcher" && r.file === "conclave/researcher.md" && r.fileHash === hash);
+  return filed ? null : NOT_FILED;
+}
+function checkAnswer(id, answerText, researcherText, verification, listed = []) {
+  const faults = [];
+  const parsed = parseAnswer(answerText);
+  if (!questionOf(parsed))
+    faults.push('a "Question" section with content');
+  const answer = bulletsOf(parsed, "Answer");
+  if (!answer.length)
+    faults.push('an "Answer" section with content');
+  if (!bulletsOf(parsed, "What is not known").length)
+    faults.push('a "What is not known" section with content (- none when nothing is unknown)');
+  const facts = factLines(researcherText);
+  const documented = factIdsByLine(researcherText);
+  const current = verification?.hash === sha256(researcherText) ? verification : null;
+  const statuses = new Map((current?.facts ?? []).map((f) => [f.id, f]));
+  for (const bullet of answer) {
+    const knowledge = [...bullet.matchAll(KNOWLEDGE_MARK2)];
+    const marks = [...bullet.matchAll(MARK2)].map((m) => Number(m[1]));
+    if (!marks.length && !knowledge.length) {
+      faults.push(`no mark on "${bullet.slice(0, 60)}" in Answer: every claim ends with [R<n>] naming a fact line of conclave/researcher.md, or [K:<id>] naming an entry knowledge.md lists`);
+      continue;
+    }
+    for (const n of marks) {
+      if (!facts.has(n)) {
+        faults.push(`[R${n}] in Answer is not a fact line of conclave/researcher.md`);
+        continue;
+      }
+      const fault = verificationFault(id, n, documented, researcherText, current, statuses);
+      if (fault)
+        faults.push(fault);
+    }
+    for (const [k, entry] of knowledge)
+      if (!listed.includes(entry ?? ""))
+        faults.push(`${k} in Answer: ${entry} is not listed in knowledge.md (not in the base, or marked for another workspace: rule 13)`);
+  }
+  return faults;
+}
+function verificationFault(id, n, documented, researcherText, current, statuses) {
+  const factId = documented.get(n);
+  if (!factId) {
+    if (!underDocumentation(researcherText, n))
+      return null;
+    return `[R${n}] in Answer: the line is not a fact crew research verify reads (- <URL or document> · "<quote>" · <meaning>)`;
+  }
+  const fact = current ? statuses.get(factId) : undefined;
+  if (!fact)
+    return `[R${n}] in Answer: no verification of conclave/researcher.md as it is (crew research ${id} verify)`;
+  if (fact.status === "not-found")
+    return `[R${n}] in Answer: the quote was not found in its source (not-found)`;
+  if (fact.status === "disputed")
+    return `[R${n}] in Answer: jev disputed the source's support for the claim (disputed)`;
+  if (fact.status === "unverified" && !["not-configured", "not-asked", "answered"].includes(fact.jev ?? ""))
+    return `[R${n}] in Answer: unverified with jev unavailable or not recorded (crew research ${id} verify again)`;
+  if (!["verified", "unverified"].includes(fact.status ?? ""))
+    return `[R${n}] in Answer: no verification of conclave/researcher.md as it is (crew research ${id} verify)`;
+  return null;
+}
+function underDocumentation(text, n) {
+  const lines = text.split(`
+`);
+  for (let i = n - 2;i >= 0; i--) {
+    const heading = /^## (.+)$/.exec((lines[i] ?? "").trimEnd());
+    if (heading)
+      return (heading[1] ?? "").trim() === "What the documentation says";
+  }
+  return false;
+}
+function claimsOf(answerText) {
+  return bulletsOf(parseAnswer(answerText), "Answer").length;
+}
+function researchState(id, answerText, researcherText, verification, evidence, listed, checked) {
+  const faults = [];
+  let hash = null;
+  if (researcherText === null)
+    faults.push(RESEARCH_FIRST);
+  else {
+    const notFiled = filedRefusal(researcherText, evidence?.roles ?? []);
+    if (notFiled)
+      faults.push(notFiled);
+    else if (answerText === null)
+      faults.push(ANSWER_FIRST);
+    else
+      faults.push(...checkAnswer(id, answerText, researcherText, verification, listed));
+  }
+  if (answerText !== null && researcherText !== null)
+    hash = researchHash(answerText, researcherText);
+  return { faults, hash, checked, ruling: rulingOf(evidence, hash) };
+}
+function rulingOf(evidence, hash) {
+  const record = evidence?.judgement?.find((j) => j.gate === "research") ?? null;
+  return record ? {
+    verdict: record.verdict,
+    stale: hash === null || record.fingerprint !== hash,
+    findings: record.findings.length
+  } : null;
+}
+function readResearchState(paths, work, evidence) {
+  const dir = workDir(paths, work.id);
+  const inputs = readJson(join22(dir, "review", "research", "inputs.json"));
+  return researchState(work.id, readText(join22(dir, "answer.md")), readText(join22(dir, "conclave", "researcher.md")), readJson(join22(dir, "conclave", "researcher.verification.json")), evidence, work.knowledge?.listed ?? [], typeof inputs?.hash === "string" ? inputs.hash : null);
+}
+function researchUnproven(id, state, changed, git) {
+  const unproven = state.faults.map((f) => `research check: ${f}`);
+  if (!state.ruling)
+    unproven.push(`research ruling not recorded (launch the judge as verifier of the research, then crew judgement ${id} record)`);
+  else if (state.ruling.stale)
+    unproven.push("the research ruling is stale: answer.md or conclave/researcher.md changed after it");
+  else if (state.ruling.verdict !== "proven")
+    unproven.push("the research ruling is not proven");
+  if (!git)
+    unproven.push("no base commit: a research item is proven against git's record of the code (no git repository)");
+  else if (changed.length)
+    unproven.push(`a research item changes no code: ${changed.join(", ")} changed against the base commit`);
+  return unproven;
+}
+function researchGuard(id, state) {
+  const missing = [];
+  if (state.faults.length || state.hash === null || state.checked !== state.hash)
+    missing.push(`research check not passed on the files as they are (crew research ${id} check)${state.faults.length ? `: ${state.faults.join("; ")}` : ""}`);
+  if (!state.ruling || state.ruling.stale || state.ruling.verdict !== "proven")
+    missing.push(`no proven research ruling at the files' hash (crew research ${id} check, the judge as verifier of the research, crew judgement ${id} record --ruling <file>)`);
+  return missing;
+}
+
+// packages/engine/src/spec-review.ts
+import { createHash as createHash4 } from "node:crypto";
 var STAGES = [
   {
     stage: 5,
@@ -7380,13 +7912,13 @@ function briefProblems(text) {
   });
 }
 function briefHash(text) {
-  return createHash3("sha256").update(text).digest("hex");
+  return createHash4("sha256").update(text).digest("hex");
 }
 function emptySpecReview() {
   return { rounds: [], agentIds: [] };
 }
 function specReviewHash(specText, planText) {
-  return createHash3("sha256").update(`${specText}
+  return createHash4("sha256").update(`${specText}
 ---
 ${planText}`).digest("hex");
 }
@@ -7693,226 +8225,6 @@ function renderSpecReview(record) {
 `;
 }
 
-// packages/engine/src/strategy.ts
-var STRATEGY_SECTIONS = ["Viability", "Cost", "Time", "Stack", "Scaling phases"];
-var RESEARCH_AND_BASE = "from the research and the base";
-var FACT_HEADINGS = new Set(["What the code does today", "What the documentation says"]);
-var MARK = /\[R(\d+)\]/g;
-var KNOWLEDGE_MARK = /\[K:([^\]]+)\]/g;
-var SEPARATOR_CELL = /^:?-+:?$/;
-function isSection(name) {
-  return STRATEGY_SECTIONS.includes(name);
-}
-function parseStrategy(text) {
-  const bullets = {
-    Viability: [],
-    Cost: [],
-    Time: [],
-    Stack: [],
-    "Scaling phases": []
-  };
-  const present = [];
-  const rows = [];
-  let current = null;
-  for (const raw of text.split(`
-`)) {
-    const line = raw.trimEnd();
-    const heading = /^## (.+)$/.exec(line);
-    if (heading) {
-      const name = (heading[1] ?? "").trim();
-      current = isSection(name) ? name : null;
-      if (current && !present.includes(current))
-        present.push(current);
-      continue;
-    }
-    if (!current)
-      continue;
-    if (current === "Scaling phases") {
-      if (!line.startsWith("|"))
-        continue;
-      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
-      if (cells.every((c) => SEPARATOR_CELL.test(c)))
-        continue;
-      if (cells.map((c) => c.toLowerCase()).join("|") === "trigger|change|cost")
-        continue;
-      rows.push({ trigger: cells[0] ?? "", change: cells[1] ?? "", cost: cells[2] ?? "" });
-    } else if (line.startsWith("- "))
-      bullets[current].push(line.slice(2).trim());
-  }
-  return { present, bullets, rows };
-}
-function factLines(researcherText) {
-  const facts = new Set;
-  let under = false;
-  researcherText.split(`
-`).forEach((raw, i) => {
-    const line = raw.trimEnd();
-    const heading = /^## (.+)$/.exec(line);
-    if (heading) {
-      under = FACT_HEADINGS.has((heading[1] ?? "").trim());
-      return;
-    }
-    if (under && line.startsWith("- ") && line.trim() !== "- none")
-      facts.add(i + 1);
-  });
-  return facts;
-}
-var RESEARCHER_FIRST = "conclave/researcher.md: the researcher's pass comes before the strategy (references/strategy.md)";
-function checkStrategy(text, researcherText, listed = []) {
-  const faults = [];
-  const parsed = parseStrategy(text);
-  const facts = factLines(researcherText);
-  for (const section of STRATEGY_SECTIONS) {
-    const empty = section === "Scaling phases" ? !parsed.present.includes(section) : parsed.bullets[section].length === 0;
-    if (empty) {
-      faults.push(`a "${section}" section with content in strategy.md`);
-      continue;
-    }
-    if (section === "Scaling phases") {
-      if (parsed.rows.length === 0)
-        faults.push("no row in the Scaling phases table (| Trigger | Change | Cost |): every project has a first trigger at which its design changes");
-      parsed.rows.forEach((row, i) => {
-        if (!row.trigger || !row.change || !row.cost)
-          faults.push(`row ${i + 1} of the Scaling phases table has an empty cell`);
-      });
-      continue;
-    }
-    for (const bullet of parsed.bullets[section]) {
-      const knowledge = [...bullet.matchAll(KNOWLEDGE_MARK)];
-      for (const [k, id] of knowledge) {
-        if (!listed.includes(id ?? ""))
-          faults.push(`${k} in ${section}: ${id} is not listed in knowledge.md (not in the base, or marked for another workspace: rule 13)`);
-      }
-      const marks = [...bullet.matchAll(MARK)].map((m) => Number(m[1]));
-      if (marks.length === 0 && knowledge.length === 0)
-        faults.push(`no mark on "${bullet.slice(0, 60)}" in ${section}: every claim ends with [R<n>] naming a fact line of conclave/researcher.md`);
-      for (const n of marks)
-        if (!facts.has(n))
-          faults.push(`[R${n}] in ${section} is not a fact line of conclave/researcher.md`);
-    }
-  }
-  return faults;
-}
-function strategyHash(strategyText, researcherText) {
-  return sha256(`${strategyText}
----
-${researcherText}`);
-}
-function strategyReport(strategyText, researcherText, evidence, listed = []) {
-  if (strategyText === null)
-    return null;
-  const research = researcherText ?? "";
-  const parsed = parseStrategy(strategyText);
-  const counts = {
-    Viability: parsed.bullets.Viability.length,
-    Cost: parsed.bullets.Cost.length,
-    Time: parsed.bullets.Time.length,
-    Stack: parsed.bullets.Stack.length,
-    "Scaling phases": 0
-  };
-  const faults = researcherText === null ? [RESEARCHER_FIRST] : checkStrategy(strategyText, research, listed);
-  const record = evidence?.judgement?.find((j) => j.gate === "strategy") ?? null;
-  const ruling = record ? {
-    verdict: record.verdict,
-    reviewer: record.reviewer ?? "judge",
-    findings: record.findings.length,
-    stale: record.fingerprint !== strategyHash(strategyText, research)
-  } : null;
-  return { faults, counts, rows: parsed.rows.length, ruling };
-}
-function verdictText(verdict) {
-  return verdict === "not-proven" ? "not proven" : verdict === "not-run" ? "not run" : "proven";
-}
-
-// packages/engine/src/validation.ts
-import { createHash as createHash4 } from "node:crypto";
-var LEAD_TEAMS = Object.entries(TEAMS).filter(([, team]) => team.validates).map(([name]) => name).join("|");
-var LEAD_OPENING = `# (${LEAD_TEAMS}) lead's validation of `;
-var LEAD_HEADING = new RegExp(`^(?=${LEAD_OPENING})`, "m");
-var LEAD_LINE = `^${LEAD_OPENING}(\\S+): (spec|plan|delivery)\\b`;
-function leadHeading(text) {
-  const last = [...text.matchAll(new RegExp(LEAD_LINE, "gm"))].pop();
-  if (!last)
-    return null;
-  return {
-    team: last[1],
-    item: last[2],
-    what: last[3]
-  };
-}
-function parseValidation(text) {
-  const blocks = text.split(LEAD_HEADING);
-  const lines = (blocks.length > 1 ? blocks[blocks.length - 1] ?? text : text).split(`
-`);
-  const verdictLine = lines.slice(0, 4).find((l) => /^verdict:\s*(validated|returned)\s*$/.test(l.trim()));
-  if (!verdictLine)
-    return {
-      refused: "no verdict line: the second line is `verdict: validated` or `verdict: returned`"
-    };
-  const verdict = verdictLine.trim().endsWith("validated") ? "validated" : "returned";
-  const start = lines.findIndex((l) => l.trim() === "## Returns");
-  const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
-  const section = start === -1 ? [] : lines.slice(start + 1, end === -1 ? undefined : end);
-  const returns = section.filter((l) => /^- R-\d+\s*·/.test(l.trim())).length;
-  if (verdict === "validated" && returns > 0)
-    return {
-      refused: `validated with ${returns} open return${returns === 1 ? "" : "s"} under ## Returns: the lead returns the spec, or closes the return in its file; the engine records neither as validated`
-    };
-  if (verdict === "returned" && returns === 0)
-    return {
-      refused: "returned with no return under ## Returns: a return names what must change at a file and a line"
-    };
-  return { verdict, returns };
-}
-function fileHash(text) {
-  return `sha256:${createHash4("sha256").update(text).digest("hex")}`;
-}
-function leadSuffix(what) {
-  return what === "plan" || what === "delivery" ? `.${what}` : "";
-}
-function replyFile(name, what) {
-  return `conclave/${name}${leadSuffix(what)}-reply.md`;
-}
-function validationHash(what, specText, planText, evidenceFingerprint) {
-  if (what === "delivery")
-    return evidenceFingerprint;
-  const text = what === "spec" ? specText : planText;
-  return `sha256:${createHash4("sha256").update(text ?? "").digest("hex")}`;
-}
-function validationRound(validations, what, by, hash, spentSpecRounds) {
-  const same = validations.filter((v) => v.what === what);
-  if (what === "spec") {
-    const lastMine = same.filter((v) => v.by === by).at(-1);
-    const round = !lastMine ? 1 : lastMine.hash === hash ? lastMine.round : lastMine.round + 1;
-    return { round, newRound: round > spentSpecRounds };
-  }
-  const last = same.at(-1);
-  const newRound = !last || last.hash !== hash;
-  return { round: newRound ? (last?.round ?? 0) + 1 : last?.round ?? 1, newRound };
-}
-function leadSeats(work) {
-  return (work.seats ?? []).filter((s) => s.kind === "lead");
-}
-function leadsMissing(work, ctx, what) {
-  if (work.route === "fast")
-    return [];
-  const hash = validationHash(what, ctx.specText, null, ctx.evidence?.fingerprint ?? "");
-  const missing = [];
-  for (const seat of leadSeats(work)) {
-    const mine = (work.validations ?? []).filter((v) => v.what === what && v.by === seat.role);
-    const latest = mine[mine.length - 1];
-    const file = `conclave/${seat.role}${what === "delivery" ? ".delivery" : ""}.md`;
-    if (!latest) {
-      missing.push(`validation of ${what} by ${seat.role} (crew validation <id> record --what ${what} --by ${seat.role} --file ${file})`);
-    } else if (latest.hash !== hash) {
-      missing.push(`validation of ${what} by ${seat.role}: stale (${what === "spec" ? "spec" : "the evidence"} changed); record the lead again`);
-    } else if (latest.verdict === "returned") {
-      missing.push(`validation of ${what} by ${seat.role}: returned ${latest.returns} return${latest.returns === 1 ? "" : "s"} (${latest.file}); revise the ${what === "spec" ? "spec" : "delivery"} and record the lead again (a resumed lead's answer: its -reply.md file)`);
-    }
-  }
-  return missing;
-}
-
 // packages/engine/src/verdict-reasons.ts
 var GATES_NOT_RUN = "gates have not run";
 var CODE_CHANGED = "code changed since the last gate run";
@@ -7952,6 +8264,8 @@ function phasesOfKind(work) {
   const kind = kindOfItem(work);
   if (kind === "audit")
     return ["receive", "recognize", "audit", "deliver"];
+  if (kind === "research")
+    return ["receive", "recognize", "research", "deliver", "learn"];
   if (kind === "issue") {
     const at = base.indexOf("recognize") + 1;
     return [...base.slice(0, at), "analyse", ...base.slice(at)];
@@ -8032,13 +8346,13 @@ function slug(text) {
   return text.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-");
 }
 function workJson(paths, id) {
-  return join22(workDir(paths, id), "work.json");
+  return join23(workDir(paths, id), "work.json");
 }
 function newWorkId(paths, title) {
   const date = nowIso().slice(0, 10);
   let existing = 0;
   try {
-    existing = readdirSync7(join22(paths.crewDir, "work")).filter((n) => n.startsWith(date)).length;
+    existing = readdirSync7(join23(paths.crewDir, "work")).filter((n) => n.startsWith(date)).length;
   } catch {
     existing = 0;
   }
@@ -8083,7 +8397,7 @@ ${text.endsWith(`
 `) ? text : `${text}
 `}`;
   }
-  writeText(join22(workDir(paths, work.id), "brief.md"), `# Brief
+  writeText(join23(workDir(paths, work.id), "brief.md"), `# Brief
 
 ## Request
 
@@ -8147,7 +8461,7 @@ function activeWork(paths) {
 function openItems(paths, except) {
   let ids = [];
   try {
-    ids = readdirSync7(join22(paths.crewDir, "work")).sort();
+    ids = readdirSync7(join23(paths.crewDir, "work")).sort();
   } catch {
     return [];
   }
@@ -8158,7 +8472,7 @@ function openItems(paths, except) {
     const { work } = loadWork(paths, id);
     if (!work || work.abandoned || work.phase === "deliver" || work.phase === "learn")
       continue;
-    const evidence = readProtectedJson(paths, join22(workDir(paths, id), "evidence.json"));
+    const evidence = readProtectedJson(paths, join23(workDir(paths, id), "evidence.json"));
     if (evidence.data?.verdict === "proven")
       continue;
     open.push(work);
@@ -8168,7 +8482,7 @@ function openItems(paths, except) {
 function lastLearned(paths) {
   let ids = [];
   try {
-    ids = readdirSync7(join22(paths.crewDir, "work"));
+    ids = readdirSync7(join23(paths.crewDir, "work"));
   } catch {
     return null;
   }
@@ -8184,7 +8498,7 @@ function lastLearned(paths) {
   }
   if (!latest)
     return null;
-  const evidence = readProtectedJson(paths, join22(workDir(paths, latest.id), "evidence.json"));
+  const evidence = readProtectedJson(paths, join23(workDir(paths, latest.id), "evidence.json"));
   const proven = !evidence.tampered && evidence.data?.verdict === "proven";
   return { work: latest, fingerprint: proven ? evidence.data?.fingerprint ?? null : null };
 }
@@ -8556,6 +8870,15 @@ function guardFor(work, next, ctx) {
         missing.push(`the strategy ruling is ${verdictText(record.verdict)} (${record.findings.length} findings)`);
     }
   }
+  if (work.phase === "research" && ctx.research) {
+    missing.push(...researchGuard(work.id, ctx.research));
+    return missing;
+  }
+  if (kindOfItem(work) === "research") {
+    if (next === "learn")
+      missing.push(...ctx.unproven.map((reason) => `not proven: ${reason}`));
+    return missing;
+  }
   if (next === "deliver" && kindOfItem(work) === "audit") {
     missing.push(...ctx.unproven.map((reason) => `not proven: ${reason}`));
     return missing;
@@ -8668,8 +8991,8 @@ function plannedJudgementGates(route, riskAreas, changed, policy, registry = TEA
   return plannedSeats(route, riskAreas, changed, policy, { registry }).filter((s) => s.kind === "gate" && s.gate !== undefined).map((s) => ({ gate: s.gate, reason: s.reason }));
 }
 function reviewDir(paths, id, task) {
-  const dir = join23(workDir(paths, id), "review");
-  return task ? join23(dir, task) : dir;
+  const dir = join24(workDir(paths, id), "review");
+  return task ? join24(dir, task) : dir;
 }
 function plannedTaskJudgement(scope, policy) {
   return taskSeats(scope, policy).flatMap((s) => s.kind === "gate" && s.gate ? [{ gate: s.gate, reason: s.reason }] : []);
@@ -8687,12 +9010,12 @@ function scopeHash(scope) {
 function keepRound(paths, id, round, gates, rulingFile, task) {
   const dir = reviewDir(paths, id, task);
   for (const gate of gates) {
-    const findings = join23(dir, `${gate}.findings.md`);
+    const findings = join24(dir, `${gate}.findings.md`);
     if (existsSync10(findings))
-      copyFileSync2(findings, join23(dir, `${gate}.round${round}.md`));
+      copyFileSync2(findings, join24(dir, `${gate}.round${round}.md`));
   }
   if (existsSync10(rulingFile))
-    copyFileSync2(rulingFile, join23(dir, `ruling.round${round}.json`));
+    copyFileSync2(rulingFile, join24(dir, `ruling.round${round}.json`));
 }
 var CAPTURE = /^(?<base>[a-z0-9-]+)(?:@(?<width>\d+))?(?<dark>-dark)?\.(?:png|jpe?g)$/i;
 function pageAndState(base, meta) {
@@ -8703,7 +9026,7 @@ function pageAndState(base, meta) {
   return at > 0 ? { page: base.slice(0, at), state: base.slice(at + 1) } : { page: base, state: "default" };
 }
 function listCaptures(paths, id, task) {
-  const dir = join23(reviewDir(paths, id, task), "ui");
+  const dir = join24(reviewDir(paths, id, task), "ui");
   let names;
   try {
     names = readdirSync8(dir);
@@ -8720,7 +9043,7 @@ function listCaptures(paths, id, task) {
     let group = groups.get(base);
     if (!group) {
       const metaName = `${base}.json`;
-      const meta = names.includes(metaName) && isRegularFile(join23(dir, metaName)) ? readJson(join23(dir, metaName)) : null;
+      const meta = names.includes(metaName) && isRegularFile(join24(dir, metaName)) ? readJson(join24(dir, metaName)) : null;
       const { page, state } = pageAndState(base, meta);
       group = {
         page,
@@ -8776,7 +9099,7 @@ function completeCapture(raw) {
   };
 }
 function readReviewInputs(paths, id, task) {
-  const raw = readJson(join23(reviewDir(paths, id, task), "inputs.json"));
+  const raw = readJson(join24(reviewDir(paths, id, task), "inputs.json"));
   if (!raw || typeof raw.fingerprint !== "string" || typeof raw.at !== "string")
     return null;
   const captures = Array.isArray(raw.captures) ? raw.captures.filter(isStoredCapture).map(completeCapture) : [];
@@ -8801,15 +9124,15 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
     }
     for (const name of names) {
       if (name === "ruling.json" || name.endsWith(".findings.md"))
-        unlinkSync(join23(dir, name));
+        unlinkSync(join24(dir, name));
     }
   }
   const cut = reviewPatch(paths.root, work.baseCommit, changed);
-  writeText(join23(dir, "diff.patch"), cut.patch);
-  writeText(join23(dir, "files.txt"), changed.length ? `${changed.join(`
+  writeText(join24(dir, "diff.patch"), cut.patch);
+  writeText(join24(dir, "files.txt"), changed.length ? `${changed.join(`
 `)}
 ` : "");
-  writeText(join23(dir, "inputs.json"), `${JSON.stringify({
+  writeText(join24(dir, "inputs.json"), `${JSON.stringify({
     ...signals ? { dependencies: signals.dependencies, phrases: signals.phrases } : {},
     fingerprint,
     at: nowIso(),
@@ -9141,7 +9464,7 @@ function darkScheme(root, profile) {
         continue;
       const path = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (walk(join24(dir, entry.name), path))
+        if (walk(join25(dir, entry.name), path))
           return true;
         if (seen >= DARK_FILES_MAX)
           return false;
@@ -9155,7 +9478,7 @@ function darkScheme(root, profile) {
       if (++seen > DARK_FILES_MAX)
         return false;
       try {
-        if (DARK.test(readHead(join24(dir, entry.name), DARK_BYTES_MAX)))
+        if (DARK.test(readHead(join25(dir, entry.name), DARK_BYTES_MAX)))
           return true;
       } catch {}
     }
@@ -9164,7 +9487,7 @@ function darkScheme(root, profile) {
   return walk(root, "") ? { dark: true, from: "stylesheets" } : { dark: false, from: "none" };
 }
 function uiPlanPath(paths, id) {
-  return join24(workDir(paths, id), "review", "ui-plan.json");
+  return join25(workDir(paths, id), "review", "ui-plan.json");
 }
 function writeUiPlan(paths, work, profile) {
   const { dark, from } = darkScheme(paths.root, profile);
@@ -9260,7 +9583,7 @@ function sweepStaleFixtureFiles(ui) {
   for (const name of readdirSync9(ui).sort()) {
     if (!name.endsWith(".json"))
       continue;
-    const body = readJsonFile(join24(ui, name));
+    const body = readJsonFile(join25(ui, name));
     if (!body)
       continue;
     if (name.endsWith(".motion.json")) {
@@ -9269,7 +9592,7 @@ function sweepStaleFixtureFiles(ui) {
       const frames = body.frames && typeof body.frames === "object" ? body.frames : {};
       take(frames.dir, MOTION_DIR, removeFrames);
       take(frames.strip, STRIP_NAME, removeFile);
-      if (removeFile(join24(ui, name)))
+      if (removeFile(join25(ui, name)))
         removed.push(name);
       continue;
     }
@@ -9286,7 +9609,7 @@ function sweepStaleFixtureFiles(ui) {
     take(body.aria, ARIA_NAME, removeFile);
     const axe = body.axe && typeof body.axe === "object" ? body.axe : {};
     take(axe.file, CONSOLE_OR_AXE_NAME, removeFile);
-    if (removeFile(join24(ui, name)))
+    if (removeFile(join25(ui, name)))
       removed.push(name);
   }
   return { removed, skipped };
@@ -9360,7 +9683,7 @@ function safeList(items, max = IDS_MAX) {
   return rest > 0 ? `${shown.join(", ")}, +${rest} more` : shown.join(", ");
 }
 function uiEvidencePath(paths, id) {
-  return join24(workDir(paths, id), "review", "ui-evidence.json");
+  return join25(workDir(paths, id), "review", "ui-evidence.json");
 }
 function readBoundedJson(path) {
   const text = readRegularText(path, EVIDENCE_FILE_MAX);
@@ -9424,9 +9747,9 @@ function reducedMotionOffences(entries, label) {
   return entries.filter(offendsReducedMotion).map((entry) => `ui: animation still running under reduced motion: ${entry.target} (${label})`);
 }
 function readAxeFile(dir, name) {
-  if (!/^axe-[a-z0-9-]+\.json$/.test(name) || !existsSync11(join24(dir, name)))
+  if (!/^axe-[a-z0-9-]+\.json$/.test(name) || !existsSync11(join25(dir, name)))
     return "missing";
-  const body = readBounded(join24(dir, name));
+  const body = readBounded(join25(dir, name));
   if (!body || !Array.isArray(body.violations))
     return "unreadable";
   const violations = [];
@@ -9503,7 +9826,7 @@ function readSample(dir, body) {
     return null;
   const frames = isObject(body.frames) ? body.frames : {};
   const stripName = typeof frames.strip === "string" ? frames.strip : null;
-  const strip = stripName !== null && STRIP_NAME.test(stripName) && existsSync11(join24(dir, stripName));
+  const strip = stripName !== null && STRIP_NAME.test(stripName) && existsSync11(join25(dir, stripName));
   const over = isObject(body.frameTimes) ? body.frameTimes.over50ms : 0;
   const reducedMotion = readReduced(body.reducedMotion, "animations");
   if (!reducedMotion)
@@ -9543,7 +9866,7 @@ function emptyRow(page, state, criteria, declared) {
   };
 }
 function measure(paths, id, plan) {
-  const dir = join24(reviewDir(paths, id), "ui");
+  const dir = join25(reviewDir(paths, id), "ui");
   const m = {
     captures: listCaptures(paths, id),
     rows: new Map,
@@ -9582,11 +9905,11 @@ function measureCaptures(m, paths, id, dir) {
       light: imageWidths(capture, false),
       dark: capture.dark ? imageWidths(capture, true) : []
     };
-    row.console = consoleStatus(capture.console ? join24(workDir(paths, id), capture.console) : null);
+    row.console = consoleStatus(capture.console ? join25(workDir(paths, id), capture.console) : null);
     const metaName = `${label}.json`;
-    if (!existsSync11(join24(dir, metaName)))
+    if (!existsSync11(join25(dir, metaName)))
       continue;
-    const body = readBounded(join24(dir, metaName));
+    const body = readBounded(join25(dir, metaName));
     const reading = body ? readMeta(dir, body, label) : null;
     if (!reading) {
       m.unreadable.push(metaName);
@@ -9718,7 +10041,7 @@ function measureSamples(m, dir) {
   for (const name of names) {
     if (!name.endsWith(".motion.json"))
       continue;
-    const body = readBounded(join24(dir, name));
+    const body = readBounded(join25(dir, name));
     const sample = body ? readSample(dir, body) : null;
     if (!sample) {
       m.unreadable.push(name);
@@ -9858,7 +10181,7 @@ function captureMetadata(paths, id) {
   for (const capture of listCaptures(paths, id)) {
     if (!capture.meta)
       continue;
-    const body = readBounded(join24(workDir(paths, id), capture.meta));
+    const body = readBounded(join25(workDir(paths, id), capture.meta));
     if (body)
       bodies.push(body);
   }
@@ -10026,7 +10349,7 @@ function gradeReport(report, file, url) {
   };
 }
 function takeReport(dir, before, stdout, n) {
-  const target = join25(dir, `lighthouse-${n}.json`);
+  const target = join26(dir, `lighthouse-${n}.json`);
   let names = [];
   try {
     names = readdirSync10(dir).filter((name) => name.endsWith(".json") && !before.has(name)).sort();
@@ -10034,9 +10357,9 @@ function takeReport(dir, before, stdout, n) {
     names = [];
   }
   for (const name of names) {
-    const body = jsonOf(readRegularText(join25(dir, name), FILE_MAX));
+    const body = jsonOf(readRegularText(join26(dir, name), FILE_MAX));
     if (body?.categories && typeof body.categories === "object") {
-      renameSync3(join25(dir, name), target);
+      renameSync3(join26(dir, name), target);
       return body;
     }
   }
@@ -10107,7 +10430,7 @@ function writeNotCaptured(paths, id, command, reason) {
 }
 async function auditRun(options) {
   const { paths, work, profile } = options;
-  const dir = join25(workDir(paths, work.id), AUDIT_DIR);
+  const dir = join26(workDir(paths, work.id), AUDIT_DIR);
   const block = profile.browser?.devtools;
   const command = block?.command.trim() ?? "";
   const notCaptured = (reason) => {
@@ -10130,7 +10453,7 @@ async function auditRun(options) {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const env = { ...options.env, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: "1" };
   const logBase = options.log.replace(/\.txt$/, "");
-  const logFor = (name) => join25(workDir(paths, work.id), `${logBase}-audit-${name}.txt`);
+  const logFor = (name) => join26(workDir(paths, work.id), `${logBase}-audit-${name}.txt`);
   const run = async (name, args) => {
     mkdirSync5(dir, { recursive: true });
     const result = await runCommand(`${command} ${args.join(" ")}`, {
@@ -10251,7 +10574,7 @@ async function auditPage(ctx, page, raw, n, overBudget) {
       offences = graded.offences;
     } else
       page.reason = "no Lighthouse report";
-    const traceFile = join25(ctx.dir, `trace-${n}.json`);
+    const traceFile = join26(ctx.dir, `trace-${n}.json`);
     const quotedTrace = quoteFor(ctx.platform, traceFile);
     if (!quotedTrace.ok) {
       page.reason ??= "path not shell-safe";
@@ -10271,7 +10594,7 @@ async function auditPage(ctx, page, raw, n, overBudget) {
       return offences;
     }
     step = `insights-${n}.txt`;
-    writeInsights(join25(ctx.dir, `insights-${n}.txt`), trace.stdout);
+    writeInsights(join26(ctx.dir, `insights-${n}.txt`), trace.stdout);
     page.trace = {
       file: existsSync12(traceFile) ? `trace-${n}.json` : null,
       ...metricsOf(trace.stdout)
@@ -10312,14 +10635,14 @@ function sweepEngineFiles(dir) {
     if (!ENGINE_FILES.test(name))
       continue;
     try {
-      unlinkSync3(join25(dir, name));
+      unlinkSync3(join26(dir, name));
     } catch {}
   }
 }
 function writeAudit(paths, id, record) {
-  const path = join25(workDir(paths, id), AUDIT_FILE);
+  const path = join26(workDir(paths, id), AUDIT_FILE);
   try {
-    mkdirSync5(join25(workDir(paths, id), AUDIT_DIR), { recursive: true });
+    mkdirSync5(join26(workDir(paths, id), AUDIT_DIR), { recursive: true });
     unlinkIfLink(path);
     writeText(path, `${JSON.stringify(record, null, 2)}
 `);
@@ -10331,17 +10654,17 @@ function writeAudit(paths, id, record) {
 // packages/engine/src/environment.ts
 import { spawn as spawn3 } from "node:child_process";
 import { closeSync as closeSync4, mkdirSync as mkdirSync7, openSync as openSync4, unlinkSync as unlinkSync4 } from "node:fs";
-import { dirname as dirname9, join as join42 } from "node:path";
+import { dirname as dirname9, join as join43 } from "node:path";
 
 // packages/engine/src/open.ts
 import { execFileSync as execFileSync5, spawn as spawn2 } from "node:child_process";
 import { closeSync as closeSync3, mkdirSync as mkdirSync6, openSync as openSync3 } from "node:fs";
-import { dirname as dirname8, join as join41 } from "node:path";
+import { dirname as dirname8, join as join42 } from "node:path";
 
 // packages/engine/src/mail.ts
 import { createHash as createHash5 } from "node:crypto";
 import { accessSync, constants as constants2, existsSync as existsSync14 } from "node:fs";
-import { basename as basename7, isAbsolute as isAbsolute4, join as join27, resolve as resolve6 } from "node:path";
+import { basename as basename7, isAbsolute as isAbsolute4, join as join28, resolve as resolve6 } from "node:path";
 
 // packages/engine/src/mail-status.ts
 var MAIL_TRANSITIONS = {
@@ -10425,9 +10748,9 @@ function readEvidence(m) {
 
 // packages/engine/src/opened.ts
 import { existsSync as existsSync13, rmSync as rmSync5 } from "node:fs";
-import { join as join26 } from "node:path";
+import { join as join27 } from "node:path";
 function openedMarkerFile(userDir, root) {
-  return join26(userDir, "opened", `${sha256(canonical(root)).slice(0, 16)}.json`);
+  return join27(userDir, "opened", `${sha256(canonical(root)).slice(0, 16)}.json`);
 }
 function openedMarkerPath(paths) {
   return openedMarkerFile(paths.userDir, paths.root);
@@ -10731,7 +11054,7 @@ function mailbox(userDir, workspace, project) {
   return { dir: mailboxDir(userDir, workspace, project) };
 }
 function boxFile(dir, name) {
-  return join27(dir, `${name}.json`);
+  return join28(dir, `${name}.json`);
 }
 var MAILBOX_LOCK = "mailbox";
 function readBoxHeld(dir, which) {
@@ -10792,14 +11115,14 @@ function newMessageId(outbox, project, at) {
   return `M-${day}-${String(next).padStart(3, "0")}-${project}`;
 }
 function itemMailPath(paths, id) {
-  return join27(workDir(paths, id), "mail.json");
+  return join28(workDir(paths, id), "mail.json");
 }
 function loadItemMail(paths, id) {
   const read = readProtectedJson(paths, itemMailPath(paths, id));
   return { box: read.data ?? { version: 1, messages: [] }, tampered: read.tampered };
 }
 function recordInItem(paths, id, message) {
-  if (!existsSync14(join27(workDir(paths, id), "work.json")))
+  if (!existsSync14(join28(workDir(paths, id), "work.json")))
     return;
   const { box, tampered } = loadItemMail(paths, id);
   if (tampered)
@@ -10811,7 +11134,7 @@ function itemHome(ctx, registry, party, item, here) {
   const root = projectEntry(registry, party.workspace, party.project)?.root;
   const registered = root ? resolvePaths(root, ctx.env) : null;
   for (const paths of [registered, here]) {
-    if (paths && existsSync14(join27(workDir(paths, item), "work.json")))
+    if (paths && existsSync14(join28(workDir(paths, item), "work.json")))
       return paths;
   }
   return null;
@@ -10848,7 +11171,7 @@ function openIn(userDir, workspace, project) {
 function placeBody(dir, id, text) {
   if (Buffer.byteLength(text, "utf8") <= INLINE_BODY_LIMIT)
     return { body: text };
-  const file = join27(dir, `${id}.md`);
+  const file = join28(dir, `${id}.md`);
   writeText(file, text);
   return { body: `${text.slice(0, PREVIEW_CHARS)}...`, bodyFile: file };
 }
@@ -10896,7 +11219,7 @@ function agentRefusal(ctx, request, to) {
     if (CRITICS.has(agent)) {
       const proposals = itemId ? `.crew/work/${itemId}/conclave/proposals.md` : null;
       const given = request.filePath ? canonical(resolve6(ctx.paths.root, request.filePath)) : null;
-      if (!proposals || !given || given !== canonical(join27(ctx.paths.root, proposals)) || request.text.trim())
+      if (!proposals || !given || given !== canonical(join28(ctx.paths.root, proposals)) || request.text.trim())
         return `a message to ${agent} carries ${proposals ?? ".crew/work/<id>/conclave/proposals.md"} (--file) and nothing else`;
     }
     return null;
@@ -11288,7 +11611,7 @@ function reply(ctx, id, text, options, notes) {
   if (typed.length && !options.item)
     return { refused: "a contract comes with the child item (--item)" };
   const carried = options.item && child ? {
-    report: existsSync14(join27(workDir(ctx.paths, options.item), "report.md")) ? `.crew/work/${options.item}/report.md` : null,
+    report: existsSync14(join28(workDir(ctx.paths, options.item), "report.md")) ? `.crew/work/${options.item}/report.md` : null,
     fingerprint: child.fingerprint,
     gatesPassed: [
       ...new Set(child.runs.filter((r) => r.status === "pass").map((r) => r.gate))
@@ -11393,7 +11716,7 @@ function syncMail(ctx, paths) {
     const inbox = ownInbox(ctx, "held");
     if (inbox.tampered)
       return { newMail: [], updated, tampered: true };
-    const marker = join27(own.dir, `synced-${ctx.self.agent}.json`);
+    const marker = join28(own.dir, `synced-${ctx.self.agent}.json`);
     const seen = new Set(readJson(marker) ?? []);
     const newMail = [];
     for (const m of inbox.messages) {
@@ -11469,17 +11792,17 @@ function readOpenSessions(ctx) {
 }
 
 // packages/engine/src/profile.ts
-import { join as join40 } from "node:path";
+import { join as join41 } from "node:path";
 
 // packages/engine/src/detect/index.ts
 import { existsSync as existsSync17, readdirSync as readdirSync13, statSync as statSync6 } from "node:fs";
-import { join as join38, relative as relative5 } from "node:path";
+import { join as join39, relative as relative5 } from "node:path";
 
 // packages/engine/src/pdf.ts
 import { existsSync as existsSync15 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { delimiter, join as join28 } from "node:path";
+import { delimiter, join as join29 } from "node:path";
 var NO_PDF = "PDF not produced: no Playwright in the project and no browser found (set WIZARDINGCODE_CREW_BROWSER)";
 var BROWSER_CANDIDATES = [
   "google-chrome",
@@ -11495,7 +11818,7 @@ function onPath(binary, env) {
   for (const dir of (env.PATH ?? "").split(delimiter)) {
     if (!dir)
       continue;
-    const path = join28(dir, binary);
+    const path = join29(dir, binary);
     if (existsSync15(path))
       return path;
   }
@@ -11570,7 +11893,7 @@ async function printPdf(html, out, env, root, options = {}) {
   const result = await runCommand(command, {
     cwd: root,
     timeoutMs,
-    logPath: options.logPath ?? join28(tmpdir(), `crew-pdf-${Date.now()}.log`),
+    logPath: options.logPath ?? join29(tmpdir(), `crew-pdf-${Date.now()}.log`),
     env
   });
   if (result.timedOut)
@@ -11593,7 +11916,7 @@ async function printPdf(html, out, env, root, options = {}) {
 
 // packages/engine/src/detect/environment.ts
 import { existsSync as existsSync16 } from "node:fs";
-import { join as join29 } from "node:path";
+import { join as join30 } from "node:path";
 var ENVIRONMENT_TIMEOUT_MS = 120000;
 var ENVIRONMENT_COMMANDS = ["start", "health", "stop"];
 var COMPOSE_FILES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
@@ -11611,7 +11934,7 @@ function composePort(text) {
   return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
 }
 function detectEnvironment(root, targets) {
-  const compose = COMPOSE_FILES.map((f) => join29(root, f)).find((p) => existsSync16(p));
+  const compose = COMPOSE_FILES.map((f) => join30(root, f)).find((p) => existsSync16(p));
   if (compose) {
     return {
       start: proposed("docker compose up -d"),
@@ -11620,14 +11943,14 @@ function detectEnvironment(root, targets) {
       timeoutMs: ENVIRONMENT_TIMEOUT_MS
     };
   }
-  if (existsSync16(join29(root, "artisan"))) {
+  if (existsSync16(join30(root, "artisan"))) {
     return {
       start: proposed("php artisan serve --port 8000"),
       ...onLocalhost("127.0.0.1", 8000),
       timeoutMs: ENVIRONMENT_TIMEOUT_MS
     };
   }
-  const makefile = readTextQuietly(join29(root, "Makefile"));
+  const makefile = readTextQuietly(join30(root, "Makefile"));
   const target = makefile ? MAKE_TARGETS.find((t) => new RegExp(`^${t}:`, "m").test(makefile)) : undefined;
   if (target) {
     return {
@@ -11636,7 +11959,7 @@ function detectEnvironment(root, targets) {
       timeoutMs: ENVIRONMENT_TIMEOUT_MS
     };
   }
-  const pkg = readJson(join29(root, "package.json"));
+  const pkg = readJson(join30(root, "package.json"));
   const script = NODE_SCRIPTS.find((s) => typeof pkg?.scripts?.[s] === "string");
   if (script) {
     const detected = targets.find((t) => t.path === "." && t.stack === "node")?.packageManager;
@@ -11670,14 +11993,14 @@ function environmentChanges(previous, next) {
 }
 
 // packages/engine/src/detect/go.ts
-import { join as join30 } from "node:path";
+import { join as join31 } from "node:path";
 var GOLANGCI = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"];
 var goDetector = {
   stack: "go",
   detect(dir) {
-    if (!isRegularFile(join30(dir, "go.mod")))
+    if (!isRegularFile(join31(dir, "go.mod")))
       return null;
-    const configured = GOLANGCI.some((name) => isRegularFile(join30(dir, name)));
+    const configured = GOLANGCI.some((name) => isRegularFile(join31(dir, name)));
     return {
       stack: "go",
       packageManager: "go",
@@ -11691,11 +12014,11 @@ var goDetector = {
 };
 
 // packages/engine/src/detect/node.ts
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 
 // packages/engine/src/detect/scripts.ts
 import { readdirSync as readdirSync11, statSync as statSync5 } from "node:fs";
-import { join as join31 } from "node:path";
+import { join as join32 } from "node:path";
 var NEVER_A_GATE = /^test:(watch|ui|dev|debug|e2e|browser|visual)(?:[:-]|$)/;
 function testScripts(scripts) {
   const names = Object.keys(scripts).filter((n) => n.startsWith("test:"));
@@ -11715,7 +12038,7 @@ function hasTestFiles(dir, depth = 0) {
   for (const name of names) {
     if (name.startsWith(".") || SKIP_DIRS.has(name))
       continue;
-    const path = join31(dir, name);
+    const path = join32(dir, name);
     let isDir = false;
     try {
       isDir = statSync5(path).isDirectory();
@@ -11764,13 +12087,13 @@ function packageManager(dir, pkg) {
   const declared = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
   if (declared && MANAGERS.includes(declared))
     return { manager: declared, sure: true };
-  const present = LOCKFILES.filter(([, files]) => files.some((f) => exists(join32(dir, f)))).map(([manager]) => manager);
+  const present = LOCKFILES.filter(([, files]) => files.some((f) => exists(join33(dir, f)))).map(([manager]) => manager);
   return { manager: present[0] ?? "npm", sure: present.length <= 1 };
 }
 var nodeDetector = {
   stack: "node",
   detect(dir) {
-    const pkg = readJson(join32(dir, "package.json"));
+    const pkg = readJson(join33(dir, "package.json"));
     if (!pkg)
       return null;
     const { manager, sure } = packageManager(dir, pkg);
@@ -11792,15 +12115,15 @@ var nodeDetector = {
     if (!gates.test) {
       if (convention.rest.length)
         gates.test = convention.rest.map((n) => `${manager} run ${n}`).join(" && ");
-      else if (manager === "bun" && (exists(join32(dir, "bunfig.toml")) || hasTestFiles(dir)))
+      else if (manager === "bun" && (exists(join33(dir, "bunfig.toml")) || hasTestFiles(dir)))
         gates.test = "bun test";
     }
-    if (!gates.typecheck && exists(join32(dir, "tsconfig.json"))) {
+    if (!gates.typecheck && exists(join33(dir, "tsconfig.json"))) {
       gates.typecheck = TSC_BY_MANAGER[manager];
     }
     const proposedGates = [];
     if (!gates.e2e) {
-      const runner = E2E_BY_CONFIG.find(([config]) => CONFIG_EXTENSIONS.some((ext) => exists(join32(dir, `${config}.${ext}`))));
+      const runner = E2E_BY_CONFIG.find(([config]) => CONFIG_EXTENSIONS.some((ext) => exists(join33(dir, `${config}.${ext}`))));
       if (runner) {
         gates.e2e = runner[1];
         proposedGates.push("e2e");
@@ -11822,15 +12145,15 @@ var nodeDetector = {
 };
 
 // packages/engine/src/detect/php.ts
-import { join as join33 } from "node:path";
+import { join as join34 } from "node:path";
 var phpDetector = {
   stack: "php",
   detect(dir) {
-    const composer = readJson(join33(dir, "composer.json"));
+    const composer = readJson(join34(dir, "composer.json"));
     if (!composer)
       return null;
     const scripts = composer.scripts ?? {};
-    const installed = (tool) => exists(join33(dir, "vendor", "bin", tool));
+    const installed = (tool) => exists(join34(dir, "vendor", "bin", tool));
     const run = (name) => `composer run ${name}`;
     const convention = testScripts(scripts);
     const gates = {};
@@ -11861,7 +12184,7 @@ var phpDetector = {
 };
 
 // packages/engine/src/detect/python.ts
-import { join as join34 } from "node:path";
+import { join as join35 } from "node:path";
 var PREFIX = {
   uv: "uv run ",
   poetry: "poetry run ",
@@ -11870,17 +12193,17 @@ var PREFIX = {
 var pythonDetector = {
   stack: "python",
   detect(dir) {
-    const pyproject = readTextQuietly(join34(dir, "pyproject.toml"));
-    if (pyproject === null && !exists(join34(dir, "requirements.txt")))
+    const pyproject = readTextQuietly(join35(dir, "pyproject.toml"));
+    if (pyproject === null && !exists(join35(dir, "requirements.txt")))
       return null;
-    const manager = exists(join34(dir, "uv.lock")) ? "uv" : exists(join34(dir, "poetry.lock")) ? "poetry" : "pip";
+    const manager = exists(join35(dir, "uv.lock")) ? "uv" : exists(join35(dir, "poetry.lock")) ? "poetry" : "pip";
     const prefix = PREFIX[manager] ?? "";
     const text = pyproject ?? "";
     const gates = {};
-    const hasPytest = /\[tool\.pytest/.test(text) || exists(join34(dir, "pytest.ini")) || exists(join34(dir, "conftest.py")) || exists(join34(dir, "tests"));
+    const hasPytest = /\[tool\.pytest/.test(text) || exists(join35(dir, "pytest.ini")) || exists(join35(dir, "conftest.py")) || exists(join35(dir, "tests"));
     if (hasPytest)
       gates.test = `${prefix}pytest`;
-    if (/\[tool\.ruff/.test(text) || exists(join34(dir, "ruff.toml"))) {
+    if (/\[tool\.ruff/.test(text) || exists(join35(dir, "ruff.toml"))) {
       gates.lint = `${prefix}ruff check .`;
     }
     if (/\[tool\.mypy/.test(text))
@@ -11897,7 +12220,7 @@ var pythonDetector = {
 };
 
 // packages/engine/src/detect/rust.ts
-import { join as join35 } from "node:path";
+import { join as join36 } from "node:path";
 var MANIFEST_MAX_BYTES = 1024 * 1024;
 var WORKSPACE_HEADER = /^\s*\[\s*workspace\s*[.\]]/;
 var TABLE_HEADER = /^\s*\[/;
@@ -11918,7 +12241,7 @@ function isWorkspaceRoot(text) {
 var rustDetector = {
   stack: "rust",
   detect(dir) {
-    const manifest = join35(dir, "Cargo.toml");
+    const manifest = join36(dir, "Cargo.toml");
     if (!isRegularFile(manifest))
       return null;
     const text = readRegularText(manifest, MANIFEST_MAX_BYTES);
@@ -11938,11 +12261,11 @@ var rustDetector = {
 };
 
 // packages/engine/src/detect/tools.ts
-import { join as join37 } from "node:path";
+import { join as join38 } from "node:path";
 
 // packages/engine/src/detect/frameworks.ts
 import { readdirSync as readdirSync12 } from "node:fs";
-import { join as join36 } from "node:path";
+import { join as join37 } from "node:path";
 var FRAMEWORKS = [
   { id: "laravel", name: "Laravel", stack: "php", identifiers: ["laravel/framework"] },
   { id: "symfony", name: "Symfony", stack: "php", identifiers: ["symfony/framework-bundle"] },
@@ -12216,7 +12539,7 @@ function pyprojectFacts(text) {
 function pythonFacts(dir) {
   const names = [];
   for (const file of requirementsFiles(dir)) {
-    const text = manifestText(join36(dir, file));
+    const text = manifestText(join37(dir, file));
     if (text === null)
       continue;
     for (const line of linesOf(text)) {
@@ -12225,7 +12548,7 @@ function pythonFacts(dir) {
         names.push(name);
     }
   }
-  const pyproject = manifestText(join36(dir, "pyproject.toml"));
+  const pyproject = manifestText(join37(dir, "pyproject.toml"));
   if (pyproject === null)
     return { names, tables: [] };
   const facts = pyprojectFacts(pyproject);
@@ -12315,12 +12638,12 @@ function cargoCrates(text) {
 }
 function manifestFacts(dir, stack) {
   const names = (found) => ({ names: found, tables: [] });
-  const text = (name) => manifestText(join36(dir, name));
+  const text = (name) => manifestText(join37(dir, name));
   switch (stack) {
     case "php":
-      return names(jsonKeys(join36(dir, "composer.json"), ["require", "require-dev"]));
+      return names(jsonKeys(join37(dir, "composer.json"), ["require", "require-dev"]));
     case "node":
-      return names(jsonKeys(join36(dir, "package.json"), ["dependencies", "devDependencies"]));
+      return names(jsonKeys(join37(dir, "package.json"), ["dependencies", "devDependencies"]));
     case "python":
       return pythonFacts(dir);
     case "go": {
@@ -12435,7 +12758,7 @@ var TOOLS = [
 var IDS2 = new Set(TOOLS.map((tool) => tool.id));
 var tableShows = (found, named) => found === named || found.startsWith(`${named}.`);
 function signsShown(dir, facts, signs) {
-  return (signs.dependencies ?? []).some((name) => facts.names.includes(name)) || (signs.tables ?? []).some((named) => facts.tables.some((found) => tableShows(found, named))) || (signs.files ?? []).some((file) => isRegularFile(join37(dir, file)));
+  return (signs.dependencies ?? []).some((name) => facts.names.includes(name)) || (signs.tables ?? []).some((named) => facts.tables.some((found) => tableShows(found, named))) || (signs.files ?? []).some((file) => isRegularFile(join38(dir, file)));
 }
 function toolsIn(dir, stack, facts) {
   return TOOLS.filter((tool) => {
@@ -12490,7 +12813,7 @@ function* folders(root, depth = 0) {
   for (const name of names) {
     if (name.startsWith(".") || SKIP_DIRS.has(name))
       continue;
-    const path = join38(root, name);
+    const path = join39(root, name);
     try {
       if (!statSync6(path).isDirectory())
         continue;
@@ -12504,7 +12827,7 @@ function dataDetector(rule) {
   return {
     stack: rule.stack,
     detect(dir) {
-      const present = (marker) => braceExpand(marker).some((name) => existsSync17(join38(dir, name)));
+      const present = (marker) => braceExpand(marker).some((name) => existsSync17(join39(dir, name)));
       if (!rule.markers.every(present))
         return null;
       return {
@@ -12717,7 +13040,7 @@ function missingTestCommands(profile) {
 // packages/engine/src/packs.ts
 import { existsSync as existsSync18, readdirSync as readdirSync14, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync as rmSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename8, isAbsolute as isAbsolute5, join as join39, sep as sep4 } from "node:path";
+import { basename as basename8, isAbsolute as isAbsolute5, join as join40, sep as sep4 } from "node:path";
 var PACK_NAME = /^wizardingcode-pack-[a-z0-9][a-z0-9-]*$/;
 var SEMVER = /^\d+\.\d+\.\d+$/;
 var CORE_RANGE = /^>=(\d+)\.(\d+)\.(\d+)$/;
@@ -12742,7 +13065,7 @@ var climbs = (p) => isAbsolute5(p) || p.split(/[\\/]/).some((segment) => segment
 function readManifest(root) {
   let text;
   try {
-    text = readText(join39(root, "pack.json"));
+    text = readText(join40(root, "pack.json"));
   } catch (error) {
     return { refused: `pack.json cannot be read: ${errorText(error)}` };
   }
@@ -12904,7 +13227,7 @@ function namedFiles(manifest) {
 }
 function readNamed(root, rel) {
   try {
-    return { text: readFileSync9(join39(root, rel), "utf8") };
+    return { text: readFileSync9(join40(root, rel), "utf8") };
   } catch (error) {
     return { refused: `${rel} cannot be read (${errorText(error)})` };
   }
@@ -12921,7 +13244,7 @@ function checkPack(root, manifest, engineVersion = VERSION) {
   for (const rel of namedFiles(manifest)) {
     let resolved;
     try {
-      resolved = realpathSync4(join39(root, rel));
+      resolved = realpathSync4(join40(root, rel));
     } catch {
       return `pack.json names ${rel}, which is missing`;
     }
@@ -12930,7 +13253,7 @@ function checkPack(root, manifest, engineVersion = VERSION) {
   }
   const scanned = [
     ...namedFiles(manifest),
-    ...existsSync18(join39(root, "README.md")) ? ["README.md"] : []
+    ...existsSync18(join40(root, "README.md")) ? ["README.md"] : []
   ];
   for (const rel of scanned) {
     const read = readNamed(root, rel);
@@ -12951,7 +13274,7 @@ function checkPack(root, manifest, engineVersion = VERSION) {
 function hashes(root, manifest) {
   const out = {};
   for (const rel of namedFiles(manifest))
-    out[rel] = `sha256:${sha256(readFileSync9(join39(root, rel)))}`;
+    out[rel] = `sha256:${sha256(readFileSync9(join40(root, rel)))}`;
   return out;
 }
 function registerPack(userDir, root, by, key = null) {
@@ -12972,7 +13295,7 @@ function registerPack(userDir, root, by, key = null) {
   ensureDir(dir);
   return withLock(dir, () => {
     const earlier = readJson(packPath(userDir, manifest.name));
-    const latest = readdirSync14(dir).filter((n) => n.endsWith(".json")).map((n) => readJson(join39(dir, n))?.registeredAt ?? "").sort().at(-1);
+    const latest = readdirSync14(dir).filter((n) => n.endsWith(".json")).map((n) => readJson(join40(dir, n))?.registeredAt ?? "").sort().at(-1);
     const now = nowIso();
     const registeredAt = earlier?.registeredAt ?? (latest && latest >= now ? new Date(Date.parse(latest) + 1).toISOString() : now);
     const registration = {
@@ -13004,7 +13327,7 @@ function removePack(userDir, name) {
 }
 function stateOf(registration, quick) {
   try {
-    if (!existsSync18(registration.root) || !existsSync18(join39(registration.root, "pack.json")))
+    if (!existsSync18(registration.root) || !existsSync18(join40(registration.root, "pack.json")))
       return { kind: "missing" };
     const read = readManifest(registration.root);
     if ("refused" in read)
@@ -13016,7 +13339,7 @@ function stateOf(registration, quick) {
       return { kind: "unreadable", reason: refused };
     const changed = [];
     for (const [rel, hash] of Object.entries(registration.files)) {
-      const path = join39(registration.root, rel);
+      const path = join40(registration.root, rel);
       if (!existsSync18(path) || `sha256:${sha256(readFileSync9(path))}` !== hash)
         changed.push(rel);
     }
@@ -13038,7 +13361,7 @@ function listPacks(userDir, options = {}) {
   const listed = [];
   for (const file of names) {
     const name = basename8(file, ".json");
-    const text = readTextQuietly(join39(dir, file)) ?? "";
+    const text = readTextQuietly(join40(dir, file)) ?? "";
     let registration = null;
     let reason = "";
     try {
@@ -13073,11 +13396,11 @@ function packFiles(userDir, kind, key) {
     if (kind === "checklists") {
       for (const rel of pack.manifest.checklists)
         if (basename8(rel, ".md") === key)
-          paths.push(join39(pack.root, rel));
+          paths.push(join40(pack.root, rel));
     } else {
       const rel = pack.manifest.knowledge[key];
       if (rel)
-        paths.push(join39(pack.root, rel));
+        paths.push(join40(pack.root, rel));
     }
   }
   return paths;
@@ -13100,7 +13423,7 @@ function knowledgeFilesFor(userDir, profile, changed, policy) {
   const labels = [];
   const served = new Set;
   const add = (pack, rel) => {
-    const path = join39(pack.root, rel);
+    const path = join40(pack.root, rel);
     if (!paths.includes(path)) {
       paths.push(path);
       labels.push(`${pack.name}:${rel}`);
@@ -13142,14 +13465,14 @@ function knowledgeFilesFor(userDir, profile, changed, policy) {
 }
 function coreChecklistKinds(pluginRoot) {
   try {
-    return readdirSync14(join39(pluginRoot, "skills", "crew", "checklists")).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
+    return readdirSync14(join40(pluginRoot, "skills", "crew", "checklists")).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
   } catch {
     return [];
   }
 }
 function coreChecklist(pluginRoot, kind) {
   const name = coreChecklistKinds(pluginRoot).find((k) => k === kind);
-  return name === undefined ? null : join39(pluginRoot, "skills", "crew", "checklists", `${name}.md`);
+  return name === undefined ? null : join40(pluginRoot, "skills", "crew", "checklists", `${name}.md`);
 }
 var CHECKLIST_REASON_MAX = 500;
 function recordChecklist(work, record) {
@@ -13187,8 +13510,8 @@ function packLabel(listed, name) {
   return pack ? `${pack.name} ${pack.version}` : name;
 }
 function pluginRegistryPath(env) {
-  const configDir = env.CLAUDE_CONFIG_DIR ?? join39(env.HOME ?? homedir2(), ".claude");
-  return join39(configDir, "plugins", "installed_plugins.json");
+  const configDir = env.CLAUDE_CONFIG_DIR ?? join40(env.HOME ?? homedir2(), ".claude");
+  return join40(configDir, "plugins", "installed_plugins.json");
 }
 function discoverPacks(userDir, env) {
   if (!env.CLAUDE_PLUGIN_ROOT)
@@ -13215,7 +13538,7 @@ function discoverPacks(userDir, env) {
       continue;
     seenKeys.add(key);
     const entries = (Array.isArray(raw) ? raw : [raw]).filter(isRecord4);
-    const root = entries.map((e) => typeof e.installPath === "string" ? e.installPath : null).find((p) => p !== null && existsSync18(join39(p, "pack.json")));
+    const root = entries.map((e) => typeof e.installPath === "string" ? e.installPath : null).find((p) => p !== null && existsSync18(join40(p, "pack.json")));
     if (!root)
       continue;
     const read = readManifest(root);
@@ -13261,7 +13584,7 @@ function discoverPacks(userDir, env) {
 
 // packages/engine/src/profile.ts
 function profilePath(paths) {
-  return join40(paths.crewDir, "profile.json");
+  return join41(paths.crewDir, "profile.json");
 }
 function loadProfile(paths) {
   const read = readProtectedJson(paths, profilePath(paths));
@@ -13374,7 +13697,7 @@ function openerArgs(request, options) {
   return args;
 }
 function sessionLog(ctx, id) {
-  return join41(mailbox(ctx.paths.userDir, ctx.self.workspace, ctx.self.project).dir, "opened", `${id}.log`);
+  return join42(mailbox(ctx.paths.userDir, ctx.self.workspace, ctx.self.project).dir, "opened", `${id}.log`);
 }
 function openSession(ctx, request, notes = []) {
   const env = { ...ctx.env };
@@ -13749,10 +14072,10 @@ var HEALTH_TIMEOUT_MS = 30000;
 var STOP_TIMEOUT_MS = 60000;
 var POLL_MS = 2000;
 function envRecordPath(paths) {
-  return join42(paths.localDir, "env.json");
+  return join43(paths.localDir, "env.json");
 }
 function envLog(paths, name) {
-  return join42(paths.localDir, "env", name);
+  return join43(paths.localDir, "env", name);
 }
 function stamp() {
   return nowIso().replace(/[:.]/g, "-");
@@ -13903,7 +14226,7 @@ function logsSource(root, logs) {
   const missing = `logs: ${logs} not found; not read`;
   if (!insidePath(logs))
     return { ...unread, note: outside };
-  const candidate = join43(root, logs);
+  const candidate = join44(root, logs);
   if (!existsSync19(candidate))
     return { ...unread, note: missing };
   let real;
@@ -13945,7 +14268,7 @@ async function readLogs(paths, work, logs, logsFile, log) {
       cwd: paths.root,
       timeoutMs: LOGS_COMMAND_TIMEOUT_MS,
       logPath: logsFile,
-      stderrLogPath: join43(workDir(paths, work.id), log.replace(/\.txt$/, "-logs-stderr.txt"))
+      stderrLogPath: join44(workDir(paths, work.id), log.replace(/\.txt$/, "-logs-stderr.txt"))
     });
     return readTextQuietly(logsFile) ?? "";
   }
@@ -13959,14 +14282,14 @@ async function runE2e(inputs) {
   const command = target?.gates.e2e;
   if (!target || !command)
     return { ...base, reason: NO_E2E_REASON };
-  const dir = join43(workDir(paths, work.id), E2E_DIR);
+  const dir = join44(workDir(paths, work.id), E2E_DIR);
   mkdirSync8(dir, { recursive: true });
   for (const name of STALE) {
     try {
-      unlinkSync5(join43(dir, name));
+      unlinkSync5(join44(dir, name));
     } catch {}
   }
-  const ui = join43(workDir(paths, work.id), "review", "ui");
+  const ui = join44(workDir(paths, work.id), "review", "ui");
   mkdirSync8(ui, { recursive: true });
   const sweep = sweepStaleFixtureFiles(ui);
   const plan = writeUiPlan(paths, work, profile);
@@ -13981,18 +14304,18 @@ async function runE2e(inputs) {
   let audit = null;
   try {
     result = await runCommand(command.command, {
-      cwd: join43(paths.root, target.path),
+      cwd: join44(paths.root, target.path),
       timeoutMs,
-      logPath: join43(workDir(paths, work.id), log),
+      logPath: join44(workDir(paths, work.id), log),
       env: {
         ...process.env,
         WIZARDINGCODE_CREW_E2E_DIR: dir,
-        WIZARDINGCODE_CREW_CONSOLE_FILE: join43(dir, "console.json"),
+        WIZARDINGCODE_CREW_CONSOLE_FILE: join44(dir, "console.json"),
         WIZARDINGCODE_CREW_UI_DIR: ui,
         WIZARDINGCODE_CREW_UI_PLAN: plan.file
       }
     });
-    logsText = await readLogs(paths, work, logs, join43(dir, "logs.txt"), log);
+    logsText = await readLogs(paths, work, logs, join44(dir, "logs.txt"), log);
     const metadata = captureMetadata(paths, work.id);
     audit = await runDevtoolsAudit({
       paths,
@@ -14061,15 +14384,15 @@ async function runE2e(inputs) {
 
 // packages/engine/src/priorities.ts
 import { existsSync as existsSync20 } from "node:fs";
-import { join as join44 } from "node:path";
+import { join as join45 } from "node:path";
 function prioritiesDir(userDir, workspace) {
-  return join44(userDir, "workspaces", workspace);
+  return join45(userDir, "workspaces", workspace);
 }
 function hashOf(text) {
   return `sha256:${sha256(text)}`;
 }
 function readSignature(dir) {
-  const file = join44(dir, "priorities.json");
+  const file = join45(dir, "priorities.json");
   if (!existsSync20(file))
     return;
   const raw = readJson(file);
@@ -14079,7 +14402,7 @@ function readSignature(dir) {
 }
 function prioritiesState(userDir, workspace) {
   const dir = prioritiesDir(userDir, workspace);
-  const path = join44(dir, "priorities.md");
+  const path = join45(dir, "priorities.md");
   const text = readText(path);
   if (text === null)
     return { state: "none", path, text: null, signedAt: null };
@@ -14092,7 +14415,7 @@ function prioritiesState(userDir, workspace) {
 }
 function acceptPriorities(userDir, workspace, options) {
   const dir = prioritiesDir(userDir, workspace);
-  const path = join44(dir, "priorities.md");
+  const path = join45(dir, "priorities.md");
   if (options.file !== undefined) {
     const copied = readTextQuietly(options.file);
     if (copied === null)
@@ -14108,7 +14431,7 @@ function acceptPriorities(userDir, workspace, options) {
     };
   const hash = hashOf(text);
   const at = nowIso();
-  writeJson(join44(dir, "priorities.json"), { hash, by: options.by, at });
+  writeJson(join45(dir, "priorities.json"), { hash, by: options.by, at });
   return { state: "signed", path, text, signedAt: at, hash };
 }
 function prioritiesLine(status) {
@@ -14160,7 +14483,7 @@ function triageSummary(triage) {
 
 // packages/engine/src/questions.ts
 import { appendFileSync as appendFileSync2, existsSync as existsSync21, lstatSync as lstatSync6, realpathSync as realpathSync6 } from "node:fs";
-import { dirname as dirname10, isAbsolute as isAbsolute6, join as join45, relative as relative7 } from "node:path";
+import { dirname as dirname10, isAbsolute as isAbsolute6, join as join46, relative as relative7 } from "node:path";
 var KINDS = ["cli", "ticket", "document", "mail"];
 function isQuestionChannelKind(value) {
   return typeof value === "string" && KINDS.includes(value);
@@ -14200,7 +14523,7 @@ function postDocumentQuestion(root, documentPath, question) {
   if ("refused" in document)
     return document;
   const file = questionsFile(documentPath);
-  const target = join45(root, file);
+  const target = join46(root, file);
   let rootReal;
   let parentReal;
   try {
@@ -14294,11 +14617,11 @@ function questionJson(question) {
 
 // packages/engine/src/tdd.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { join as join54 } from "node:path";
+import { join as join55 } from "node:path";
 
 // packages/engine/src/gates.ts
 import { accessSync as accessSync2, constants as constants3, mkdirSync as mkdirSync9, rmSync as rmSync9 } from "node:fs";
-import { basename as basename9, delimiter as delimiter2, join as join53 } from "node:path";
+import { basename as basename9, delimiter as delimiter2, join as join54 } from "node:path";
 
 // packages/engine/src/audit.ts
 var NAMED_ID = /\b(GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}|CVE-\d{4}-\d{4,}|PKSA-[0-9a-z]{4}(?:-[0-9a-z]{4}){1,2}|PYSEC-\d{4}-\d+)\b/i;
@@ -14387,7 +14710,7 @@ function parseAudit(tool, text) {
 
 // packages/engine/src/audit-state.ts
 import { createHash as createHash6 } from "node:crypto";
-import { join as join46 } from "node:path";
+import { join as join47 } from "node:path";
 var AUDIT_SECTIONS = [
   "business",
   "security",
@@ -14407,7 +14730,7 @@ var REPORT_INPUT_FILES = [
 function reportHash(auditDir) {
   const hash = createHash6("sha256");
   for (const name of REPORT_INPUT_FILES) {
-    const text = readText(join46(auditDir, name));
+    const text = readText(join47(auditDir, name));
     hash.update(`${name}
 ${text ?? "missing"}
 ---
@@ -14417,17 +14740,17 @@ ${text ?? "missing"}
 }
 var FINDING_LINE2 = /^- F-\d+ · (?:defect|advisory) · /gm;
 function auditState(paths, work) {
-  const dir = join46(workDir(paths, work.id), "audit");
-  const run = readJson(join46(dir, "runs.json"));
+  const dir = join47(workDir(paths, work.id), "audit");
+  const run = readJson(join47(dir, "runs.json"));
   const head = gitHead(paths.root);
   const runAtHead = run !== null && (run.head === null ? head === "none" : run.head === head);
   const filed = {};
   for (const section of AUDIT_SECTIONS) {
-    const text = readText(join46(dir, `${section}.findings.md`));
+    const text = readText(join47(dir, `${section}.findings.md`));
     if (text !== null)
       filed[section] = (text.match(FINDING_LINE2) ?? []).length;
   }
-  const report = readJson(join46(dir, "report.json"));
+  const report = readJson(join47(dir, "report.json"));
   const reportCurrent = report !== null && report.hash === reportHash(dir);
   const signed = work.approvals.find((a) => a.what === "audit") ?? null;
   return { run, runAtHead, filed, report, reportCurrent, signed };
@@ -14444,7 +14767,7 @@ import {
   statSync as statSync8
 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { isAbsolute as isAbsolute7, join as join47, relative as relative8, sep as sep6 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join48, relative as relative8, sep as sep6 } from "node:path";
 var DETECTOR_VERSION = "4.9.2";
 var DETECTOR_REGISTRY = "https://registry.npmjs.org/";
 var DETECT_TIMEOUT_MS = 180000;
@@ -14479,7 +14802,7 @@ function detectEnv(env) {
   return own;
 }
 function detectableFiles(root, files) {
-  return files.filter((file) => isInterfacePath(file) && isFile(join47(root, file)));
+  return files.filter((file) => isInterfacePath(file) && isFile(join48(root, file)));
 }
 function isFile(path) {
   try {
@@ -14505,7 +14828,7 @@ function runFolder(root, env) {
     if (!folder || under(folder, projectRoot))
       continue;
     try {
-      return mkdtempSync(join47(folder, "crew-design-detect-"));
+      return mkdtempSync(join48(folder, "crew-design-detect-"));
     } catch {}
   }
   return null;
@@ -14601,13 +14924,13 @@ async function runDesignDetect(options) {
   const passed = new Map;
   const absolute = [];
   for (const file of targets) {
-    const path = join47(paths.root, file);
+    const path = join48(paths.root, file);
     absolute.push(path);
     passed.set(real(path) ?? path, file);
   }
   const command = detectCommand(absolute);
   const log = `logs/design-detect-${Date.now()}.txt`;
-  const logPath = join47(workDir(paths, work.id), log);
+  const logPath = join48(workDir(paths, work.id), log);
   let result;
   try {
     result = await runCommand(command, {
@@ -14645,7 +14968,7 @@ async function runDesignDetect(options) {
       durationMs: Date.now() - started,
       tail: [`no finding in ${plural(targets.length, "file")}`, noted].filter(Boolean).join("; ")
     };
-  const lines = counted.slice(0, LISTED).map((f) => `${quotedText(f.rule)} ${quotedText(relative8(paths.root, join47(paths.root, f.file)).split(sep6).join("/"), 300)}:${f.line}`);
+  const lines = counted.slice(0, LISTED).map((f) => `${quotedText(f.rule)} ${quotedText(relative8(paths.root, join48(paths.root, f.file)).split(sep6).join("/"), 300)}:${f.line}`);
   if (counted.length > LISTED)
     lines.push(`+${counted.length - LISTED} more`);
   if (noted)
@@ -14663,11 +14986,11 @@ async function runDesignDetect(options) {
 
 // packages/engine/src/design-lint.ts
 import { readFileSync as readFileSync10 } from "node:fs";
-import { join as join49 } from "node:path";
+import { join as join50 } from "node:path";
 
 // packages/engine/src/design-proof.ts
 import { lstatSync as lstatSync7, realpathSync as realpathSync8 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute8, join as join48, relative as relative9, resolve as resolve7, sep as sep7 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute8, join as join49, relative as relative9, resolve as resolve7, sep as sep7 } from "node:path";
 var KINDS2 = [
   "info-product",
   "e-commerce",
@@ -14756,7 +15079,7 @@ function validKindRecord(value) {
   return Array.isArray(record.earlier) && record.earlier.length <= EARLIER_MAX && record.earlier.every((e) => validKindEntry(e, ["kind", "name", "metric", "at"]));
 }
 function projectKindFile(paths) {
-  return join48(paths.crewDir, "design-project.json");
+  return join49(paths.crewDir, "design-project.json");
 }
 function readKind(paths) {
   const read = readProtectedJson(paths, projectKindFile(paths));
@@ -14860,7 +15183,7 @@ function validChoices(value) {
   return isObject3(value) && onlyKeys(value, ["choices"]) && Array.isArray(value.choices) && value.choices.length <= CHOICES_MAX && value.choices.every(validChoice);
 }
 function choicesFile(paths, id) {
-  return join48(designDir(paths, id), "choices.json");
+  return join49(designDir(paths, id), "choices.json");
 }
 function readChoices(paths, id) {
   const read = readProtectedJson(paths, choicesFile(paths, id));
@@ -15112,12 +15435,12 @@ function isSafeRelative(rel) {
 function readSafe(root, rel) {
   if (!isSafeRelative(rel))
     return null;
-  const size = regularFileSize(join49(root, rel));
+  const size = regularFileSize(join50(root, rel));
   if (size === null || size > FILE_MAX2)
     return null;
   let buffer;
   try {
-    buffer = readFileSync10(join49(root, rel));
+    buffer = readFileSync10(join50(root, rel));
   } catch {
     return null;
   }
@@ -15437,7 +15760,7 @@ function writeDesignLint(paths, id, result) {
     inventory: result.inventory,
     disabled: result.disabled
   };
-  writeText(join49(workDir(paths, id), DESIGN_LINT_FILE), `${JSON.stringify(record, null, 2)}
+  writeText(join50(workDir(paths, id), DESIGN_LINT_FILE), `${JSON.stringify(record, null, 2)}
 `);
   return DESIGN_LINT_FILE;
 }
@@ -15503,7 +15826,7 @@ function runDesignLint(options) {
 
 // packages/engine/src/problems.ts
 import { statSync as statSync9 } from "node:fs";
-import { isAbsolute as isAbsolute9, join as join50, relative as relative10 } from "node:path";
+import { isAbsolute as isAbsolute9, join as join51, relative as relative10 } from "node:path";
 var SOURCE_FILE = /^(?:\.{0,2}\/)?[\w@./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|svelte|astro|php|py|rb|go|rs|kt|java|cs|json|css|scss|html)$/;
 function isFile2(path) {
   try {
@@ -15519,7 +15842,7 @@ function namedFiles2(text, dirs, root) {
     const token = (raw.replace(/^[("'`[]+/, "").split(/[:(]/)[0] ?? "").replace(/[,;)\]"'`]+$/, "");
     if (!SOURCE_FILE.test(token))
       continue;
-    const candidates = isAbsolute9(token) ? [token] : dirs.map((dir) => join50(dir, token));
+    const candidates = isAbsolute9(token) ? [token] : dirs.map((dir) => join51(dir, token));
     for (const abs of candidates) {
       if (!isFile2(abs))
         continue;
@@ -15535,7 +15858,7 @@ function namedFiles2(text, dirs, root) {
 }
 
 // packages/engine/src/prose.ts
-import { join as join51 } from "node:path";
+import { join as join52 } from "node:path";
 var PROSE_RULES = [
   "prose/chatbot-artefact",
   "prose/cutoff-disclaimer",
@@ -15614,7 +15937,7 @@ function runProse(root, profile, base, changed) {
   const cache = new Map;
   const lineAt = (file, line) => {
     if (!cache.has(file))
-      cache.set(file, readRegularText(join51(root, file), MAX_BYTES)?.split(`
+      cache.set(file, readRegularText(join52(root, file), MAX_BYTES)?.split(`
 `) ?? null);
     return cache.get(file)?.[line - 1] ?? null;
   };
@@ -15634,14 +15957,14 @@ function runProse(root, profile, base, changed) {
 
 // packages/engine/src/witness.ts
 import { rmSync as rmSync8 } from "node:fs";
-import { join as join52 } from "node:path";
+import { join as join53 } from "node:path";
 var WITNESS_LOG_MAX = 500;
 var LOCK = { what: "witness log" };
 function witnessDir(paths) {
-  return join52(paths.localDir, "witness");
+  return join53(paths.localDir, "witness");
 }
 function logFile(paths) {
-  return join52(witnessDir(paths), "log.json");
+  return join53(witnessDir(paths), "log.json");
 }
 function isEntry(value) {
   if (typeof value !== "object" || value === null)
@@ -15785,7 +16108,7 @@ function onPath2(binary, env) {
       continue;
     for (const extension of extensions) {
       try {
-        accessSync2(join53(dir, binary + extension), constants3.X_OK);
+        accessSync2(join54(dir, binary + extension), constants3.X_OK);
         return true;
       } catch {}
     }
@@ -15835,7 +16158,7 @@ function gateTimeoutMs(target, gate) {
   return gate === "test" ? Math.max(target.timeoutMs, TEST_TIMEOUT_MS) : target.timeoutMs;
 }
 function depsAuditCommand(target, root, env = process.env) {
-  const dir = join53(root, target.path);
+  const dir = join54(root, target.path);
   if (target.stack === "python") {
     if (!onPath2("pip-audit", env))
       return { reason: "pip-audit not on PATH" };
@@ -15846,7 +16169,7 @@ function depsAuditCommand(target, root, env = process.env) {
   let tool;
   if (target.stack === "node") {
     tool = Object.hasOwn(NODE_AUDIT, target.packageManager) ? NODE_AUDIT[target.packageManager] : undefined;
-    if (tool && target.packageManager === "yarn" && exists(join53(dir, ".yarnrc.yml")))
+    if (tool && target.packageManager === "yarn" && exists(join54(dir, ".yarnrc.yml")))
       tool = { ...tool, command: "yarn npm audit --severity high --json" };
   } else if (target.stack === "php") {
     tool = {
@@ -15859,7 +16182,7 @@ function depsAuditCommand(target, root, env = process.env) {
   }
   if (!tool)
     return { reason: `no audit tool for ${target.packageManager}` };
-  const present = tool.lockfiles.filter((name) => exists(join53(dir, name)));
+  const present = tool.lockfiles.filter((name) => exists(join54(dir, name)));
   if (present.length === 0)
     return { reason: "no lockfile" };
   if (!onPath2(tool.binary, env))
@@ -15869,7 +16192,7 @@ function depsAuditCommand(target, root, env = process.env) {
 async function baselineAdvisories(paths, work, target, audit, where, env) {
   if (!work.baseCommit || audit.files.length === 0)
     return { readable: false, advisories: [] };
-  const scratch = join53(paths.crewDir, "local", "audit-base", work.id, where || "root");
+  const scratch = join54(paths.crewDir, "local", "audit-base", work.id, where || "root");
   rmSync9(scratch, { recursive: true, force: true });
   mkdirSync9(scratch, { recursive: true });
   let lockfiles = 0;
@@ -15878,13 +16201,13 @@ async function baselineAdvisories(paths, work, target, audit, where, env) {
     const text = gitShowFile(paths.root, work.baseCommit, rel);
     if (text === null)
       continue;
-    writeText(join53(scratch, file), text);
+    writeText(join54(scratch, file), text);
     if (index > 0)
       lockfiles += 1;
   }
   if (lockfiles === 0)
     return { readable: true, advisories: [] };
-  const log = join53(workDir(paths, work.id), "logs", `deps-base-${where}-${Date.now()}.txt`);
+  const log = join54(workDir(paths, work.id), "logs", `deps-base-${where}-${Date.now()}.txt`);
   const result = await runCommand(audit.command, {
     cwd: scratch,
     timeoutMs: gateTimeoutMs(target, "deps"),
@@ -15895,7 +16218,7 @@ async function baselineAdvisories(paths, work, target, audit, where, env) {
   return { readable: report.readable && !result.timedOut, advisories: report.advisories };
 }
 async function judgeAudit(run, audit, paths, work, target, where, env) {
-  const text = run.log && readTextQuietly(join53(workDir(paths, work.id), run.log)) || run.tail;
+  const text = run.log && readTextQuietly(join54(workDir(paths, work.id), run.log)) || run.tail;
   const report = parseAudit(audit.tool, text);
   if (!report.readable)
     return { ...run, reason: "audit report unreadable; judged by exit code" };
@@ -16157,9 +16480,9 @@ async function runOneGate(paths, work, profile, planned, fingerprint, changed, p
   const where = targetPath.replace(/[^a-z0-9]+/gi, "_") + (planned.stack ? `-${planned.stack}` : "");
   const log = logName ?? `logs/${gate}-${where}-${Date.now()}.txt`;
   const result = await runCommand(command, {
-    cwd: join53(paths.root, targetPath),
+    cwd: join54(paths.root, targetPath),
     timeoutMs: gateTimeoutMs(target, gate),
-    logPath: join53(workDir(paths, work.id), log),
+    logPath: join54(workDir(paths, work.id), log),
     env
   });
   const passed = result.exit === 0 && !result.timedOut;
@@ -16186,8 +16509,8 @@ async function runOneGate(paths, work, profile, planned, fingerprint, changed, p
   return run;
 }
 function judgeProblems(run, paths, work, targetPath, changed) {
-  const text = run.log && readTextQuietly(join53(workDir(paths, work.id), run.log)) || run.tail;
-  const named = namedFiles2(text, [join53(paths.root, targetPath), paths.root], paths.root);
+  const text = run.log && readTextQuietly(join54(workDir(paths, work.id), run.log)) || run.tail;
+  const named = namedFiles2(text, [join54(paths.root, targetPath), paths.root], paths.root);
   if (named.length === 0)
     return run;
   const touched = named.filter((file) => changed.includes(file));
@@ -16321,7 +16644,7 @@ async function runGates(paths, work, profile, policy, options = {}) {
   const registry = teamsFor(policy, packTemplates(paths.userDir)).teams;
   const judgement = itemJudgement(work, changed, policy, registry);
   const allChanged = changedPaths(paths.root, base);
-  work.seats = plannedSeats(work.route, work.riskAreas, changed, policy, {
+  work.seats = kindOfItem(work) === "research" ? researchSeats() : plannedSeats(work.route, work.riskAreas, changed, policy, {
     registry,
     templatePaths: allChanged
   });
@@ -16380,7 +16703,7 @@ function itemJudgement(work, changed, policy, registry) {
   return planned;
 }
 function specTextOf(paths, work) {
-  return readTextQuietly(join53(workDir(paths, work.id), "spec.md"));
+  return readTextQuietly(join54(workDir(paths, work.id), "spec.md"));
 }
 function assess(paths, work, profile, policy, tampered = false) {
   const base = work;
@@ -16408,8 +16731,13 @@ function assess(paths, work, profile, policy, tampered = false) {
       runAtHead: audit.runAtHead,
       report: audit.report !== null,
       reportCurrent: audit.reportCurrent
-    }
+    },
+    ...kindOfItem(work) === "research" ? { research: researchInputs(paths, work, read.evidence, changed) } : {}
   }, work, policy);
+}
+function researchInputs(paths, work, evidence, changed) {
+  const state = readResearchState(paths, work, evidence);
+  return { faults: state.faults, hash: state.hash, changed, git: isGitRepo(paths.root) };
 }
 function reassess(a, work, policy) {
   const verdict = computeVerdict({
@@ -16422,6 +16750,7 @@ function reassess(a, work, policy) {
     currentFingerprint: a.currentFingerprint,
     tampered: a.tampered,
     audit: a.audit,
+    ...a.research ? { research: a.research } : {},
     policy,
     specText: a.specText,
     ...a.design ? { design: a.design } : {},
@@ -17256,7 +17585,7 @@ async function recordTdd(paths, work, evidence, profile, criterionId, step, over
   const result = await runCommand(command, {
     cwd: paths.root,
     timeoutMs: fallback?.timeoutMs ?? 10 * 60 * 1000,
-    logPath: join54(workDir(paths, work.id), log),
+    logPath: join55(workDir(paths, work.id), log),
     events: true
   });
   const counted = passCount(result.tail);
@@ -17350,7 +17679,8 @@ var RUBRIC_QUESTIONS = {
   architecture: "a drift from the project's defined architecture, data model, contracts or integrations",
   data: "a schema, migration, query, transaction or index that loses, corrupts or blocks data",
   infra: "a pipeline, deployment, host, secret or rollback that fails or exposes something",
-  risk: "a change whose failure in production has no rollback, loses data, breaks a third party or has no watch in its first hour"
+  risk: "a change whose failure in production has no rollback, loses data, breaks a third party or has no watch in its first hour",
+  research: "a claim of the answer its marked fact does not support, a claim stretched past its fact, a question the answer does not answer, or an unknown left out of What is not known"
 };
 var CAPS2 = {
   findingText: 1000,
@@ -17834,7 +18164,7 @@ function emptyEvidence() {
   };
 }
 function evidencePath2(paths, id) {
-  return join55(workDir(paths, id), "evidence.json");
+  return join56(workDir(paths, id), "evidence.json");
 }
 function loadEvidence(paths, id) {
   const read = readProtectedJson(paths, evidencePath2(paths, id));
@@ -17898,6 +18228,11 @@ function computeVerdict(input) {
       unproven.push("the audit report is stale: its inputs changed after it (crew audit <id> report)");
     if (!work.approvals.some((a) => a.what === "audit"))
       unproven.push("the audit's signature (crew approve <id> audit)");
+    return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
+  }
+  if (kindOfItem(work) === "research") {
+    const r = input.research ?? { faults: [RESEARCH_FIRST], hash: null, changed: [], git: true };
+    unproven.push(...researchUnproven(work.id, { faults: r.faults, hash: r.hash, checked: null, ruling: rulingOf(evidence, r.hash) }, r.changed, r.git));
     return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
   }
   if (currentFingerprint === UNAVAILABLE)
@@ -18399,7 +18734,7 @@ function itemSummary(paths, id) {
   } catch {
     return empty;
   }
-  if (!existsSync22(join56(dir, "work.json")))
+  if (!existsSync22(join57(dir, "work.json")))
     return empty;
   const { work } = loadWork(paths, id);
   if (!work)
@@ -18448,7 +18783,7 @@ function analyseOrigin(paths, pathsToBlame) {
   return { at, paths: result, items };
 }
 function originPath(paths, id) {
-  return join56(workDir(paths, id), "analysis", "origin.json");
+  return join57(workDir(paths, id), "analysis", "origin.json");
 }
 function writeOrigin(paths, id, origin) {
   const file = originPath(paths, id);
@@ -18522,7 +18857,7 @@ function parse(argv) {
 
 // packages/engine/src/audit-report.ts
 import { existsSync as existsSync23, readFileSync as readFileSync11, realpathSync as realpathSync10, statSync as statSync11 } from "node:fs";
-import { isAbsolute as isAbsolute12, join as join57, relative as relative12 } from "node:path";
+import { isAbsolute as isAbsolute12, join as join58, relative as relative12 } from "node:path";
 var REMOTE_ENVIRONMENT_LINE = "A remote test environment like production is recommended: the project declares none.";
 var FINDING = /^- (F-\d+) · (defect|advisory) · (.+?) · (.+)$/;
 function parseFindingsFile(text) {
@@ -18605,7 +18940,7 @@ function inside(base, path) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute12(rel);
 }
 function realInside(base, rel) {
-  const candidate = join57(base, rel);
+  const candidate = join58(base, rel);
   if (!existsSync23(candidate))
     return null;
   try {
@@ -18924,15 +19259,15 @@ function renderAuditHtml(inputs, brand) {
 var TAIL_LINES2 = 20;
 function assembleAuditReport(options) {
   const { auditDir, logsDir, root, id } = options;
-  const runs = readJson(join57(auditDir, "runs.json"));
+  const runs = readJson(join58(auditDir, "runs.json"));
   if (!runs)
     return { refused: `the audit run comes first (crew audit ${id} run)` };
-  const summary = readText(join57(auditDir, "summary.md"));
+  const summary = readText(join58(auditDir, "summary.md"));
   if (summary === null)
     return {
       refused: "the lead's summary comes before the report: audit/summary.md (references/audit.md)"
     };
-  const scope = readJson(join57(auditDir, "scope.json")) ?? {
+  const scope = readJson(join58(auditDir, "scope.json")) ?? {
     targets: [],
     files: 0,
     bytes: 0,
@@ -18942,7 +19277,7 @@ function assembleAuditReport(options) {
   const counts = {};
   const leftOut = [];
   for (const section of AUDIT_SECTIONS) {
-    const text = readText(join57(auditDir, `${section}.findings.md`));
+    const text = readText(join58(auditDir, `${section}.findings.md`));
     const parsed = text === null ? [] : parseFindingsFile(text);
     const checked = checkProof(parsed, root, logsDir, section);
     sections[section] = checked.kept;
@@ -18953,7 +19288,7 @@ function assembleAuditReport(options) {
     };
   }
   const logs = runs.runs.filter((r) => r.log !== null).map((r) => {
-    const file = join57(logsDir, r.log.startsWith("logs/") ? r.log.slice(5) : r.log);
+    const file = join58(logsDir, r.log.startsWith("logs/") ? r.log.slice(5) : r.log);
     let bytes = 0;
     let tail = [];
     try {
@@ -18975,10 +19310,10 @@ function assembleAuditReport(options) {
     date: options.date,
     summary,
     sections,
-    dependencies: parseDependenciesTable(readText(join57(auditDir, "dependencies.findings.md")) ?? ""),
+    dependencies: parseDependenciesTable(readText(join58(auditDir, "dependencies.findings.md")) ?? ""),
     runs,
     scope,
-    recommendations: parseRecommendations(readText(join57(auditDir, "recommendations.md")) ?? ""),
+    recommendations: parseRecommendations(readText(join58(auditDir, "recommendations.md")) ?? ""),
     leftOut,
     verdict: auditVerdict(sections, secretsFound),
     signed: options.signed,
@@ -18990,7 +19325,7 @@ function assembleAuditReport(options) {
 
 // packages/engine/src/audit-run.ts
 import { statSync as statSync12 } from "node:fs";
-import { join as join58 } from "node:path";
+import { join as join59 } from "node:path";
 var E2E_BY_HAND = "needs the environment; run by hand";
 function auditFiles(root, profile, maxFiles = MAX_WATCHED_FILES) {
   const files = allWatchedFiles(root, profile, maxFiles);
@@ -19000,7 +19335,7 @@ function auditScope(paths, profile, policy, files) {
   let bytes = 0;
   for (const file of files) {
     try {
-      bytes += statSync12(join58(paths.root, file)).size;
+      bytes += statSync12(join59(paths.root, file)).size;
     } catch {}
   }
   return {
@@ -19044,12 +19379,12 @@ function toAuditRun(run) {
 }
 async function runAudit(paths, work, profile, policy, options = {}) {
   const dir = workDir(paths, work.id);
-  const auditDir = join58(dir, "audit");
+  const auditDir = join59(dir, "audit");
   const head = gitHead(paths.root);
   const only = options.only;
   let earlier = null;
   if (only !== undefined) {
-    earlier = readJson(join58(auditDir, "runs.json"));
+    earlier = readJson(join59(auditDir, "runs.json"));
     if (earlier === null)
       return { stale: { reason: "no recorded run" } };
     const now = head === "none" ? null : head;
@@ -19060,10 +19395,10 @@ async function runAudit(paths, work, profile, policy, options = {}) {
   const files = auditFiles(paths.root, profile, cap);
   if (files === null)
     return { capped: cap };
-  writeProtectedText(paths, join58(auditDir, "files.txt"), `${files.join(`
+  writeProtectedText(paths, join59(auditDir, "files.txt"), `${files.join(`
 `)}
 `);
-  writeProtectedJson(paths, join58(auditDir, "scope.json"), auditScope(paths, profile, policy, files));
+  writeProtectedJson(paths, join59(auditDir, "scope.json"), auditScope(paths, profile, policy, files));
   const unbased = { ...work, baseCommit: null };
   const planned = plannedGates("full", profile, policy, files, paths.root).filter((p) => p.gate !== "e2e" && p.gate !== "design-lint" && p.gate !== "design-detect" && p.gate !== "prose" && (only === undefined || only.includes(p.gate)));
   const runs = [];
@@ -19071,7 +19406,7 @@ async function runAudit(paths, work, profile, policy, options = {}) {
     const log = auditLogName(one.gate, one.target, one.stack);
     const run = await runOneGate(paths, unbased, profile, one, head, files, policy, undefined, log);
     if (one.gate === "secrets") {
-      writeText(join58(dir, log), `${run.tail}
+      writeText(join59(dir, log), `${run.tail}
 `);
       run.log = log;
     }
@@ -19092,7 +19427,7 @@ async function runAudit(paths, work, profile, policy, options = {}) {
     head: head === "none" ? null : head,
     runs: [...kept, ...runs]
   };
-  writeProtectedJson(paths, join58(auditDir, "runs.json"), record);
+  writeProtectedJson(paths, join59(auditDir, "runs.json"), record);
   return record;
 }
 function auditRunLine(run) {
@@ -19111,7 +19446,7 @@ function auditSummary(runs) {
 
 // packages/engine/src/brand.ts
 import { existsSync as existsSync24, readFileSync as readFileSync12 } from "node:fs";
-import { dirname as dirname13, join as join59 } from "node:path";
+import { dirname as dirname13, join as join60 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var BRAND_FILES = {
   lockup: "wizardingcode-lockup.svg",
@@ -19120,16 +19455,16 @@ var BRAND_FILES = {
 };
 var MODULE_DIR = dirname13(fileURLToPath2(import.meta.url));
 function holdsBrand(dir) {
-  return existsSync24(join59(dir, BRAND_FILES.lockup)) && existsSync24(join59(dir, BRAND_FILES.mark));
+  return existsSync24(join60(dir, BRAND_FILES.lockup)) && existsSync24(join60(dir, BRAND_FILES.mark));
 }
 function brandDir(env, root, bundleDir = MODULE_DIR) {
   const named = env.WIZARDINGCODE_CREW_BRAND_DIR?.trim();
   const pluginRoot = env.CLAUDE_PLUGIN_ROOT?.trim();
   const candidates = [
     named || null,
-    pluginRoot ? join59(pluginRoot, "brand") : null,
-    join59(bundleDir, "..", "brand"),
-    join59(root, "docs", "brand")
+    pluginRoot ? join60(pluginRoot, "brand") : null,
+    join60(bundleDir, "..", "brand"),
+    join60(root, "docs", "brand")
   ];
   for (const candidate of candidates)
     if (candidate && holdsBrand(candidate))
@@ -19141,8 +19476,8 @@ function loadBrand(dir) {
     return null;
   return {
     dir,
-    lockup: readFileSync12(join59(dir, BRAND_FILES.lockup), "utf8"),
-    mark: readFileSync12(join59(dir, BRAND_FILES.mark), "utf8")
+    lockup: readFileSync12(join60(dir, BRAND_FILES.lockup), "utf8"),
+    mark: readFileSync12(join60(dir, BRAND_FILES.mark), "utf8")
   };
 }
 function brandOf(env, root) {
@@ -19152,7 +19487,7 @@ function brandOf(env, root) {
 
 // packages/engine/src/claude-plugins.ts
 import { realpathSync as realpathSync11 } from "node:fs";
-import { isAbsolute as isAbsolute13, join as join60 } from "node:path";
+import { isAbsolute as isAbsolute13, join as join61 } from "node:path";
 var PLUGIN_SCOPES = ["user", "project", "local"];
 var PLUGIN_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/;
 var PLUGIN_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -19164,12 +19499,12 @@ function claudeConfigFolder(env) {
   if (config !== undefined && config !== "")
     return isAbsolute13(config) ? config : null;
   const home = env.HOME;
-  return home !== undefined && isAbsolute13(home) ? join60(home, ".claude") : null;
+  return home !== undefined && isAbsolute13(home) ? join61(home, ".claude") : null;
 }
 function readInstalledPlugins(folder) {
   if (folder === null)
     return "unread";
-  const bytes = readRegular(join60(folder, "plugins", "installed_plugins.json"), RECORD_MAX_BYTES);
+  const bytes = readRegular(join61(folder, "plugins", "installed_plugins.json"), RECORD_MAX_BYTES);
   if (!(bytes instanceof Buffer))
     return "unread";
   let data;
@@ -19210,11 +19545,11 @@ function installedPlugin(record, plugin, scope, root) {
 }
 
 // packages/engine/src/config.ts
-import { join as join61 } from "node:path";
+import { join as join62 } from "node:path";
 var DEFAULT_CONFIG = { mode: "partner", decisions: { log: true } };
 var MODES = ["partner", "guide", "pilot"];
 function configPath(paths) {
-  return join61(paths.userDir, "config.json");
+  return join62(paths.userDir, "config.json");
 }
 var MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function loadConfig(paths) {
@@ -19347,7 +19682,7 @@ function groupText(group) {
 
 // packages/engine/src/design-bar.ts
 import { lstatSync as lstatSync9, realpathSync as realpathSync12 } from "node:fs";
-import { join as join62, sep as sep9 } from "node:path";
+import { join as join63, sep as sep9 } from "node:path";
 var LEVEL_FLOOR = 7.5;
 var SHOT_NAME = /^[a-z0-9-]+$/;
 var REF_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|webp)$/i;
@@ -19402,7 +19737,7 @@ function parseBarLines(findings) {
     return { word, lines: null };
   return { word, lines: { dimensions, shots, level } };
 }
-var barFile = (paths, id) => join62(designDir(paths, id), "bar.json");
+var barFile = (paths, id) => join63(designDir(paths, id), "bar.json");
 var named2 = (shot) => `${shot.shot}@${shot.width}`;
 function barQuestion(shots) {
   return `May these references set the bar of this site's design review, each dimension held to the references' level in place of ${SCORE_BAR} overall: ${shots.join(", ")}? Answer yes or no.`;
@@ -19428,9 +19763,9 @@ var isDir = (path) => {
   }
 };
 function shotRows(folder) {
-  if (!isDir(join62(folder, "design")))
+  if (!isDir(join63(folder, "design")))
     return null;
-  const text = readRegularText(join62(folder, "design", "shots.md"), SHOTS_MAX_BYTES);
+  const text = readRegularText(join63(folder, "design", "shots.md"), SHOTS_MAX_BYTES);
   if (text === null)
     return null;
   const lines = text.split(`
@@ -19463,10 +19798,10 @@ function refOfShot(rows, shot, width) {
   return { ref };
 }
 function refDigest(folder, ref) {
-  const refs = join62(folder, "design", "refs");
+  const refs = join63(folder, "design", "refs");
   if (!REF_NAME.test(ref) || !isDir(refs))
     return null;
-  const path = join62(refs, ref);
+  const path = join63(refs, ref);
   try {
     if (!realpathSync12(path).startsWith(`${realpathSync12(folder)}${sep9}`))
       return null;
@@ -19530,14 +19865,14 @@ function isPng(path) {
   return bytes instanceof Buffer && bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
 }
 function evidenceSentence(ui, shots) {
-  const record = boundedJson(join62(ui, "shots.json"));
+  const record = boundedJson(join63(ui, "shots.json"));
   if (record?.by !== "fixture" || !Array.isArray(record.pairs))
     return BAR_SENTENCES.noPair;
   let unpaired = false;
   for (const shot of shots) {
     const pair = `${named2(shot)}.pair.png`;
     const entry = record.pairs.find((e) => typeof e === "object" && e !== null && e.shot === shot.shot && e.width === shot.width);
-    if (!entry || entry.pair !== pair || !isPng(join62(ui, pair)))
+    if (!entry || entry.pair !== pair || !isPng(join63(ui, pair)))
       unpaired = true;
     else if (entry.digest !== shot.digest)
       return BAR_SENTENCES.noDigest;
@@ -19546,7 +19881,7 @@ function evidenceSentence(ui, shots) {
     return BAR_SENTENCES.noPair;
   const paired = timeOf(record.at);
   for (const shot of shots) {
-    const meta = boundedJson(join62(ui, `${shot.shot}.json`));
+    const meta = boundedJson(join63(ui, `${shot.shot}.json`));
     const captured = timeOf(meta?.at);
     if (meta?.by !== "fixture" || !Number.isFinite(captured))
       return BAR_SENTENCES.older;
@@ -19579,7 +19914,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
     if (refDigest(folder, shot.ref) !== shot.digest)
       return overall(BAR_SENTENCES.changed);
   }
-  const lacking = evidenceSentence(join62(folder, "review", "ui"), bar.shots);
+  const lacking = evidenceSentence(join63(folder, "review", "ui"), bar.shots);
   if (lacking)
     return overall(lacking);
   if (readers < READERS)
@@ -19603,7 +19938,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
 import { createHash as createHash7 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { lstatSync as lstatSync10, renameSync as renameSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join63 } from "node:path";
+import { join as join64 } from "node:path";
 var API_HOSTS = new Set(["api.openverse.org", "commons.wikimedia.org"]);
 var FILE_HOSTS = new Set(["upload.wikimedia.org", "api.openverse.org"]);
 var LICENCES = new Set([
@@ -19618,7 +19953,7 @@ var LICENCES = new Set([
 var RESPONSE_MAX = 2 * 1024 * 1024;
 var DOWNLOAD_MAX = 25 * 1024 * 1024;
 var TIMEOUT_MS = 15000;
-var MAX_HOPS = 3;
+var MAX_HOPS2 = 3;
 var USER_AGENT = "wizardingcode-crew/1.0 (https://wizardingcode.io)";
 function isPrivate(ip) {
   const v = ip.toLowerCase();
@@ -19669,7 +20004,7 @@ async function guardedFetch(start, options = {}) {
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? TIMEOUT_MS);
   try {
     let url = start;
-    for (let hop = 0;hop <= MAX_HOPS; hop++) {
+    for (let hop = 0;hop <= MAX_HOPS2; hop++) {
       const parsed = new URL(url);
       if (parsed.protocol !== "https:")
         throw new Error("pictures: https only");
@@ -19802,12 +20137,12 @@ async function downloadPicture(result, dir, options = {}) {
   ensureDir(dir);
   if (lstatSync10(dir).isSymbolicLink())
     throw new Error("pictures: the folder is a link");
-  const tmp = join63(dir, `.${file}.${process.pid}.tmp`);
+  const tmp = join64(dir, `.${file}.${process.pid}.tmp`);
   writeFileSync5(tmp, body, { flag: "wx" });
-  renameSync4(tmp, join63(dir, file));
+  renameSync4(tmp, join64(dir, file));
   return { file };
 }
-var picturesFile = (paths, id) => join63(designDir(paths, id), "pictures.json");
+var picturesFile = (paths, id) => join64(designDir(paths, id), "pictures.json");
 function readPictures(paths, id) {
   return readProtectedJson(paths, picturesFile(paths, id)).data;
 }
@@ -19817,7 +20152,7 @@ function savePictureResults(paths, id, found) {
   writeProtectedJson(paths, picturesFile(paths, id), { found, saved });
 }
 async function savePicture(paths, id, result, options = {}) {
-  const { file } = await downloadPicture(result, join63(designDir(paths, id), "pictures"), options);
+  const { file } = await downloadPicture(result, join64(designDir(paths, id), "pictures"), options);
   const record = readPictures(paths, id) ?? { found: [], saved: [] };
   writeProtectedJson(paths, picturesFile(paths, id), {
     ...record,
@@ -19827,7 +20162,7 @@ async function savePicture(paths, id, result, options = {}) {
 }
 
 // packages/engine/src/design-readers.ts
-import { join as join64 } from "node:path";
+import { join as join65 } from "node:path";
 var READING_MAX_BYTES = 1024 * 1024;
 var ORDINALS = ["first", "second", "third"];
 var COUNT_LINE = /^reference:[ \t]*(\d+)[ \t]+shots\b/m;
@@ -19867,7 +20202,7 @@ function readRound(paths, id) {
   });
   for (const [index, reader] of first.slice(0, READERS).entries()) {
     const latest = records.filter((r) => r.agentId === reader.agentId && r.file === reader.file).at(-1);
-    const text = reader.file ? readRegularText(join64(dir, reader.file), READING_MAX_BYTES) : null;
+    const text = reader.file ? readRegularText(join65(dir, reader.file), READING_MAX_BYTES) : null;
     if (text === null)
       return broken(index, "its file is missing");
     if (!latest?.fileHash || fileHash(text) !== latest.fileHash)
@@ -20006,7 +20341,7 @@ function takeNotices(session) {
 }
 
 // packages/engine/src/hooks/pre-tool-use.ts
-import { isAbsolute as isAbsolute14, join as join66, relative as relative13 } from "node:path";
+import { isAbsolute as isAbsolute14, join as join67, relative as relative13 } from "node:path";
 
 // packages/engine/src/hooks/acting.ts
 var PSQL_LISTING = /^\\(?:d\S*|l|z|conninfo)(?: |$)/;
@@ -21278,7 +21613,7 @@ function powershellAsPosix(command) {
 
 // packages/engine/src/hooks/subagent-stop.ts
 import { existsSync as existsSync25, readdirSync as readdirSync15, statSync as statSync13 } from "node:fs";
-import { join as join65 } from "node:path";
+import { join as join66 } from "node:path";
 var PLUGIN_PREFIX2 = "wizardingcode-developer-crew:";
 var BARE_ROLE = new RegExp(`^(${ROLE_NAMES.join("|")})$`);
 function roleOf(agentType) {
@@ -21485,11 +21820,11 @@ function answerFile(agent, answer, kind) {
 }
 function readingFile(dir, roles, agentId, fingerprint, resumed = false) {
   const taken = new Set(roles.filter((r) => r.agent === "review-ui-ux" && r.agentId !== undefined && r.agentId !== agentId && (r.code ?? null) === fingerprint).map((r) => r.file));
-  if (!taken.has(PLAIN_READING) && !(resumed && existsSync25(join65(dir, PLAIN_READING))))
+  if (!taken.has(PLAIN_READING) && !(resumed && existsSync25(join66(dir, PLAIN_READING))))
     return PLAIN_READING;
   for (let n = 2;; n += 1) {
     const name = `review/ui-ux.reading-${n}.findings.md`;
-    if (!taken.has(name) && !existsSync25(join65(dir, name)))
+    if (!taken.has(name) && !existsSync25(join66(dir, name)))
       return name;
   }
 }
@@ -21527,7 +21862,7 @@ function answerItem(ctx, answer, active) {
   if (active?.awaiting !== "role") {
     let ids = [];
     try {
-      ids = readdirSync15(join65(ctx.paths.crewDir, "work"));
+      ids = readdirSync15(join66(ctx.paths.crewDir, "work"));
     } catch {}
     const waiting = ids.filter((id) => open(id)?.awaiting === "role");
     if (waiting.length === 1)
@@ -21666,7 +22001,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
     const kept = file.startsWith("conclave/") || file.startsWith("spec-review/") || resumedRuling ? archiveExisting(dir, file) : { archived: null };
     if ("failed" in kept)
       return `Crew: ${agent}'s earlier answer could not be archived at ${kept.failed} (${kept.error}): the plain file was left as it was; save this answer from the transcript${transcriptNote} and run the role again if it is needed.`;
-    writeText(join65(dir, file), file.endsWith(".json") ? `${gatesRuling(answer)}
+    writeText(join66(dir, file), file.endsWith(".json") ? `${gatesRuling(answer)}
 ` : `${answer}
 `);
     saved = { file, agent };
@@ -21700,7 +22035,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
   }
   const personality = personalityOf(answer);
   const team = saved.agent === "tech-lead" ? leadAnswer(answer)?.team ?? null : teamOf(saved.agent);
-  const filedText = saved.file ? readTextQuietly(join65(dir, saved.file)) : null;
+  const filedText = saved.file ? readTextQuietly(join66(dir, saved.file)) : null;
   const witnessed = input.filedBy === "hook" && saved.file !== null && !!input.agentId && spendWitness(ctx.paths, input.agentId, role);
   evidence.roles = [
     ...roles,
@@ -21734,7 +22069,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
 function headlessLeadStem(dir, roles) {
   for (let n = 1;; n++) {
     const file = `conclave/tech-lead-${n}.md`;
-    if (!roles.some((r) => r.file === file) && !existsSync25(join65(dir, file)))
+    if (!roles.some((r) => r.file === file) && !existsSync25(join66(dir, file)))
       return `tech-lead-${n}`;
   }
 }
@@ -21744,12 +22079,12 @@ function pendingQuestion(ctx, workId, agent) {
 function joinEarlierFile(dir, agent, answer, kind, earlierFile, roles) {
   if (agent.startsWith("review-")) {
     const file = READING_FILE.test(earlierFile) ? earlierFile : answerFile(agent, answer, kind);
-    const current = (readText(join65(dir, file)) ?? "").trimEnd();
+    const current = (readText(join66(dir, file)) ?? "").trimEnd();
     const heading = `
 ${CLARIFICATIONS_HEADING}`;
     const body = current.includes(heading) ? current : `${current}
 ${heading}`;
-    writeText(join65(dir, file), `${body}
+    writeText(join66(dir, file), `${body}
 - ${answer.replace(/\n/g, `
   `)}
 `);
@@ -21761,7 +22096,7 @@ ${heading}`;
   const kept = archiveExisting(dir, file);
   if ("failed" in kept)
     return kept;
-  writeText(join65(dir, file), `${answer}
+  writeText(join66(dir, file), `${answer}
 `);
   return { file, archived: kept.archived };
 }
@@ -21772,7 +22107,7 @@ function roundName(file, k) {
 function archiveExisting(dir, file) {
   let current;
   try {
-    current = readText(join65(dir, file));
+    current = readText(join66(dir, file));
   } catch (error) {
     return { failed: file, error: errorText(error) };
   }
@@ -21780,7 +22115,7 @@ function archiveExisting(dir, file) {
     return { archived: null };
   const archived = roundName(file, freeArchiveIndex(dir, file));
   try {
-    writeText(join65(dir, archived), current);
+    writeText(join66(dir, archived), current);
   } catch (error) {
     return { failed: archived, error: errorText(error) };
   }
@@ -21788,7 +22123,7 @@ function archiveExisting(dir, file) {
 }
 function freeArchiveIndex(dir, replyFile) {
   for (let k = 2;; k++) {
-    const candidate = join65(dir, roundName(replyFile, k));
+    const candidate = join66(dir, roundName(replyFile, k));
     try {
       if (!statSync13(candidate).isFile())
         return k;
@@ -23141,7 +23476,11 @@ function copiesOut(found) {
 }
 function beforeBuildDenial(ctx) {
   const work = activeWork(ctx.paths)?.work;
-  if (!work || work.route === "fast" || !isBeforeBuild(work))
+  if (!work)
+    return null;
+  if (kindOfItem(work) === "research")
+    return answer("deny", `Crew: work ${work.id} is a research item, and a research item changes no code: its answer is .crew/work/${work.id}/answer.md (a change to the code is an item of its own)`);
+  if (work.route === "fast" || !isBeforeBuild(work))
     return null;
   return answer("deny", `Crew: work ${work.id} is in phase ${work.phase} on the ${work.route} route; source files change in the build phase (crew phase ${work.id} next)`);
 }
@@ -23152,7 +23491,7 @@ function writesWatched(ctx, cwd, found) {
     for (const { word, kind } of writtenPaths(f)) {
       if (kind === "value" || !word || /[$`~]|\{\}/.test(word))
         continue;
-      const abs = canonical(isAbsolute14(word) ? word : join66(cwd, word));
+      const abs = canonical(isAbsolute14(word) ? word : join67(cwd, word));
       const rel = relative13(ctx.paths.root, abs).replace(/\\/g, "/");
       if (!rel.startsWith("..") && !isAbsolute14(rel) && (rel === "" || isWatched(rel, ctx.profile)))
         return true;
@@ -23231,7 +23570,7 @@ function onPreToolUse(ctx, payload) {
     let watched = false;
     const worktrees = worktreeRoots(ctx.paths.root);
     for (const filePath of paths) {
-      const abs = canonical(isAbsolute14(filePath) ? filePath : join66(ctx.paths.root, filePath));
+      const abs = canonical(isAbsolute14(filePath) ? filePath : join67(ctx.paths.root, filePath));
       if (ctx.journeyId) {
         const inside = relative13(canonical(ctx.paths.root), abs);
         if (inside.startsWith("..") || isAbsolute14(inside))
@@ -23478,7 +23817,7 @@ function onPostToolUse(ctx, payload = {}) {
 
 // packages/engine/src/tasks.ts
 import { cpSync, existsSync as existsSync26 } from "node:fs";
-import { join as join67 } from "node:path";
+import { join as join68 } from "node:path";
 function shortId(workId) {
   return workId.slice(0, 14);
 }
@@ -23548,7 +23887,7 @@ function openTask(ctx, env, work, task, criteria, text) {
     return {
       refused: `uncommitted changes in ${dirty.join(", ")}; commit what the implementer must see, then open the task`
     };
-  const plan = readText(join67(workDir(env.paths, work.id), "plan.md"));
+  const plan = readText(join68(workDir(env.paths, work.id), "plan.md"));
   const body = text?.trim() || taskText(plan, task);
   if (!body)
     return { refused: noTaskText(work, task, plan, "task") };
@@ -23597,7 +23936,7 @@ Criteria: ${criteria.map((c) => `${c} ${work.criteria.find((k) => k.id === c)?.t
     return { refused: notes.length ? `${made.failed}; ${notes.join("; ")}` : made.failed };
   }
   saveWork(env.paths, work);
-  const brief = readText(join67(workDir(env.paths, work.id), "brief.md"));
+  const brief = readText(join68(workDir(env.paths, work.id), "brief.md"));
   const notes = [];
   const opened = openSession(ctx, {
     message: sent.message,
@@ -23724,7 +24063,7 @@ function writeBrief(paths, work, record, evidence, policy) {
   ].join(`
 `);
   const file = `tasks/${record.task}.brief.md`;
-  writeText(join67(workDir(paths, work.id), file), text);
+  writeText(join68(workDir(paths, work.id), file), text);
   record.brief = file;
   record.state = "briefed";
   return text;
@@ -23774,16 +24113,16 @@ function trustChildRecords(paths, childPaths, child) {
   const here = workDir(paths, child);
   const there = workDir(childPaths, child);
   for (const name of CHILD_RECORD_FILES)
-    recordIntegrity(paths, join67(here, name));
+    recordIntegrity(paths, join68(here, name));
   for (const name of PROTECTED_WORK_FILES) {
     if (!name.startsWith("design/"))
       continue;
-    const theirs = readTextQuietly(join67(there, name));
-    const recorded = integrityOf(childPaths)[rel(childPaths, join67(there, name))];
+    const theirs = readTextQuietly(join68(there, name));
+    const recorded = integrityOf(childPaths)[rel(childPaths, join68(there, name))];
     if (theirs === null || recorded === undefined || recorded !== sha256(theirs))
       continue;
-    if (readTextQuietly(join67(here, name)) === theirs)
-      recordIntegrity(paths, join67(here, name));
+    if (readTextQuietly(join68(here, name)) === theirs)
+      recordIntegrity(paths, join68(here, name));
   }
 }
 function mergeTask(ctx, env, work, task, options = {}) {
@@ -24034,7 +24373,7 @@ function onPrompt(ctx) {
 }
 
 // packages/engine/src/hooks/session-start.ts
-import { join as join68 } from "node:path";
+import { join as join69 } from "node:path";
 var adapterDeadline = { ms: 8000 };
 function onSessionStart(ctx, payload = {}) {
   const start = Date.now();
@@ -24083,7 +24422,7 @@ function onSessionStart(ctx, payload = {}) {
       live: Object.keys(liveSessions(ctx.paths)).some((id) => id !== ctx.sessionId)
     });
     try {
-      withLock(join68(ctx.paths.localDir, "adapters"), () => {}, {
+      withLock(join69(ctx.paths.localDir, "adapters"), () => {}, {
         what: "adapter refresh",
         waitMs: Math.max(0, deadline - Date.now())
       });
@@ -24172,19 +24511,19 @@ function onSessionStart(ctx, payload = {}) {
 
 // packages/engine/src/running.ts
 import { mkdirSync as mkdirSync11, readdirSync as readdirSync16, rmSync as rmSync10 } from "node:fs";
-import { join as join69 } from "node:path";
+import { join as join70 } from "node:path";
 function releaseDir(paths) {
-  return join69(paths.localDir, "running");
+  return join70(paths.localDir, "running");
 }
 var RELEASE_MARKER_MAX_AGE_MS = 45 * 60 * 1000;
 function runningDir(paths, id) {
-  return join69(workDir(paths, id), "running");
+  return join70(workDir(paths, id), "running");
 }
 function runningFile(paths, id, pid = process.pid) {
-  return join69(runningDir(paths, id), `${pid}.json`);
+  return join70(runningDir(paths, id), `${pid}.json`);
 }
 function legacyFile(paths, id) {
-  return join69(workDir(paths, id), "running.json");
+  return join70(workDir(paths, id), "running.json");
 }
 async function withRunning(paths, id, session, command, run) {
   if (!session)
@@ -24223,7 +24562,7 @@ function permitIn(dir, session, spent, options = {}) {
     return null;
   }
   for (const name of names) {
-    const file = join69(dir, name);
+    const file = join70(dir, name);
     const text = readText(file);
     const marker = text === null ? null : parseMarker(text);
     const shaped = marker !== null && !Number.isNaN(Date.parse(marker.startedAt)) && (!options.release || typeof marker.version === "string" && typeof marker.head === "string");
@@ -24426,7 +24765,7 @@ function handleHook(event, payload, env = process.env) {
 
 // packages/engine/src/journey.ts
 import { existsSync as existsSync27, mkdirSync as mkdirSync12, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join70 } from "node:path";
+import { join as join71 } from "node:path";
 
 // packages/engine/src/backoff.ts
 function backoffHours(failures) {
@@ -24481,7 +24820,7 @@ function journeyPrompt(record) {
 }
 function startSession(userDir, record, deps) {
   const n = record.sessions.length + 1;
-  const log = join70(journeyDir(userDir, record.id), `session-${n}.log`);
+  const log = join71(journeyDir(userDir, record.id), `session-${n}.log`);
   const paths = resolvePaths(record.root, deps.baseEnv);
   const args = [
     "--name",
@@ -24514,7 +24853,7 @@ function startSession(userDir, record, deps) {
   });
   return null;
 }
-var plistPath = (home) => join70(home, "Library", "LaunchAgents", `${JOURNEY_LABEL}.plist`);
+var plistPath = (home) => join71(home, "Library", "LaunchAgents", `${JOURNEY_LABEL}.plist`);
 function journeyPlist(input) {
   const xml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const strings = [input.node, input.bundle, "journey", "tick"];
@@ -24549,9 +24888,9 @@ function journeyPlist(input) {
     ] : [],
     "\t</dict>",
     "\t<key>StandardOutPath</key>",
-    `	<string>${xml(join70(input.logDir, "agent.log"))}</string>`,
+    `	<string>${xml(join71(input.logDir, "agent.log"))}</string>`,
     "\t<key>StandardErrorPath</key>",
-    `	<string>${xml(join70(input.logDir, "agent.err.log"))}</string>`,
+    `	<string>${xml(join71(input.logDir, "agent.err.log"))}</string>`,
     "</dict>",
     "</plist>",
     ""
@@ -24559,7 +24898,7 @@ function journeyPlist(input) {
 `);
 }
 function installAgent(userDir, deps) {
-  const logDir = join70(userDir, "journeys");
+  const logDir = join71(userDir, "journeys");
   mkdirSync12(logDir, { recursive: true });
   const path = plistPath(deps.home);
   deps.writePlist(path, journeyPlist({
@@ -24842,7 +25181,7 @@ function renderJourneyReport(userDir, id, deps, decisions) {
 `);
 }
 function writeJourneyReport(userDir, id, text) {
-  const path = join70(journeyDir(userDir, id), "report.md");
+  const path = join71(journeyDir(userDir, id), "report.md");
   writeFileSync6(path, text);
   return path;
 }
@@ -24905,7 +25244,7 @@ function realJourneyDeps(processEnv) {
 
 // packages/engine/src/knowledge.ts
 import { existsSync as existsSync28, lstatSync as lstatSync11, readdirSync as readdirSync17, realpathSync as realpathSync13 } from "node:fs";
-import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join71, relative as relative14, resolve as resolve9 } from "node:path";
+import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join72, relative as relative14, resolve as resolve9 } from "node:path";
 var PROJECT_KINDS = [
   "stack-preference",
   "validated-solution",
@@ -25199,7 +25538,7 @@ function planInputsPath(plan) {
 var INPUTS_FILE = /^\d{4}-\d{2}-\d{2}-inputs(?:-\d+)?\.json$/;
 function ctoInputsFile(dir, file) {
   try {
-    const real = join71(realpathSync13(dirname15(file)), basename11(file));
+    const real = join72(realpathSync13(dirname15(file)), basename11(file));
     const entry = lstatSync11(real);
     return dirname15(real) === realpathSync13(dir) && INPUTS_FILE.test(basename11(real)) && entry.isFile() && !entry.isSymbolicLink() ? real : null;
   } catch {
@@ -25223,7 +25562,7 @@ function latestPlan(userDir, workspace) {
     const [db, nb] = order(b);
     return da === db ? na - nb : da.localeCompare(db);
   }).at(-1);
-  return last ? { path: join71(dir, last), date: last.slice(0, 10) } : null;
+  return last ? { path: join72(dir, last), date: last.slice(0, 10) } : null;
 }
 function entryLine(e) {
   return `${e.id} · ${e.kind} · "${e.title}" · ${e.workspace ?? "alone"} · ${e.confidential === false ? "unmarked" : "marked"} · confirmed ${e.confirmedBy.length}, contradicted ${e.contradictedBy.length}`;
@@ -25332,117 +25671,7 @@ function knowledgeText(id, hits, unreadable) {
 }
 
 // packages/engine/src/learn.ts
-import { join as join72 } from "node:path";
-
-// packages/engine/src/research.ts
-var SECTION = /^##\s+What the documentation says\s*$/m;
-var LINE = /^-\s+(.+?)\s+·\s+["“”](.+?)["“”]\s+·\s+(.+?)\s*$/;
-function parseFacts(text) {
-  const start = SECTION.exec(text);
-  if (!start)
-    return [];
-  const body = text.slice(start.index + start[0].length);
-  const end = body.search(/^##\s/m);
-  const section = end === -1 ? body : body.slice(0, end);
-  const facts = [];
-  for (const raw of section.split(`
-`)) {
-    const m = LINE.exec(raw.trim());
-    if (!m?.[1] || !m[2] || !m[3])
-      continue;
-    facts.push({ id: `F-${facts.length + 1}`, source: m[1], quote: m[2], claim: m[3] });
-  }
-  return facts;
-}
-var TEXT_TYPES = /^(?:text\/|application\/json|application\/xhtml\+xml)/i;
-var MAX_HOPS2 = 3;
-function urlRefusal(raw) {
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    return "not a URL";
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:")
-    return "not http(s)";
-  if (url.username || url.password)
-    return "userinfo";
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  const mapped = host.startsWith("::ffff:") ? host.slice("::ffff:".length) : null;
-  const linkLocalV4 = (h) => /^169\.254\./.test(h) || /^a9fe:/.test(h);
-  if (host === "metadata.google.internal" || host === "fd00:ec2::254" || linkLocalV4(host) || mapped !== null && linkLocalV4(mapped) || /^fe[89ab][0-9a-f]:/.test(host))
-    return `refused host ${host}`;
-  return null;
-}
-async function fetchSource(source, root, options = {}) {
-  if (/^https?:\/\//i.test(source)) {
-    const doFetch = options.fetch ?? fetch;
-    const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
-    let url = source;
-    for (let hop = 0;; hop++) {
-      const bad = urlRefusal(url);
-      if (bad)
-        return { refused: `${source}: ${bad}` };
-      let response;
-      try {
-        response = await doFetch(url, {
-          method: "GET",
-          redirect: "manual",
-          signal: AbortSignal.timeout(options.timeoutMs ?? 15000)
-        });
-      } catch (error) {
-        return { refused: `${source}: ${errorText(error)}` };
-      }
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location || hop >= MAX_HOPS2)
-          return { refused: `${source}: ${response.status}` };
-        try {
-          url = new URL(location, url).toString();
-        } catch {
-          return { refused: `${source}: not a URL` };
-        }
-        continue;
-      }
-      if (response.status < 200 || response.status >= 300)
-        return { refused: `${source}: ${response.status}` };
-      const type = response.headers.get("content-type") ?? "";
-      if (!TEXT_TYPES.test(type))
-        return { refused: `${source}: not a text source (${type || "unknown"})` };
-      let text;
-      try {
-        text = await response.text();
-      } catch (error) {
-        return { refused: `${source}: ${errorText(error)}` };
-      }
-      return { text: text.length > maxBytes ? text.slice(0, maxBytes) : text };
-    }
-  }
-  if (checkPath(root, source) !== null)
-    return { refused: `${source}: not a tracked file` };
-  const file = confinedDocument(root, source);
-  if ("refused" in file)
-    return { refused: `${source}: not a tracked file` };
-  return { text: readText(file.file) ?? "" };
-}
-function normalise(text) {
-  return text.replace(/[“”„«»]/g, '"').replace(/[‘’‚]/g, "'").replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
-}
-var EXCERPT = 300;
-function findQuote(quote, text) {
-  const needle = normalise(quote);
-  if (!needle)
-    return null;
-  const hay = normalise(text);
-  const at = hay.indexOf(needle);
-  if (at === -1)
-    return null;
-  const from = Math.max(0, at - EXCERPT);
-  const to = Math.min(hay.length, at + needle.length + EXCERPT);
-  return { excerpt: hay.slice(from, to) };
-}
-
-// packages/engine/src/learn.ts
+import { join as join73 } from "node:path";
 function section(text, heading) {
   if (text === null)
     return null;
@@ -25488,13 +25717,17 @@ function draftsOf(paths, work, profile, policy, scope) {
   };
   const drafts = [];
   const skipped = [];
-  const problem = section(readText(join72(dir, "spec.md")), "Problem");
+  const head = gitHead(paths.root);
+  const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
+  if (kindOfItem(work) === "research") {
+    const draft = researchDraft(dir, work, { ...base, commit }, skipped);
+    return { drafts: [draft], skipped };
+  }
+  const problem = section(readText(join73(dir, "spec.md")), "Problem");
   const criteria = work.criteria.map((c) => `${c.id}: ${c.text}`);
   const solutionText = clipKnowledge([...problem ? [problem] : [], ...criteria].join(`
 `));
   const changed = changedWatchedPaths(paths.root, profile, work);
-  const head = gitHead(paths.root);
-  const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
   drafts.push({
     ...base,
     kind: "validated-solution",
@@ -25507,7 +25740,7 @@ function draftsOf(paths, work, profile, policy, scope) {
     text: solutionText
   });
   if (kindOfItem(work) === "issue") {
-    const cause = section(readText(join72(dir, "analysis.md")), "Cause");
+    const cause = section(readText(join73(dir, "analysis.md")), "Cause");
     const origin = readOrigin(paths, work.id)?.origin ?? null;
     if (cause && origin) {
       const title = `Root cause: ${work.title}`;
@@ -25524,9 +25757,9 @@ function draftsOf(paths, work, profile, policy, scope) {
       });
     }
   }
-  const researcher = readText(join72(dir, "conclave", "researcher.md"));
+  const researcher = readText(join73(dir, "conclave", "researcher.md"));
   if (researcher !== null) {
-    const verification = readJson(join72(dir, "conclave", "researcher.verification.json"));
+    const verification = readJson(join73(dir, "conclave", "researcher.verification.json"));
     const status = new Map((verification?.facts ?? []).map((f) => [f.id, f.status ?? ""]));
     for (const fact of parseFacts(researcher)) {
       if (!/^https?:\/\//.test(fact.source))
@@ -25558,7 +25791,7 @@ function draftsOf(paths, work, profile, policy, scope) {
     for (const project of loadRegistry(paths.userDir).projects) {
       if (project.workspace !== scope.workspace)
         continue;
-      const other = readJson(join72(project.root, ".crew", "profile.json"));
+      const other = readJson(join73(project.root, ".crew", "profile.json"));
       if (!other || !Array.isArray(other.targets))
         continue;
       for (const stack of new Set(other.targets.map((t) => t.stack)))
@@ -25581,6 +25814,53 @@ function draftsOf(paths, work, profile, policy, scope) {
   }
   return { drafts, skipped };
 }
+function researchDraft(dir, work, base, skipped) {
+  const parsed = parseAnswer(readText(join73(dir, "answer.md")) ?? "");
+  const bullets = bulletsOf(parsed, "Answer");
+  const researcher = readText(join73(dir, "conclave", "researcher.md")) ?? "";
+  const facts = new Map(parseFacts(researcher).map((f) => [f.id, f]));
+  const byLine = factIdsByLine(researcher);
+  const verification = readJson(join73(dir, "conclave", "researcher.verification.json"));
+  const accessed = typeof verification?.at === "string" ? verification.at.slice(0, 10) : "unknown";
+  const sources = [];
+  for (const bullet of bullets)
+    for (const m of bullet.matchAll(/\[R(\d+)\]/g)) {
+      const id = byLine.get(Number(m[1]));
+      const fact = id ? facts.get(id) : undefined;
+      if (!id || !fact)
+        continue;
+      let source = fact.source;
+      if (/^https?:\/\//i.test(source)) {
+        const why = urlRefusal(source);
+        if (why) {
+          const note = `${id}: ${source} carries ${why}`;
+          if (!skipped.includes(note))
+            skipped.push(note);
+          continue;
+        }
+        const url = new URL(source);
+        source = `${url.origin}${url.pathname}`;
+      }
+      const line = `${source} (accessed ${accessed})`;
+      if (!sources.includes(line))
+        sources.push(line);
+    }
+  const text = clipKnowledge([
+    `Question: ${questionOf(parsed)}`,
+    "Answer:",
+    ...bullets.map((b) => `- ${b}`),
+    ...sources.length ? [`Sources: ${sources.join("; ")}`] : []
+  ].join(`
+`));
+  return {
+    ...base,
+    kind: "validated-solution",
+    title: work.title,
+    confidential: true,
+    words: words(`${work.title} ${text}`),
+    text
+  };
+}
 function commonWords(entries) {
   const common = new Set;
   if (entries.length < 4)
@@ -25600,12 +25880,12 @@ function sameRootCause(existing, draft, common = new Set) {
   const shorter = Math.min(existing.words.length, draft.words.length);
   return path && shared >= 3 && shared * 4 >= shorter;
 }
-function scanDrafts(drafts) {
+function scanDrafts(drafts, sources = {}) {
   for (const draft of drafts) {
     for (const field of ["title", "text"]) {
       const finding = scanText(draft[field], field)[0];
       if (finding)
-        return `${SOURCE[draft.kind]}: ${finding.rule} found in the ${field} of the ${draft.kind} entry; nothing was written`;
+        return `${sources[draft.kind] ?? SOURCE[draft.kind]}: ${finding.rule} found in the ${field} of the ${draft.kind} entry; nothing was written`;
     }
   }
   return null;
@@ -25617,7 +25897,7 @@ function citedIds(dir, work) {
   const listed = work.knowledge?.listed ?? [];
   if (!listed.length)
     return [];
-  const text = ["spec.md", "strategy.md", "analysis.md"].map((f) => readText(join72(dir, f)) ?? "").join(`
+  const text = ["spec.md", "strategy.md", "analysis.md", "answer.md"].map((f) => readText(join73(dir, f)) ?? "").join(`
 `);
   const cited = citations(text);
   return listed.filter((id) => cited.has(id));
@@ -25645,7 +25925,7 @@ function learnItem(paths, work, profile, policy, mail, proven, options = {}) {
   const dir = workDir(paths, work.id);
   const scope = scopeOf(paths, mail.self);
   const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope);
-  const secret = scanDrafts(drafts);
+  const secret = scanDrafts(drafts, kindOfItem(work) === "research" ? { "validated-solution": "answer.md" } : {});
   if (secret)
     return { refused: secret };
   const read = readBase(paths.userDir);
@@ -25668,7 +25948,7 @@ function learnItem(paths, work, profile, policy, mail, proven, options = {}) {
   }
   const cause = drafts.find((d) => d.kind === "root-cause");
   const contradicted = (e) => e.contradictedBy.some((r) => r.item === work.id && r.project === scope.project);
-  const cited = citations(readText(join72(dir, "analysis.md")) ?? "");
+  const cited = citations(readText(join73(dir, "analysis.md")) ?? "");
   const causes = entries.filter((e) => e.kind === "root-cause" && visibleTo(e, scope));
   const common = commonWords(causes);
   const duplicates = cause ? entries.filter((e) => e.kind === "root-cause" && visibleTo(e, scope) && !contradicted(e) && !cited.has(e.id) && sameRootCause(e, cause, common)) : [];
@@ -25724,7 +26004,7 @@ function tellWorkspace(paths, work, mail, scope, written) {
 
 // packages/engine/src/metrics.ts
 import { readdirSync as readdirSync18 } from "node:fs";
-import { join as join73 } from "node:path";
+import { join as join74 } from "node:path";
 function emptyKnowledge() {
   const entries = {};
   for (const kind of PROJECT_KINDS)
@@ -25758,7 +26038,7 @@ function knowledgeFigures(base, scope, projects) {
 }
 function workIds(paths) {
   try {
-    return readdirSync18(join73(paths.crewDir, "work"));
+    return readdirSync18(join74(paths.crewDir, "work"));
   } catch {
     return [];
   }
@@ -25795,7 +26075,7 @@ function computeMetrics(projects, knowledge = emptyKnowledge()) {
     const policy = loadPolicy(paths).policy;
     let ids = [];
     try {
-      ids = readdirSync18(join73(paths.crewDir, "work"));
+      ids = readdirSync18(join74(paths.crewDir, "work"));
     } catch {
       continue;
     }
@@ -25901,7 +26181,7 @@ import {
   realpathSync as realpathSync14,
   writeFileSync as writeFileSync8
 } from "node:fs";
-import { isAbsolute as isAbsolute16, join as join74, relative as relative15 } from "node:path";
+import { isAbsolute as isAbsolute16, join as join75, relative as relative15 } from "node:path";
 function isLink2(path) {
   try {
     return lstatSync12(path).isSymbolicLink();
@@ -25928,10 +26208,10 @@ ${provenance}
     return {
       refused: `${secret.source} line ${secret.line} matches ${secret.rule}: fix it, then crew spec-review ${id} publish`
     };
-  const docs = join74(root, "docs");
-  const folder = join74(docs, "designs");
-  const file = join74(folder, `${id}.md`);
-  const sitemap = join74(folder, "SITEMAP.md");
+  const docs = join75(root, "docs");
+  const folder = join75(docs, "designs");
+  const file = join75(folder, `${id}.md`);
+  const sitemap = join75(folder, "SITEMAP.md");
   for (const path of [docs, folder, file, sitemap])
     if (isLink2(path))
       return { refused: `${relative15(root, path)} is a symlink: nothing written` };
@@ -25955,10 +26235,10 @@ ${row}
 }
 
 // packages/engine/src/team-sources.ts
-import { join as join77 } from "node:path";
+import { join as join78 } from "node:path";
 
 // packages/engine/src/detect/row-tools.ts
-import { join as join75 } from "node:path";
+import { join as join76 } from "node:path";
 var LOOKML = { files: ["manifest.lkml"] };
 var ATLAS_FILE = ["atlas.hcl"];
 var ROW_TOOLS = [
@@ -26101,7 +26381,7 @@ function rowProjectLine(page, root, targets) {
       continue;
     }
     known.add(target.stack);
-    const dir = join75(root, target.path);
+    const dir = join76(root, target.path);
     if (signsShown(dir, manifestFacts(dir, target.stack), signs))
       shown.add(target.stack);
   }
@@ -26115,7 +26395,7 @@ function rowProjectLine(page, root, targets) {
 
 // packages/engine/src/sources-record.ts
 import { lstatSync as lstatSync13 } from "node:fs";
-import { join as join76 } from "node:path";
+import { join as join77 } from "node:path";
 var DECISIONS = ["installed", "declined", "consented"];
 var SOURCES_RECORD_NAME = ".crew/local/sources.json";
 var MAX_BYTES2 = 256 * 1024;
@@ -26131,7 +26411,7 @@ var MAX_PLUGINS = 20;
 var MAX_PLUGIN_NAME = 200;
 var PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function sourcesRecordFile(root) {
-  return join76(root, ".crew", "local", "sources.json");
+  return join77(root, ".crew", "local", "sources.json");
 }
 function standing(path) {
   try {
@@ -26141,7 +26421,7 @@ function standing(path) {
   }
 }
 function place(root) {
-  const found = [join76(root, ".crew"), join76(root, ".crew", "local")].map(standing);
+  const found = [join77(root, ".crew"), join77(root, ".crew", "local")].map(standing);
   if (found.includes("other"))
     return "refused";
   return found.includes("absent") ? "absent" : "folders";
@@ -26235,7 +26515,7 @@ function recordSourceRow(root, row, at) {
 `;
   if (Buffer.byteLength(text) > MAX_BYTES2)
     return { ok: false, why: "bounds" };
-  ensureDir(join76(root, ".crew", "local"));
+  ensureDir(join77(root, ".crew", "local"));
   writeText(sourcesRecordFile(root), text);
   return { ok: true, entry, replaced, notKept: read.unread };
 }
@@ -26271,7 +26551,7 @@ var notATeam = () => `not a team: the teams are ${teamNames().join(", ")}`;
 function readTeamDeclaration(root, team) {
   if (!Object.hasOwn(TEAMS, team))
     return { refused: notATeam() };
-  const path = join77(root, "teams", `${team}.md`);
+  const path = join78(root, "teams", `${team}.md`);
   const bytes = readRegular(path, DECLARATION_MAX_BYTES);
   if (bytes === null)
     return { refused: `${path}: absent or not a regular file` };
@@ -27041,7 +27321,7 @@ function sourcesCommand(root, args, options = {}) {
 
 // packages/engine/src/workspace.ts
 import { existsSync as existsSync30 } from "node:fs";
-import { join as join78 } from "node:path";
+import { join as join79 } from "node:path";
 var NO_WORKSPACE = "no workspace in policy.json (mail.workspace): crew workspace status lists the projects of one workspace";
 var CLOSED = new Set(["done", "refused", "expired"]);
 function isOpen(m) {
@@ -27091,7 +27371,7 @@ function workspaceStatus(paths, policy, env) {
       priorities: 0,
       questions: 0
     };
-    if (!existsSync30(join78(root, ".git")))
+    if (!existsSync30(join79(root, ".git")))
       return { ...empty, gone: true, environment: "none" };
     const projectPaths = pathsFor(root, userDir);
     const ctx = mailContext(projectPaths, loadPolicy(projectPaths).policy, env);
@@ -27330,22 +27610,22 @@ function skipRefusal(step) {
 }
 function accept(env, target, parsed) {
   if (target === "profile" || target === "policy" || target === "decisions") {
-    if (!recordIntegrity(env.paths, join79(env.paths.crewDir, `${target}.json`)))
+    if (!recordIntegrity(env.paths, join80(env.paths.crewDir, `${target}.json`)))
       return refuse(`no .crew/${target}.json to accept`);
     return ok(`${target} accepted: its current content is now the trusted version`, {
       accepted: target
     });
   }
   const dir = workDir(env.paths, target);
-  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync31(join79(dir, "work.json")))
+  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync31(join80(dir, "work.json")))
     return refuse(`unknown work item: ${target}`);
   if (registerTampered(env.paths))
     return refuse(`${tamperMessage({ file: ".crew/decisions.json", accept: "decisions" })}; then crew accept ${target}`);
   const decision = decisionFlag(parsed, env.policy);
   if (isOutcome(decision))
     return decision;
-  const gone = PROTECTED_WORK_FILES.filter((name) => recordedAndGone(env.paths, join79(dir, name)));
-  const changed = PROTECTED_WORK_FILES.filter((name) => protectedTextChanged(env.paths, join79(dir, name)));
+  const gone = PROTECTED_WORK_FILES.filter((name) => recordedAndGone(env.paths, join80(dir, name)));
+  const changed = PROTECTED_WORK_FILES.filter((name) => protectedTextChanged(env.paths, join80(dir, name)));
   if (changed.length > 0 || gone.length > 0)
     decide(env, target, {
       kind: "accept",
@@ -27353,8 +27633,8 @@ function accept(env, target, parsed) {
       by: whoDecides(decision)
     });
   for (const name of gone)
-    forgetIntegrity(env.paths, join79(dir, name));
-  const files = PROTECTED_WORK_FILES.filter((name) => recordIntegrity(env.paths, join79(dir, name)));
+    forgetIntegrity(env.paths, join80(dir, name));
+  const files = PROTECTED_WORK_FILES.filter((name) => recordIntegrity(env.paths, join80(dir, name)));
   const givenUp = gone.flatMap((name) => GIVEN_UP[name] ? [`${name}: ${GIVEN_UP[name]}`] : []);
   const goneText = gone.length ? `; taken as gone: ${gone.join(", ")}${givenUp.length ? `; ${givenUp.join("; ")}` : ""}${gone.includes("design/surface.json") ? `; the item has no design gate until a surface is recorded again (crew design ${target} surface …)` : ""}` : "";
   return ok(`${target} accepted: ${files.join(", ")} now trusted as they are${goneText}`, {
@@ -27434,7 +27714,7 @@ function validatorFlag(parsed, policy) {
     return base;
   return { by: "validator", mode: base.mode, rule };
 }
-var SEATABLE_GATES = JUDGEMENT_GATES.filter((g) => g !== "strategy");
+var SEATABLE_GATES = JUDGEMENT_GATES.filter((g) => g !== "strategy" && g !== "research");
 var SEAT_USAGE = 'usage: crew team <id> seat <gate> --reason "<why>"';
 function seatJudgement(env, parsed, opened, words) {
   const [gate] = words;
@@ -27675,7 +27955,7 @@ function rulingBinding(env, roles, workId, rulingPath) {
   if (!judgeFiles.length)
     return `no ruling of the judge on record for ${workId}: launch the judge; the hook files its answer`;
   const dir = workDir(env.paths, workId);
-  if (!judgeFiles.some((f) => realOrSelf(join79(dir, f)) === realOrSelf(rulingPath)))
+  if (!judgeFiles.some((f) => realOrSelf(join80(dir, f)) === realOrSelf(rulingPath)))
     return `the ruling is the judge's filed answer (${judgeFiles.map((f) => `.crew/work/${workId}/${f}`).join(", ")}), never a file the session wrote: resume the judge when its ruling is missing`;
   return null;
 }
@@ -27703,11 +27983,11 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
   if (!planned)
     return refuse("strategy is not a phase of this item: a strategy ruling is recorded on a new project alone");
   const dir = workDir(env.paths, work.id);
-  const inputs = readJson(join79(dir, "review", "strategy", "inputs.json"));
+  const inputs = readJson(join80(dir, "review", "strategy", "inputs.json"));
   if (!inputs || typeof inputs.hash !== "string" || typeof inputs.at !== "string")
     return refuse(`no strategy check for this item: run crew strategy ${work.id} check first, then the reviewer and the judge`);
-  const research = readText(join79(dir, "conclave", "researcher.md"));
-  const text = readText(join79(dir, "strategy.md"));
+  const research = readText(join80(dir, "conclave", "researcher.md"));
+  const text = readText(join80(dir, "strategy.md"));
   if (research === null)
     return refuse(RESEARCHER_FIRST);
   if (text === null)
@@ -27723,7 +28003,7 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
     return refuse(usage);
   if (record.verdict !== "not-run") {
     if (planned.reviewer === "cto") {
-      const cto = join79(dir, "conclave", "cto.md");
+      const cto = join80(dir, "conclave", "cto.md");
       if (!existsSync31(cto))
         return refuse("the CTO's review of the strategy comes before the ruling on the full route (conclave/cto.md, launched after crew strategy check)");
       if (statSync14(cto).mtimeMs < Date.parse(inputs.at))
@@ -27755,6 +28035,51 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
   const n = record.findings.length;
   return ok(`strategy: ${verdictText(record.verdict)} (${n} finding${n === 1 ? "" : "s"}, reviewer ${record.reviewer ?? "judge"}); strategy round ${work.rounds.strategy}`, { record, rounds: work.rounds });
 }
+function recordResearchJudgement(env, opened, parsed, gateWord, usage) {
+  const work = opened.work;
+  if (kindOfItem(work) !== "research")
+    return refuse(`${work.id} is not a research item: a research ruling is recorded on a research item alone`);
+  if (parsed.flags["not-run"])
+    return refuse("a research ruling is the judge's, proven or not proven: it is never recorded as not run");
+  const dir = workDir(env.paths, work.id);
+  const inputs = readJson(join80(dir, "review", "research", "inputs.json"));
+  if (!inputs || typeof inputs.hash !== "string")
+    return refuse(`no research check for this item: run crew research ${work.id} check first, then the judge`);
+  const answer = readText(join80(dir, "answer.md"));
+  const research = readText(join80(dir, "conclave", "researcher.md"));
+  if (research === null)
+    return refuse(RESEARCH_FIRST);
+  if (answer === null)
+    return refuse(ANSWER_FIRST);
+  const hash = researchHash(answer, research);
+  if (hash !== inputs.hash)
+    return refuse(`answer.md or conclave/researcher.md changed after the check: run crew research ${work.id} check again, then the judge`);
+  const input = rulingRecords(env, parsed, gateWord, ["research"], hash, ["answer.md", `.crew/work/${work.id}/answer.md`], work.id, "the research", usage, loadEvidence(env.paths, work.id).evidence.roles ?? []);
+  if (isOutcome(input))
+    return input;
+  const record = input.records[0];
+  if (!record || input.records.length !== 1)
+    return refuse(usage);
+  if (record.reviewer !== "judge")
+    return refuse("the judge rules the research from the files as verifier: the ruling names reviewer judge");
+  const rounds = work.rounds ?? { judgement: 0, validation: 0 };
+  const round = rounds.research ?? 0;
+  const newRound = rounds.researchHash !== hash;
+  if (newRound) {
+    const held = continueOrRefuse(env, work, "judgement", undefined, env.policy.team.maxJudgementRounds, round, `research round ${round + 1} of ${work.id}: the policy allows ${env.policy.team.maxJudgementRounds} (team.maxJudgementRounds); ${waysPastCap(work.id, "judgement")}`);
+    if (held)
+      return held;
+  }
+  const saved = updateEvidence(env.paths, work.id, (fresh) => {
+    recordJudgement(fresh, record);
+  });
+  if ("refused" in saved)
+    return refuse(saved.refused);
+  work.rounds = { ...rounds, research: newRound ? round + 1 : round, researchHash: hash };
+  saveWork(env.paths, work);
+  const n = record.findings.length;
+  return ok(`research: ${verdictText(record.verdict)} (${n} finding${n === 1 ? "" : "s"}, reviewer judge); research round ${work.rounds.research}`, { record, rounds: work.rounds });
+}
 async function recordTaskJudgement(env, ioEnv, work, tampered, parsed, task) {
   const usage = 'usage: crew judgement <id> record --task T-n --ruling <file> | crew judgement <id> record <gate> --not-run --reason "<why>" --task T-n';
   const record = findTask(work, task);
@@ -27775,7 +28100,7 @@ async function recordTaskJudgement(env, ioEnv, work, tampered, parsed, task) {
     return input;
   const { records, rulingPath } = input;
   fillTokens(records, before.evidence.roles ?? [], inputs.at);
-  const defects = await askDefects(env, ioEnv, records, join79(reviewDir(env.paths, work.id, task), "diff.patch"));
+  const defects = await askDefects(env, ioEnv, records, join80(reviewDir(env.paths, work.id, task), "diff.patch"));
   const notes = [];
   const appendRefusal = appendVerifications(env, work.id, defects?.records ?? []);
   if (appendRefusal)
@@ -27833,17 +28158,18 @@ function guardContext(env, work, tampered) {
   const dir = workDir(env.paths, work.id);
   const result = assess(env.paths, work, env.profile, env.policy, env.tampered || tampered);
   return {
-    specText: readText(join79(dir, "spec.md")),
-    strategyText: readText(join79(dir, "strategy.md")),
-    researcherText: readText(join79(dir, "conclave", "researcher.md")),
-    analysisText: readText(join79(dir, "analysis.md")),
-    originRecorded: existsSync31(join79(dir, "analysis", "origin.json")),
+    specText: readText(join80(dir, "spec.md")),
+    strategyText: readText(join80(dir, "strategy.md")),
+    researcherText: readText(join80(dir, "conclave", "researcher.md")),
+    research: kindOfItem(work) === "research" ? researchStateOf(env, work) : null,
+    analysisText: readText(join80(dir, "analysis.md")),
+    originRecorded: existsSync31(join80(dir, "analysis", "origin.json")),
     knownRootCauses: knownCausesOf(env, work),
     gitRepository: isGitRepo(env.paths.root),
-    conclaveText: readText(join79(dir, "conclave.md")),
+    conclaveText: readText(join80(dir, "conclave.md")),
     ledger: loadLedger(env.paths, work.id).ledger,
-    planExists: existsSync31(join79(dir, "plan.md")),
-    planText: readText(join79(dir, "plan.md")),
+    planExists: existsSync31(join80(dir, "plan.md")),
+    planText: readText(join80(dir, "plan.md")),
     evidence: result.evidence,
     proven: result.verdict === "proven",
     unproven: result.unproven,
@@ -27852,7 +28178,7 @@ function guardContext(env, work, tampered) {
 }
 function deliver2(env, opened, evidence) {
   const refused = saveWorkAsItStands(env, opened);
-  writeProtectedText(env.paths, join79(workDir(env.paths, opened.work.id), "report.md"), reportOf(env, opened.work, evidence));
+  writeProtectedText(env.paths, join80(workDir(env.paths, opened.work.id), "report.md"), reportOf(env, opened.work, evidence));
   return refused;
 }
 function isLeadsAnswer(record, by) {
@@ -27878,7 +28204,7 @@ function verdictAfterRecord(env, opened) {
     const notSaved = deliver2(env, opened, written.saved);
     return { result, evidence: written.saved, notes: notSaved ? [notSaved] : [], written: true };
   }
-  writeProtectedText(env.paths, join79(workDir(env.paths, work.id), "report.md"), reportOf(env, work, written.saved));
+  writeProtectedText(env.paths, join80(workDir(env.paths, work.id), "report.md"), reportOf(env, work, written.saved));
   return { result, evidence: written.saved, notes: [], written: true };
 }
 function saveWorkAsItStands(env, opened) {
@@ -27915,7 +28241,7 @@ function reportOf(env, work, evidence) {
     analysis: readOrigin(env.paths, work.id) ?? undefined,
     strategy: strategyOf(env, work, evidence),
     audit: auditViewOf(env, work),
-    knowledge: readText(join79(workDir(env.paths, work.id), "knowledge.md")),
+    knowledge: readText(join80(workDir(env.paths, work.id), "knowledge.md")),
     ctoPlan: env.mail.self.workspace ? latestPlan(env.paths.userDir, env.mail.self.workspace) : null,
     uiEvidence: readUiEvidence(env.paths, work.id),
     designScore: readScore(env.paths, work.id),
@@ -27948,10 +28274,10 @@ function auditSignature(work) {
 }
 async function renderAudit(env, io, work, signed) {
   const dir = workDir(env.paths, work.id);
-  const auditDir = join79(dir, "audit");
+  const auditDir = join80(dir, "audit");
   const assembled = assembleAuditReport({
     auditDir,
-    logsDir: join79(dir, "logs"),
+    logsDir: join80(dir, "logs"),
     root: env.paths.root,
     id: work.id,
     project: env.mail.self.project,
@@ -27963,12 +28289,12 @@ async function renderAudit(env, io, work, signed) {
     return refuse(assembled.refused);
   const { inputs, counts } = assembled;
   const brand = brandOf(io.env, env.paths.root);
-  writeProtectedText(env.paths, join79(auditDir, "report.md"), renderAuditMarkdown(inputs));
-  writeProtectedText(env.paths, join79(auditDir, "report.html"), renderAuditHtml(inputs, brand));
-  const pdfPath = join79(auditDir, "report.pdf");
+  writeProtectedText(env.paths, join80(auditDir, "report.md"), renderAuditMarkdown(inputs));
+  writeProtectedText(env.paths, join80(auditDir, "report.html"), renderAuditHtml(inputs, brand));
+  const pdfPath = join80(auditDir, "report.pdf");
   rmSync12(pdfPath, { force: true });
-  const printed = await printPdf(join79(auditDir, "report.html"), pdfPath, io.env, env.paths.root, {
-    logPath: join79(dir, "logs", "audit-pdf.txt")
+  const printed = await printPdf(join80(auditDir, "report.html"), pdfPath, io.env, env.paths.root, {
+    logPath: join80(dir, "logs", "audit-pdf.txt")
   });
   const record = {
     at: nowIso(),
@@ -27982,7 +28308,7 @@ async function renderAudit(env, io, work, signed) {
     verdict: inputs.verdict,
     signed
   };
-  writeProtectedJson(env.paths, join79(auditDir, "report.json"), record);
+  writeProtectedJson(env.paths, join80(auditDir, "report.json"), record);
   const kept = Object.values(counts).reduce((n, c) => n + c.defects + c.advisories, 0);
   const next = signed ? `crew phase ${work.id} next` : `crew approve ${work.id} audit (a person signs), then crew phase ${work.id} next`;
   return ok(`audit report of ${work.id}: verdict ${inputs.verdict}; ${kept} finding${kept === 1 ? "" : "s"} kept, ${inputs.leftOut.length} left out for want of proof; audit/report.md, audit/report.html, ${printed.ok ? `audit/report.pdf (${printed.by})` : `pdf not produced: ${printed.reason}`}${brand ? "" : "; brand assets not found"}
@@ -27992,7 +28318,7 @@ function strategyOf(env, work, evidence) {
   if (!phasesFor(work).includes("strategy"))
     return null;
   const dir = workDir(env.paths, work.id);
-  return strategyReport(readText(join79(dir, "strategy.md")), readText(join79(dir, "conclave", "researcher.md")), evidence, work.knowledge?.listed ?? []);
+  return strategyReport(readText(join80(dir, "strategy.md")), readText(join80(dir, "conclave", "researcher.md")), evidence, work.knowledge?.listed ?? []);
 }
 function strategyLine(report, planned) {
   const state = report === null ? "no strategy.md yet" : report.faults.length ? `${report.faults.length} fault${report.faults.length === 1 ? "" : "s"}` : "ok";
@@ -28019,11 +28345,11 @@ function auditStatusOf(env, work) {
   };
 }
 function auditLine(env, work) {
-  const dir = join79(workDir(env.paths, work.id), "audit");
-  const runs = readJson(join79(dir, "runs.json"));
+  const dir = join80(workDir(env.paths, work.id), "audit");
+  const runs = readJson(join80(dir, "runs.json"));
   if (!runs)
     return `  audit run: none yet (crew audit ${work.id} run)`;
-  const scope = readJson(join79(dir, "scope.json"));
+  const scope = readJson(join80(dir, "scope.json"));
   return `  audit run: ${auditSummary(runs.runs)}; files ${scope?.files ?? 0}`;
 }
 function startPriority(flag, origin, answers) {
@@ -28291,23 +28617,23 @@ function registryLeftOut(raw, root, scratch) {
     return "gone";
   if (scratch.some((dir) => root === dir || root.startsWith(`${dir}${sep10}`)))
     return { reason: "a scratch checkout under the temporary folder" };
-  if (!existsSync31(join79(root, ".git")))
+  if (!existsSync31(join80(root, ".git")))
     return { reason: "not a git checkout" };
-  const crewDir = join79(raw, ".crew");
+  const crewDir = join80(raw, ".crew");
   if (!existsSync31(crewDir) && !isLink3(crewDir))
     return { reason: "no .crew folder" };
   if (isLink3(raw))
     return { reason: "the root is a symbolic link" };
   if (isLink3(crewDir))
     return { reason: ".crew is a symbolic link" };
-  if (isLink3(join79(crewDir, "policy.json")))
+  if (isLink3(join80(crewDir, "policy.json")))
     return { reason: "policy.json is a symbolic link" };
   if (!statSync14(crewDir).isDirectory())
     return { reason: "no .crew folder" };
   return null;
 }
 function standingSkipLeftOut(raw) {
-  if (!existsSync31(join79(raw, ".crew", "profile.json")))
+  if (!existsSync31(join80(raw, ".crew", "profile.json")))
     return { reason: "no profile yet" };
   return null;
 }
@@ -28715,7 +29041,7 @@ function logDecision(env, work, answers) {
     kind: work.kind,
     kindFrom: work.kindFrom
   });
-  const file = join79(env.paths.localDir, "decisions.jsonl");
+  const file = join80(env.paths.localDir, "decisions.jsonl");
   writeText(file, `${readText(file) ?? ""}${line}
 `);
 }
@@ -28729,6 +29055,10 @@ function parseAnswers(raw) {
   }
 }
 function planRouteSeats(env, work) {
+  if (kindOfItem(work) === "research") {
+    work.seats = researchSeats();
+    return;
+  }
   if (work.route === "fast")
     return;
   work.seats = plannedSeats(work.route, work.riskAreas, [], env.policy, {
@@ -28784,7 +29114,7 @@ async function classify(env, work, answers, context, ioEnv) {
   return out;
 }
 async function lookupForItem(env, work, ioEnv, options = {}) {
-  const file = join79(workDir(env.paths, work.id), "knowledge.md");
+  const file = join80(workDir(env.paths, work.id), "knowledge.md");
   const readAt = nowIso();
   const read = options.base ?? readBase(env.paths.userDir);
   if (read.base === null) {
@@ -29241,14 +29571,16 @@ ${notes.join(`
   });
 }
 async function researchCommand(env, parsed, args, io) {
-  const usage = "usage: crew research <id> verify [--file <path>]";
+  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check";
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened))
     return opened;
+  if (args[1] === "check")
+    return researchCheck(env, opened.work);
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
-  const file = typeof parsed.flags.file === "string" ? resolve10(env.paths.root, parsed.flags.file) : join79(dir, "conclave", "researcher.md");
+  const file = typeof parsed.flags.file === "string" ? resolve10(env.paths.root, parsed.flags.file) : join80(dir, "conclave", "researcher.md");
   const named = rel(env.paths, file);
   if (named.startsWith("..") || isAbsolute17(named))
     return refuse(`${parsed.flags.file} is not under the root`);
@@ -29260,6 +29592,7 @@ async function researchCommand(env, parsed, args, io) {
     return ok(`no fact to verify in ${named}: a code fact is "- <path from the root>:<line> · <sentence>", a documentation fact "- <URL or document> · "<quote>" · <meaning>"; the strategy's marks name the file's lines either way (crew strategy ${opened.work.id} check), so go on`, { facts: [] });
   const jev = jevConfig(io.env, env.config);
   const asking = jev.configured && askAllowed(env.policy, "fact");
+  const unsent = factJev(jev.configured, false, null, false);
   const statuses = new Map;
   const found = [];
   for (const f of facts) {
@@ -29269,6 +29602,7 @@ async function researchCommand(env, parsed, args, io) {
         id: f.id,
         source: f.source,
         status: "not-found",
+        jev: unsent,
         reason: source.refused
       });
       continue;
@@ -29279,6 +29613,7 @@ async function researchCommand(env, parsed, args, io) {
         id: f.id,
         source: f.source,
         status: "not-found",
+        jev: unsent,
         reason: `the quote is not in ${f.source}`
       });
       continue;
@@ -29294,6 +29629,7 @@ async function researchCommand(env, parsed, args, io) {
         id: f.id,
         source: facts.find((x) => x.id === f.id)?.source ?? "",
         status: "unverified",
+        jev: unsent,
         reason: notAsked
       });
     tail = notAsked;
@@ -29306,6 +29642,7 @@ async function researchCommand(env, parsed, args, io) {
         id: f.id,
         source: facts.find((x) => x.id === f.id)?.source ?? "",
         status: mark?.status ?? "unverified",
+        jev: factJev(true, true, out.unavailable, mark !== undefined),
         ...mark?.reason ? { reason: mark.reason } : {},
         ...mark && mark.confidence !== null ? { confidence: mark.confidence } : {}
       });
@@ -29314,7 +29651,7 @@ async function researchCommand(env, parsed, args, io) {
       tail = `jev unavailable: ${out.unavailable}`;
   }
   const ordered = facts.map((f) => statuses.get(f.id));
-  writeProtectedJson(env.paths, join79(dir, "conclave", "researcher.verification.json"), {
+  writeProtectedJson(env.paths, join80(dir, "conclave", "researcher.verification.json"), {
     at: nowIso(),
     hash: sha256(text),
     facts: ordered
@@ -29333,6 +29670,40 @@ async function researchCommand(env, parsed, args, io) {
   const n = facts.length;
   return ok(`${n} fact${n === 1 ? "" : "s"}: ${counts.join(", ")}${reasons.length ? ` (${reasons.join("; ")})` : ""}`, { facts: ordered, file: "conclave/researcher.verification.json" });
 }
+function researchStateOf(env, work, evidence) {
+  return readResearchState(env.paths, work, evidence ?? loadEvidence(env.paths, work.id).evidence);
+}
+function researchCheck(env, work) {
+  if (kindOfItem(work) !== "research")
+    return refuse(`${work.id} is not a research item: the research check reads a research item's answer (work_type research)`);
+  if (work.phase !== "research")
+    return refuse(`the research check runs in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`);
+  const dir = workDir(env.paths, work.id);
+  const researcher = readText(join80(dir, "conclave", "researcher.md"));
+  if (researcher === null)
+    return refuse(RESEARCH_FIRST);
+  const notFiled = filedRefusal(researcher, loadEvidence(env.paths, work.id).evidence.roles ?? []);
+  if (notFiled)
+    return refuse(notFiled);
+  const answer = readText(join80(dir, "answer.md"));
+  if (answer === null)
+    return refuse(ANSWER_FIRST);
+  const faults = checkAnswer(work.id, answer, researcher, readJson(join80(dir, "conclave", "researcher.verification.json")), work.knowledge?.listed ?? []);
+  if (faults.length)
+    return refuse(faults.map((f) => `answer.md: ${f}`).join(`
+`), { faults });
+  const hash = researchHash(answer, researcher);
+  writeProtectedJson(env.paths, join80(dir, "review", "research", "inputs.json"), {
+    at: nowIso(),
+    hash,
+    answer: "answer.md",
+    researcher: "conclave/researcher.md",
+    verification: "conclave/researcher.verification.json",
+    reviewer: "judge"
+  });
+  const claims = claimsOf(answer);
+  return ok(`research ok: ${claims} claim${claims === 1 ? "" : "s"} marked; hash ${hash.slice(0, 12)}; launch the judge as verifier of the research`, { hash, claims });
+}
 function specReviewCommand(env, args, parsed) {
   const usage = 'usage: crew spec-review <id> check | record <stage> [<role>[,<role>] --not-run --reason "<why>"] | resolve <finding> <propose-fix|contest|escalate|decline|settled> --reason "<why>" [--evidence <file:symbol>] [--earlier <finding>] [--churn] | answer <finding> <confirm|add-fact> --reason "<their words>" | close | accept --reason "<their words>" | report | status | brief | publish';
   const opened = openForChange(env, args[0]);
@@ -29343,8 +29714,8 @@ function specReviewCommand(env, args, parsed) {
     return refuse(`${work.id} has no spec review: it belongs to an item on the full route`);
   const verb = args[1];
   const dir = workDir(env.paths, work.id);
-  const specText = readText(join79(dir, "spec.md"));
-  const planText = readText(join79(dir, "plan.md"));
+  const specText = readText(join80(dir, "spec.md"));
+  const planText = readText(join80(dir, "plan.md"));
   const hash = specReviewHash(specText ?? "", planText ?? "");
   const { evidence } = loadEvidence(env.paths, work.id);
   const record = evidence.specReview ?? emptySpecReview();
@@ -29365,7 +29736,7 @@ function specReviewCommand(env, args, parsed) {
     case "status":
       return ok(`${work.id} spec review: ${specReviewLine(record)}`, { specReview: record });
     case "report": {
-      writeText(join79(dir, "spec-review", "consolidated.md"), renderSpecReview(record));
+      writeText(join80(dir, "spec-review", "consolidated.md"), renderSpecReview(record));
       return ok(`.crew/work/${work.id}/spec-review/consolidated.md`, {});
     }
     case "check": {
@@ -29414,7 +29785,7 @@ function specReviewCommand(env, args, parsed) {
         }
         const row = roles.filter((r) => r.agent === role).at(-1);
         const file = `spec-review/${role}.md`;
-        const text = readText(join79(dir, file));
+        const text = readText(join80(dir, file));
         const notRunWay = `record it as not run: crew spec-review ${work.id} record ${due.stage} ${role} --not-run --reason "<why>"`;
         if (!row || text === null)
           return refuse(`${role} has not answered this stage: launch it fresh, or ${notRunWay}`);
@@ -29436,7 +29807,7 @@ function specReviewCommand(env, args, parsed) {
         if (!a.parsed)
           continue;
         record.agentIds.push(a.agentId);
-        writeText(join79(dir, "spec-review", `round${round.n}-stage${due.stage}-${a.role}.md`), a.text);
+        writeText(join80(dir, "spec-review", `round${round.n}-stage${due.stage}-${a.role}.md`), a.text);
       }
       const unsaved = save();
       if (unsaved)
@@ -29454,7 +29825,7 @@ function specReviewCommand(env, args, parsed) {
 `), {});
     }
     case "brief": {
-      const text = readText(join79(dir, "concepts_brief.md"));
+      const text = readText(join80(dir, "concepts_brief.md"));
       if (text === null)
         return refuse("concepts_brief.md is not in the item's folder");
       const missing = briefProblems(text);
@@ -29661,7 +30032,7 @@ function specEvidenceProblem(root, itemDir, evidence) {
   if (!file || !symbol)
     return `--evidence is <file:symbol>, not "${evidence}"`;
   const own = file === "spec.md" || file === "plan.md";
-  const path = own ? join79(itemDir, file) : resolve10(root, file);
+  const path = own ? join80(itemDir, file) : resolve10(root, file);
   const inside = relative16(root, path);
   if (inside.startsWith("..") || isAbsolute17(inside))
     return `${file} is outside the repository`;
@@ -29837,7 +30208,7 @@ async function designCommand(env, args, parsed) {
       }
     }
     case "score": {
-      const text = readTextQuietly(join79(workDir(env.paths, work.id), "review", "ui-ux.findings.md"));
+      const text = readTextQuietly(join80(workDir(env.paths, work.id), "review", "ui-ux.findings.md"));
       const readings = readRound(env.paths, work.id);
       if (readings.filed === READERS - 1)
         return refuse(READERS_REFUSALS.third);
@@ -29892,12 +30263,12 @@ async function designCommand(env, args, parsed) {
         const dir = compDir(env.paths, work.id);
         ensureDir(dir);
         for (const n of [1, 2, 3]) {
-          const out = join79(dir, `comp-${n}.png`);
+          const out = join80(dir, `comp-${n}.png`);
           const command = tool.split(/(\{prompt\}|\{out\})/).map((part) => part === "{prompt}" ? quoteWord(`${prompt} (composition ${n} of 3)`) : part === "{out}" ? quoteWord(out) : part).join("");
           const run = await runCommand(command, {
             cwd: env.paths.root,
             timeoutMs: 300000,
-            logPath: join79(dir, `comp-${n}.log`)
+            logPath: join80(dir, `comp-${n}.log`)
           });
           if (run.exit !== 0)
             return refuse(`the image tool failed on comp ${n} (exit ${run.exit})`);
@@ -29909,7 +30280,7 @@ async function designCommand(env, args, parsed) {
         if (![1, 2, 3].includes(n))
           return refuse("approve takes 1 to 3");
         const comp = `comp-${n}.png`;
-        if (!existsSync31(join79(compDir(env.paths, work.id), comp)))
+        if (!existsSync31(join80(compDir(env.paths, work.id), comp)))
           return refuse(`no ${comp} (crew design ${work.id} comp generate "<prompt>")`);
         const file = flag("regions");
         if (!file)
@@ -29990,7 +30361,7 @@ async function dispatch(parsed, io) {
 `), {});
   let paths = resolvePaths(io.cwd, io.env);
   if (!paths && command === "detect") {
-    ensureDir(join79(resolve10(io.cwd), ".crew"));
+    ensureDir(join80(resolve10(io.cwd), ".crew"));
     paths = resolvePaths(io.cwd, io.env);
   }
   if (!paths)
@@ -30025,7 +30396,7 @@ async function dispatch(parsed, io) {
       if (parsed.flags.refresh) {
         saveProfile(env.paths, profile);
         if (integrityOf(env.paths)[".crew/policy.json"] === undefined) {
-          recordIntegrity(env.paths, join79(env.paths.crewDir, "policy.json"));
+          recordIntegrity(env.paths, join80(env.paths.crewDir, "policy.json"));
         }
       }
       return profileView(env, profile);
@@ -30452,6 +30823,8 @@ ${originNotes.join(`
       const answers = parseAnswers(parsed.flags.answers);
       if (isOutcome(answers))
         return answers;
+      if (kindOfItem(opened.work) === "research" !== (answers.work_type === "research"))
+        return refuse("a research item's kind is fixed at its start: a research item is never reclassified to another kind, nor another item to a research item (start a new item)");
       const reclassified = await classify(env, opened.work, answers, { origin: !!opened.work.origin, sourceChannel: null }, io.env);
       saveWork(env.paths, opened.work);
       const refusal = appendVerifications(env, opened.work.id, reclassified.records);
@@ -30632,10 +31005,10 @@ ${originNotes.join(`
       }
       if (args[1] === "close") {
         const jev = jevConfig(io.env, env.config);
-        const conclaveDir = join79(workDir(env.paths, opened.work.id), "conclave");
-        const researcherText = readText(join79(conclaveDir, "researcher.md"));
+        const conclaveDir = join80(workDir(env.paths, opened.work.id), "conclave");
+        const researcherText = readText(join80(conclaveDir, "researcher.md"));
         if (jev.configured && askAllowed(env.policy, "fact") && researcherText !== null) {
-          const read = readProtectedJson(env.paths, join79(conclaveDir, "researcher.verification.json"));
+          const read = readProtectedJson(env.paths, join80(conclaveDir, "researcher.verification.json"));
           if (read.tampered || read.data?.hash !== sha256(researcherText))
             return refuse(`run crew research ${opened.work.id} verify first (the researcher's facts are unverified)`);
         }
@@ -30733,7 +31106,7 @@ ${originNotes.join(`
         return refuse(cappedRefusal(result.capped));
       if ("stale" in result)
         return refuse(staleRefusal(work.id, result.stale));
-      const scope = readJson(join79(workDir(env.paths, work.id), "audit", "scope.json"));
+      const scope = readJson(join80(workDir(env.paths, work.id), "audit", "scope.json"));
       const areas = scope?.riskAreas.length ? scope.riskAreas.join(", ") : "none";
       const text = [
         `audit run of ${work.id} at ${result.head ? result.head.slice(0, 12) : "no git"}:`,
@@ -30754,10 +31127,10 @@ ${originNotes.join(`
       if (!plannedCheck)
         return refuse("strategy is not a phase of this item: a strategy belongs to a new project");
       const dir = workDir(env.paths, opened.work.id);
-      const research = readText(join79(dir, "conclave", "researcher.md"));
+      const research = readText(join80(dir, "conclave", "researcher.md"));
       if (research === null)
         return refuse(RESEARCHER_FIRST);
-      const text = readText(join79(dir, "strategy.md"));
+      const text = readText(join80(dir, "strategy.md"));
       if (text === null)
         return refuse("strategy.md in the work folder (references/strategy.md)");
       const faults = checkStrategy(text, research, opened.work.knowledge?.listed ?? []);
@@ -30766,7 +31139,7 @@ ${originNotes.join(`
 `), { faults });
       const hash = strategyHash(text, research);
       const reviewer = plannedCheck.reviewer;
-      writeProtectedJson(env.paths, join79(dir, "review", "strategy", "inputs.json"), {
+      writeProtectedJson(env.paths, join80(dir, "review", "strategy", "inputs.json"), {
         at: nowIso(),
         hash,
         strategy: "strategy.md",
@@ -30879,7 +31252,7 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
           const dir = workDir(env.paths, opened.work.id);
           const evidence = loadEvidence(env.paths, opened.work.id).evidence;
           const outcome = await verifyValidator(jev, env.policy, {
-            conclave: readText(join79(dir, "conclave.md")) ?? "",
+            conclave: readText(join80(dir, "conclave.md")) ?? "",
             decisions: (opened.work.decisions ?? []).map((d) => ({
               id: d.id,
               question: d.question,
@@ -30949,7 +31322,7 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
       ];
       if (opened.work.specReview) {
         const dir = workDir(env.paths, opened.work.id);
-        const published = publishedDesign(env, opened.work, loadEvidence(env.paths, opened.work.id).evidence.specReview, readText(join79(dir, "spec.md")), readText(join79(dir, "plan.md")));
+        const published = publishedDesign(env, opened.work, loadEvidence(env.paths, opened.work.id).evidence.specReview, readText(join80(dir, "spec.md")), readText(join80(dir, "plan.md")));
         lines.push("refused" in published ? `not published: ${published.refused}` : `${published.path}: commit it; it is outside what the proof covers`);
       }
       const text = [lines.join(`
@@ -31188,6 +31561,8 @@ ${workNotSaved}` : ""),
           return refuse("a strategy ruling is recorded on its own: one ruling with gate strategy and no other");
         return recordStrategyJudgement(env, opened, parsed, args[2], usage);
       }
+      if (strategyGate.includes("research") || kindOfItem(opened.work) === "research")
+        return recordResearchJudgement(env, opened, parsed, args[2], usage);
       if (parsed.flags.task !== undefined) {
         if (typeof parsed.flags.task !== "string" || !/^T-\d+$/.test(parsed.flags.task))
           return refuse("usage: crew judgement <id> record --task T-n --ruling <file>");
@@ -31214,7 +31589,7 @@ ${workNotSaved}` : ""),
         return input;
       const { records } = input;
       fillTokens(records, before.evidence.roles ?? [], readReviewInputs(env.paths, opened.work.id)?.at);
-      const defects = await askDefects(env, io.env, records, join79(reviewDir(env.paths, opened.work.id), "diff.patch"));
+      const defects = await askDefects(env, io.env, records, join80(reviewDir(env.paths, opened.work.id), "diff.patch"));
       const saved = updateEvidence(env.paths, opened.work.id, (fresh) => {
         for (const record of records)
           recordJudgement(fresh, record);
@@ -31339,7 +31714,7 @@ ${report}`, {
       });
       if ("refused" in saved)
         return refuse(saved.refused);
-      writeProtectedText(env.paths, join79(workDir(env.paths, opened.work.id), "report.md"), report);
+      writeProtectedText(env.paths, join80(workDir(env.paths, opened.work.id), "report.md"), report);
       return ok(report, { verdict: result.verdict, unproven: result.unproven });
     }
     case "task": {
@@ -31369,7 +31744,7 @@ ${out.notes.join(`
         const scope = commaList(parsed.flags.scope);
         if (!task || !criteria.length || args.length > 3)
           return refuse(usage);
-        const planText = readText(join79(workDir(env.paths, opened.work.id), "plan.md"));
+        const planText = readText(join80(workDir(env.paths, opened.work.id), "plan.md"));
         const part = typeof parsed.flags.part === "string" ? parsed.flags.part : null;
         const out = noteTask(opened.work, task, {
           criteria,
@@ -31402,7 +31777,7 @@ ${out.notes.join(`
         if ("refused" in record)
           return refuse(record.refused);
         if (parsed.flags.print) {
-          const brief = record.brief ? readText(join79(workDir(env.paths, opened.work.id), record.brief)) : null;
+          const brief = record.brief ? readText(join80(workDir(env.paths, opened.work.id), record.brief)) : null;
           if (brief === null)
             return refuse(`${task} has no brief yet (crew task <id> brief ${task})`);
           return ok(brief.endsWith(`
@@ -31497,9 +31872,10 @@ test-first not credited: ${out.uncredited}` : "";
         return seatJudgement(env, parsed, opened, args.slice(2));
       const changed = changedWatchedPaths(env.paths.root, env.profile, opened.work);
       const audit = kindOfItem(opened.work) === "audit";
-      const scope = audit ? readJson(join79(workDir(env.paths, opened.work.id), "audit", "scope.json")) : null;
+      const scope = audit ? readJson(join80(workDir(env.paths, opened.work.id), "audit", "scope.json")) : null;
       const registry = teamsFor(env.policy, packTemplates(env.paths.userDir));
-      const seats = audit ? auditSeats({ riskAreas: scope?.riskAreas ?? opened.work.riskAreas }, env.policy) : plannedSeats(opened.work.route, opened.work.riskAreas, changed, env.policy, {
+      const research = kindOfItem(opened.work) === "research";
+      const seats = audit ? auditSeats({ riskAreas: scope?.riskAreas ?? opened.work.riskAreas }, env.policy) : research ? researchSeats() : plannedSeats(opened.work.route, opened.work.riskAreas, changed, env.policy, {
         strategy: phasesFor(opened.work).includes("strategy"),
         registry: registry.teams,
         templatePaths: changedPaths(env.paths.root, opened.work)
@@ -31507,7 +31883,7 @@ test-first not credited: ${out.uncredited}` : "";
       const primary = primaryTeam(changed);
       opened.work.seats = seats;
       opened.work.primaryTeam = primary;
-      const served = audit ? { paths: [], packs: [], skipped: [] } : recordPackUse(opened.work, {
+      const served = audit || research ? { paths: [], packs: [], skipped: [] } : recordPackUse(opened.work, {
         userDir: env.paths.userDir,
         profile: env.profile,
         changed,
@@ -31515,7 +31891,7 @@ test-first not credited: ${out.uncredited}` : "";
         registry: registry.teams
       });
       saveWork(env.paths, opened.work);
-      const text = audit ? `Team of ${opened.work.id} (audit): ${seatList(seats)}` : seats.length ? teamLine(opened.work.id, seats, primary) : `Team of ${opened.work.id}: no seat (fast route)`;
+      const text = audit ? `Team of ${opened.work.id} (audit): ${seatList(seats)}` : research ? `Team of ${opened.work.id} (research): ${seatList(seats)}` : seats.length ? teamLine(opened.work.id, seats, primary) : `Team of ${opened.work.id}: no seat (fast route)`;
       const extra = [
         registry.warning ?? (env.policy.team.template !== "core" ? `template: ${env.policy.team.template} (pack)` : null),
         served.paths.length ? `knowledge for the expert: ${served.paths.join(", ")}` : null
@@ -31571,10 +31947,10 @@ test-first not credited: ${out.uncredited}` : "";
       if (filed.fileHash !== undefined && filed.fileHash !== contentHash)
         return refuse(`${name} changed after its filing: its content is not the one ${oneLine(filed.agent)} filed; resume the lead for a new answer; nothing recorded`);
       const contentChecked = filed.fileHash !== undefined;
-      const specText = readText(join79(dir, "spec.md"));
+      const specText = readText(join80(dir, "spec.md"));
       if (what === "spec" && specText === null)
         return refuse(`no spec.md to validate: write .crew/work/${work.id}/spec.md first (the route asks for it)`);
-      const hash = validationHash(what, specText, readText(join79(dir, "plan.md")), evidence.fingerprint ?? "");
+      const hash = validationHash(what, specText, readText(join80(dir, "plan.md")), evidence.fingerprint ?? "");
       const rounds = work.rounds ?? { judgement: 0, validation: 0 };
       const { round, newRound } = validationRound(work.validations ?? [], what, by, hash, rounds.validation);
       if (what === "spec" && newRound) {

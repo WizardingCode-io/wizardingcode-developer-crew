@@ -404,6 +404,18 @@ export function plannedSeats(
 }
 
 /**
+ * A research item's seats (item 2026-11-29-001), on every route: the researcher, who returns the
+ * facts with their sources, and the judge, who rules the answer as verifier; no reviewer of the
+ * code and no lead, since no code is written.
+ */
+export function researchSeats(): Seat[] {
+  return [
+    { role: "researcher", team: "researchers", kind: "debate", reason: "research item: the facts" },
+    { role: "judge", team: null, kind: "debate", reason: "research item: verifier of the answer" },
+  ];
+}
+
+/**
  * The audit's seats (SP7 §7.5, SP8 decision 7): the researcher for the dependencies, security,
  * architecture, code quality and test quality always, data and infra when the scope's risk areas
  * name their paths, a team the policy always seats with its reviewers; no CTO, no lead, no judge:

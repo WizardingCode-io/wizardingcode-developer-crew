@@ -60,6 +60,7 @@ test("SP7a AC-1: the registry names nine teams, their leads, their members and t
     "data",
     "infra",
     "strategy",
+    "research",
   ]);
   expect(EXPERT_PERSONALITIES).toEqual(["conservative", "creative", "adventurous"]);
   expect(PERSONALITIES).toEqual([

@@ -20,7 +20,8 @@ import {
 } from "./knowledge.ts";
 import { loadRegistry, type MailContext, send } from "./mail.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
-import { parseFacts, urlRefusal } from "./research.ts";
+import { factIdsByLine, parseFacts, urlRefusal } from "./research.ts";
+import { bulletsOf, parseAnswer, questionOf } from "./research-answer.ts";
 import { scanText } from "./secrets.ts";
 import type { KnowledgeDraft, KnowledgeEntry, Policy, Profile, Stack, WorkItem } from "./types.ts";
 import { kindOfItem, notProvenLines } from "./work.ts";
@@ -90,13 +91,18 @@ export function draftsOf(
   };
   const drafts: KnowledgeDraft[] = [];
   const skipped: string[] = [];
+  const head = gitHead(paths.root);
+  const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
+  // A research item's one entry: its question, its answer and its sources with their access dates.
+  if (kindOfItem(work) === "research") {
+    const draft = researchDraft(dir, work, { ...base, commit }, skipped);
+    return { drafts: [draft], skipped };
+  }
   // The validated solution: the spec's problem and the criteria, the files the item changed.
   const problem = section(readText(join(dir, "spec.md")), "Problem");
   const criteria = work.criteria.map((c) => `${c.id}: ${c.text}`);
   const solutionText = clipKnowledge([...(problem ? [problem] : []), ...criteria].join("\n"));
   const changed = changedWatchedPaths(paths.root, profile, work);
-  const head = gitHead(paths.root);
-  const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
   drafts.push({
     ...base,
     kind: "validated-solution",
@@ -189,6 +195,64 @@ export function draftsOf(
 }
 
 /**
+ * A research item's entry (item 2026-11-29-001): the question, the answer's bullets with their
+ * marks, and each documentation source the answer cites with the date the engine fetched it (the
+ * verification's `at`); a source the engine refuses (userinfo, not http) is left out and named.
+ */
+function researchDraft(
+  dir: string,
+  work: WorkItem,
+  base: Omit<KnowledgeDraft, "kind" | "title" | "confidential" | "words" | "text">,
+  skipped: string[],
+): KnowledgeDraft {
+  const parsed = parseAnswer(readText(join(dir, "answer.md")) ?? "");
+  const bullets = bulletsOf(parsed, "Answer");
+  const researcher = readText(join(dir, "conclave", "researcher.md")) ?? "";
+  const facts = new Map(parseFacts(researcher).map((f) => [f.id, f]));
+  const byLine = factIdsByLine(researcher);
+  const verification = readJson<{ at?: string }>(
+    join(dir, "conclave", "researcher.verification.json"),
+  );
+  const accessed = typeof verification?.at === "string" ? verification.at.slice(0, 10) : "unknown";
+  const sources: string[] = [];
+  for (const bullet of bullets)
+    for (const m of bullet.matchAll(/\[R(\d+)\]/g)) {
+      const id = byLine.get(Number(m[1]));
+      const fact = id ? facts.get(id) : undefined;
+      if (!id || !fact) continue;
+      let source = fact.source;
+      if (/^https?:\/\//i.test(source)) {
+        const why = urlRefusal(source);
+        if (why) {
+          const note = `${id}: ${source} carries ${why}`;
+          if (!skipped.includes(note)) skipped.push(note);
+          continue;
+        }
+        const url = new URL(source);
+        source = `${url.origin}${url.pathname}`;
+      }
+      const line = `${source} (accessed ${accessed})`;
+      if (!sources.includes(line)) sources.push(line);
+    }
+  const text = clipKnowledge(
+    [
+      `Question: ${questionOf(parsed)}`,
+      "Answer:",
+      ...bullets.map((b) => `- ${b}`),
+      ...(sources.length ? [`Sources: ${sources.join("; ")}`] : []),
+    ].join("\n"),
+  );
+  return {
+    ...base,
+    kind: "validated-solution",
+    title: work.title,
+    confidential: true,
+    words: words(`${work.title} ${text}`),
+    text,
+  };
+}
+
+/**
  * The words of the project's own prose (finding 139): with four or more root causes, a word at
  * least half of them hold says nothing of a cause; below four, none is common (rule 17 as before).
  */
@@ -221,12 +285,15 @@ export function sameRootCause(
 }
 
 /** The refusal for the first secret in a draft's title or text, naming the source and the field; null when clean. */
-export function scanDrafts(drafts: readonly KnowledgeDraft[]): string | null {
+export function scanDrafts(
+  drafts: readonly KnowledgeDraft[],
+  sources: Partial<Record<KnowledgeDraft["kind"], string>> = {},
+): string | null {
   for (const draft of drafts) {
     for (const field of ["title", "text"] as const) {
       const finding = scanText(draft[field], field)[0];
       if (finding)
-        return `${SOURCE[draft.kind]}: ${finding.rule} found in the ${field} of the ${draft.kind} entry; nothing was written`;
+        return `${sources[draft.kind] ?? SOURCE[draft.kind]}: ${finding.rule} found in the ${field} of the ${draft.kind} entry; nothing was written`;
     }
   }
   return null;
@@ -241,7 +308,7 @@ function citations(text: string): Set<string> {
 function citedIds(dir: string, work: WorkItem): string[] {
   const listed = work.knowledge?.listed ?? [];
   if (!listed.length) return [];
-  const text = ["spec.md", "strategy.md", "analysis.md"]
+  const text = ["spec.md", "strategy.md", "analysis.md", "answer.md"]
     .map((f) => readText(join(dir, f)) ?? "")
     .join("\n");
   const cited = citations(text);
@@ -285,7 +352,11 @@ export function learnItem(
   const dir = workDir(paths, work.id);
   const scope = scopeOf(paths, mail.self);
   const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope);
-  const secret = scanDrafts(drafts);
+  // A research item's entry is built from its answer (item 2026-11-29-001), not from a spec.
+  const secret = scanDrafts(
+    drafts,
+    kindOfItem(work) === "research" ? { "validated-solution": "answer.md" } : {},
+  );
   if (secret) return { refused: secret };
   // The base as it is now: every confirmation goes through rule 13 at this moment, not at the lookup's.
   const read = readBase(paths.userDir);

@@ -6144,7 +6144,14 @@ test("SP3-T6 AC-1, AC-3, AC-5: crew research verify checks the quotes, asks Jev 
   const verification = () =>
     JSON.parse(readFileSync(join(dir, "conclave", "researcher.verification.json"), "utf8")) as {
       hash: string;
-      facts: { id: string; source: string; status: string; reason?: string; confidence?: number }[];
+      facts: {
+        id: string;
+        source: string;
+        status: string;
+        jev?: string;
+        reason?: string;
+        confidence?: number;
+      }[];
     };
   expect(verification().facts.map((f) => [f.id, f.status])).toEqual([
     ["F-1", "unverified"],
@@ -6172,7 +6179,7 @@ test("SP3-T6 AC-1, AC-3, AC-5: crew research verify checks the quotes, asks Jev 
   const asked = await c.run("research", id, "verify");
   expect(asked.out.trim()).toBe("1 fact: 1 verified");
   expect(verification().facts).toEqual([
-    { id: "F-1", source: "docs/notes.md", status: "verified", confidence: 0.9 },
+    { id: "F-1", source: "docs/notes.md", status: "verified", jev: "answered", confidence: 0.9 },
   ]);
   expect(
     loadEvidence(paths, id).evidence.verifications?.map((v) => [v.what, v.ref, v.model]),

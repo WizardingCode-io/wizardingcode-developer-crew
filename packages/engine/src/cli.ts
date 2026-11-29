@@ -329,6 +329,20 @@ import {
 } from "./questions.ts";
 import { quotedText } from "./quote.ts";
 import { fetchSource, findQuote, parseFacts } from "./research.ts";
+import {
+  ANSWER_FIRST,
+  checkAnswer,
+  claimsOf,
+  type FactJev,
+  factJev,
+  filedRefusal,
+  RESEARCH_FIRST,
+  type ResearchState,
+  readResearchState,
+  researchGuard,
+  researchHash,
+  type VerificationFile,
+} from "./research-answer.ts";
 import { runCommand } from "./run.ts";
 import { withRunning } from "./running.ts";
 import {
@@ -430,6 +444,7 @@ import {
   plannedSeats,
   primaryTeam,
   ROLE_NAMES,
+  researchSeats,
   seatList,
   teamLine,
   teamsFor,
@@ -1022,9 +1037,9 @@ function validatorFlag(parsed: Parsed, policy: Policy): Decision | Outcome {
   return { by: "validator", mode: base.mode, rule };
 }
 
-/** The judgement gates of the rubrics a session may seat beyond the route's (finding 140). */
+/** The judgement gates of the rubrics a session may seat beyond the route's (finding 140): the strategy's and the research's rule their own documents, never a diff. */
 const SEATABLE_GATES: readonly JudgementGateName[] = JUDGEMENT_GATES.filter(
-  (g) => g !== "strategy",
+  (g) => g !== "strategy" && g !== "research",
 );
 
 const SEAT_USAGE = 'usage: crew team <id> seat <gate> --reason "<why>"';
@@ -1565,6 +1580,90 @@ async function recordStrategyJudgement(
 }
 
 /**
+ * A research ruling (item 2026-11-29-001): on a research item alone, the judge's filed file as
+ * verifier, after the check and against its hash of answer.md and conclave/researcher.md as they
+ * are now; never recorded as not run, since nobody signs the answer and the ruling is its proof
+ * from outside the session; a record on a new hash opens a research round under the judgement cap.
+ */
+function recordResearchJudgement(
+  env: Env,
+  opened: Opened,
+  parsed: Parsed,
+  gateWord: string | undefined,
+  usage: string,
+): Outcome {
+  const work = opened.work;
+  if (kindOfItem(work) !== "research")
+    return refuse(
+      `${work.id} is not a research item: a research ruling is recorded on a research item alone`,
+    );
+  if (parsed.flags["not-run"])
+    return refuse(
+      "a research ruling is the judge's, proven or not proven: it is never recorded as not run",
+    );
+  const dir = workDir(env.paths, work.id);
+  const inputs = readJson<{ hash?: string }>(join(dir, "review", "research", "inputs.json"));
+  if (!inputs || typeof inputs.hash !== "string")
+    return refuse(
+      `no research check for this item: run crew research ${work.id} check first, then the judge`,
+    );
+  const answer = readText(join(dir, "answer.md"));
+  const research = readText(join(dir, "conclave", "researcher.md"));
+  if (research === null) return refuse(RESEARCH_FIRST);
+  if (answer === null) return refuse(ANSWER_FIRST);
+  const hash = researchHash(answer, research);
+  if (hash !== inputs.hash)
+    return refuse(
+      `answer.md or conclave/researcher.md changed after the check: run crew research ${work.id} check again, then the judge`,
+    );
+  const input = rulingRecords(
+    env,
+    parsed,
+    gateWord,
+    ["research"],
+    hash,
+    ["answer.md", `.crew/work/${work.id}/answer.md`],
+    work.id,
+    "the research",
+    usage,
+    loadEvidence(env.paths, work.id).evidence.roles ?? [],
+  );
+  if (isOutcome(input)) return input;
+  const record = input.records[0];
+  if (!record || input.records.length !== 1) return refuse(usage);
+  if (record.reviewer !== "judge")
+    return refuse(
+      "the judge rules the research from the files as verifier: the ruling names reviewer judge",
+    );
+  const rounds = work.rounds ?? { judgement: 0, validation: 0 };
+  const round = rounds.research ?? 0;
+  const newRound = rounds.researchHash !== hash;
+  if (newRound) {
+    const held = continueOrRefuse(
+      env,
+      work,
+      "judgement",
+      undefined,
+      env.policy.team.maxJudgementRounds,
+      round,
+      `research round ${round + 1} of ${work.id}: the policy allows ${env.policy.team.maxJudgementRounds} (team.maxJudgementRounds); ${waysPastCap(work.id, "judgement")}`,
+    );
+    if (held) return held;
+  }
+  const saved = updateEvidence(env.paths, work.id, (fresh) => {
+    recordJudgement(fresh, record);
+  });
+  if ("refused" in saved) return refuse(saved.refused);
+  work.rounds = { ...rounds, research: newRound ? round + 1 : round, researchHash: hash };
+  saveWork(env.paths, work);
+  const n = record.findings.length;
+  return ok(
+    `research: ${verdictText(record.verdict)} (${n} finding${n === 1 ? "" : "s"}, reviewer judge); research round ${work.rounds.research}`,
+    { record, rounds: work.rounds },
+  );
+}
+
+/**
  * A todo's ruling (SP7b decision 14): parsed against the gates the todo's gate planned, bound to the
  * current code and to the files its inputs were cut for, recorded into the todo's gate and never
  * into the item's evidence or its rounds; the todo is gated once nothing is pending.
@@ -1695,6 +1794,7 @@ function guardContext(env: Env, work: WorkItem, tampered: boolean): GuardContext
     specText: readText(join(dir, "spec.md")),
     strategyText: readText(join(dir, "strategy.md")),
     researcherText: readText(join(dir, "conclave", "researcher.md")),
+    research: kindOfItem(work) === "research" ? researchStateOf(env, work) : null,
     analysisText: readText(join(dir, "analysis.md")),
     originRecorded: existsSync(join(dir, "analysis", "origin.json")),
     knownRootCauses: knownCausesOf(env, work),
@@ -2976,6 +3076,10 @@ interface Classified {
  * gate run rewrites them with the paths the change touched. The fast route seats nobody.
  */
 function planRouteSeats(env: Env, work: WorkItem): void {
+  if (kindOfItem(work) === "research") {
+    work.seats = researchSeats();
+    return;
+  }
   if (work.route === "fast") return;
   work.seats = plannedSeats(work.route, work.riskAreas, [], env.policy, {
     registry: teamsFor(env.policy, packTemplates(env.paths.userDir)).teams,
@@ -3681,9 +3785,10 @@ async function researchCommand(
   args: string[],
   io: CliIo,
 ): Promise<Outcome> {
-  const usage = "usage: crew research <id> verify [--file <path>]";
+  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check";
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened)) return opened;
+  if (args[1] === "check") return researchCheck(env, opened.work);
   if (args[1] !== "verify") return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
   const file =
@@ -3708,9 +3813,13 @@ async function researchCommand(
     id: string;
     source: string;
     status: "verified" | "disputed" | "unverified" | "not-found";
+    /** What Jev was for this fact (item 2026-11-29-001): the research check reads it, never the reason's words. */
+    jev: FactJev;
     reason?: string;
     confidence?: number;
   };
+  // A fact never sent to Jev (its quote not found) carries what Jev was for the run.
+  const unsent = factJev(jev.configured, false, null, false);
   const statuses = new Map<string, Status>();
   const found: FactInput[] = [];
   for (const f of facts) {
@@ -3720,6 +3829,7 @@ async function researchCommand(
         id: f.id,
         source: f.source,
         status: "not-found",
+        jev: unsent,
         reason: source.refused,
       });
       continue;
@@ -3730,6 +3840,7 @@ async function researchCommand(
         id: f.id,
         source: f.source,
         status: "not-found",
+        jev: unsent,
         reason: `the quote is not in ${f.source}`,
       });
       continue;
@@ -3747,6 +3858,7 @@ async function researchCommand(
         id: f.id,
         source: facts.find((x) => x.id === f.id)?.source ?? "",
         status: "unverified",
+        jev: unsent,
         reason: notAsked,
       });
     tail = notAsked;
@@ -3759,6 +3871,8 @@ async function researchCommand(
         id: f.id,
         source: facts.find((x) => x.id === f.id)?.source ?? "",
         status: mark?.status ?? "unverified",
+        // Reached and given its mark, or not reached for this fact (down, or no answer for it).
+        jev: factJev(true, true, out.unavailable, mark !== undefined),
         ...(mark?.reason ? { reason: mark.reason } : {}),
         ...(mark && mark.confidence !== null ? { confidence: mark.confidence } : {}),
       });
@@ -3789,6 +3903,57 @@ async function researchCommand(
   return ok(
     `${n} fact${n === 1 ? "" : "s"}: ${counts.join(", ")}${reasons.length ? ` (${reasons.join("; ")})` : ""}`,
     { facts: ordered, file: "conclave/researcher.verification.json" },
+  );
+}
+
+/** A research item's records as they stand (item 2026-11-29-001): the check run on the files, the last check's hash, the ruling. */
+function researchStateOf(env: Env, work: WorkItem, evidence?: Evidence): ResearchState {
+  return readResearchState(env.paths, work, evidence ?? loadEvidence(env.paths, work.id).evidence);
+}
+
+/**
+ * `crew research <id> check` (item 2026-11-29-001): in a research item's research phase, the
+ * researcher's filed answer, then `answer.md`'s shape, marks and cited facts' verification; with no
+ * fault, the inputs the judge rules on, stamped with the hash of the two files. Nothing is written
+ * on a refusal.
+ */
+function researchCheck(env: Env, work: WorkItem): Outcome {
+  if (kindOfItem(work) !== "research")
+    return refuse(
+      `${work.id} is not a research item: the research check reads a research item's answer (work_type research)`,
+    );
+  if (work.phase !== "research")
+    return refuse(
+      `the research check runs in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`,
+    );
+  const dir = workDir(env.paths, work.id);
+  const researcher = readText(join(dir, "conclave", "researcher.md"));
+  if (researcher === null) return refuse(RESEARCH_FIRST);
+  const notFiled = filedRefusal(researcher, loadEvidence(env.paths, work.id).evidence.roles ?? []);
+  if (notFiled) return refuse(notFiled);
+  const answer = readText(join(dir, "answer.md"));
+  if (answer === null) return refuse(ANSWER_FIRST);
+  const faults = checkAnswer(
+    work.id,
+    answer,
+    researcher,
+    readJson<VerificationFile>(join(dir, "conclave", "researcher.verification.json")),
+    work.knowledge?.listed ?? [],
+  );
+  if (faults.length) return refuse(faults.map((f) => `answer.md: ${f}`).join("\n"), { faults });
+  const hash = researchHash(answer, researcher);
+  writeProtectedJson(env.paths, join(dir, "review", "research", "inputs.json"), {
+    at: nowIso(),
+    hash,
+    answer: "answer.md",
+    researcher: "conclave/researcher.md",
+    verification: "conclave/researcher.verification.json",
+    reviewer: "judge",
+  });
+  const claims = claimsOf(answer);
+  return ok(
+    `research ok: ${claims} claim${claims === 1 ? "" : "s"} marked; hash ${hash.slice(0, 12)}; launch the judge as verifier of the research`,
+    { hash, claims },
   );
 }
 
@@ -5189,6 +5354,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         return refuse("usage: crew classify <id> --answers <json>");
       const answers = parseAnswers(parsed.flags.answers);
       if (isOutcome(answers)) return answers;
+      // The kind decides what proves a research item (item 2026-11-29-001): fixed at its start.
+      if ((kindOfItem(opened.work) === "research") !== (answers.work_type === "research"))
+        return refuse(
+          "a research item's kind is fixed at its start: a research item is never reclassified to another kind, nor another item to a research item (start a new item)",
+        );
       const reclassified = await classify(
         env,
         opened.work,
@@ -6124,6 +6294,10 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           );
         return recordStrategyJudgement(env, opened, parsed, args[2], usage);
       }
+      // A research ruling (item 2026-11-29-001) on its own path too: the judge's, against the
+      // check's hash of the two files; a research item records no other gate.
+      if (strategyGate.includes("research") || kindOfItem(opened.work) === "research")
+        return recordResearchJudgement(env, opened, parsed, args[2], usage);
       // A todo's ruling goes into the todo's gate (SP7b decision 14), never into the item's rounds.
       if (parsed.flags.task !== undefined) {
         if (typeof parsed.flags.task !== "string" || !/^T-\d+$/.test(parsed.flags.task))
@@ -6555,31 +6729,37 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       // The registry a pack's template may have widened (SP6 Task 2 AC-4), and the knowledge files
       // the expert reads for these paths (AC-5): both said here and recorded as the packs the item used.
       const registry = teamsFor(env.policy, packTemplates(env.paths.userDir));
+      const research = kindOfItem(opened.work) === "research";
       const seats = audit
         ? auditSeats({ riskAreas: scope?.riskAreas ?? opened.work.riskAreas }, env.policy)
-        : plannedSeats(opened.work.route, opened.work.riskAreas, changed, env.policy, {
-            strategy: phasesFor(opened.work).includes("strategy"),
-            registry: registry.teams,
-            templatePaths: changedPaths(env.paths.root, opened.work),
-          });
+        : research
+          ? researchSeats()
+          : plannedSeats(opened.work.route, opened.work.riskAreas, changed, env.policy, {
+              strategy: phasesFor(opened.work).includes("strategy"),
+              registry: registry.teams,
+              templatePaths: changedPaths(env.paths.root, opened.work),
+            });
       const primary = primaryTeam(changed);
       opened.work.seats = seats;
       opened.work.primaryTeam = primary;
-      const served = audit
-        ? { paths: [], packs: [], skipped: [] }
-        : recordPackUse(opened.work, {
-            userDir: env.paths.userDir,
-            profile: env.profile,
-            changed,
-            policy: env.policy,
-            registry: registry.teams,
-          });
+      const served =
+        audit || research
+          ? { paths: [], packs: [], skipped: [] }
+          : recordPackUse(opened.work, {
+              userDir: env.paths.userDir,
+              profile: env.profile,
+              changed,
+              policy: env.policy,
+              registry: registry.teams,
+            });
       saveWork(env.paths, opened.work);
       const text = audit
         ? `Team of ${opened.work.id} (audit): ${seatList(seats)}`
-        : seats.length
-          ? teamLine(opened.work.id, seats, primary)
-          : `Team of ${opened.work.id}: no seat (fast route)`;
+        : research
+          ? `Team of ${opened.work.id} (research): ${seatList(seats)}`
+          : seats.length
+            ? teamLine(opened.work.id, seats, primary)
+            : `Team of ${opened.work.id}: no seat (fast route)`;
       const extra = [
         registry.warning ??
           (env.policy.team.template !== "core"

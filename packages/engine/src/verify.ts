@@ -51,6 +51,8 @@ export const RUBRIC_QUESTIONS: Record<JudgementGateName, string> = {
   data: "a schema, migration, query, transaction or index that loses, corrupts or blocks data",
   infra: "a pipeline, deployment, host, secret or rollback that fails or exposes something",
   risk: "a change whose failure in production has no rollback, loses data, breaks a third party or has no watch in its first hour",
+  research:
+    "a claim of the answer its marked fact does not support, a claim stretched past its fact, a question the answer does not answer, or an unknown left out of What is not known",
 };
 
 /** What a `Verification` may carry; the caps on what leaves the machine (security review of SP3 Task 6). */

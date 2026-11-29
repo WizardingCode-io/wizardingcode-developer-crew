@@ -11,6 +11,7 @@ import { type CrewPaths, workDir } from "./paths.ts";
 import { decisionCounts, type StandingState, standingWhy } from "./policy.ts";
 import { triageSummary } from "./priorities.ts";
 import { questionChannelsCell } from "./questions.ts";
+import { RESEARCH_FIRST, researchUnproven, rulingOf } from "./research-answer.ts";
 import { guaranteeLines, runtimeOf } from "./runtimes.ts";
 import { sourceLine } from "./source.ts";
 import { specReviewLine } from "./spec-review.ts";
@@ -237,6 +238,8 @@ export interface VerdictInput {
   expectedJudgement?: PlannedJudgement[];
   /** An audit's records as they stand (SP7 §7.5, SP8 Task 5): the run and whether it is at HEAD, the report and whether it is current against its inputs. */
   audit?: { run: boolean; runAtHead: boolean; report: boolean; reportCurrent: boolean };
+  /** A research item's records (item 2026-11-29-001): the check's faults on the files as they are, their hash, the watched files changed and whether there is git; the ruling is read from the evidence. */
+  research?: { faults: string[]; hash: string | null; changed: readonly string[]; git: boolean };
   /** Why a new site is not yet at the bar (item 2026-10-30-005, D-5): the design's reasons, already worked out. */
   design?: readonly string[];
   /** `spec.md` as it stands, null or absent when the item has none: what a lead's validation of the spec is read against (finding 209). */
@@ -287,6 +290,20 @@ export function computeVerdict(input: VerdictInput): {
       );
     if (!work.approvals.some((a) => a.what === "audit"))
       unproven.push("the audit's signature (crew approve <id> audit)");
+    return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
+  }
+  // A research item is proven by its check, the judge's ruling at the files' hash and no code
+  // changed (item 2026-11-29-001): no criterion, test-first record, gate run or signature has a say.
+  if (kindOfItem(work) === "research") {
+    const r = input.research ?? { faults: [RESEARCH_FIRST], hash: null, changed: [], git: true };
+    unproven.push(
+      ...researchUnproven(
+        work.id,
+        { faults: r.faults, hash: r.hash, checked: null, ruling: rulingOf(evidence, r.hash) },
+        r.changed,
+        r.git,
+      ),
+    );
     return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
   }
   if (currentFingerprint === UNAVAILABLE)

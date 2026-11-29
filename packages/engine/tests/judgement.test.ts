@@ -118,7 +118,7 @@ test("SP2b: a ruling file is checked before anything is recorded", () => {
   expect(parse([])).toEqual({ refused: "the ruling file has no rulings" });
   expect(parse([{ gate: "style", verdict: "proven" }])).toEqual({
     refused:
-      "ruling 1: unknown judgement gate: style (code-quality, test-quality, security, ui-ux, risk, architecture, data, infra, strategy)",
+      "ruling 1: unknown judgement gate: style (code-quality, test-quality, security, ui-ux, risk, architecture, data, infra, strategy, research)",
   });
   expect(parse([{ gate: "ui-ux", verdict: "proven" }])).toEqual({
     refused: "ruling 1: ui-ux is not planned for this item (planned: code-quality, test-quality)",

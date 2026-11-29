@@ -13,20 +13,40 @@ export interface Fact {
 const SECTION = /^##\s+What the documentation says\s*$/m;
 const LINE = /^-\s+(.+?)\s+·\s+["“”](.+?)["“”]\s+·\s+(.+?)\s*$/;
 
-/** The facts of a researcher file, `F-1` on; a line that does not parse is skipped. */
-export function parseFacts(text: string): Fact[] {
-  const start = SECTION.exec(text);
-  if (!start) return [];
-  const body = text.slice(start.index + start[0].length);
-  const end = body.search(/^##\s/m);
-  const section = end === -1 ? body : body.slice(0, end);
-  const facts: Fact[] = [];
-  for (const raw of section.split("\n")) {
+/**
+ * The facts of a researcher file with their 1-based lines, `F-1` on: the lines of the first
+ * documentation section that parse, a line that does not parse skipped. The one walk both readers
+ * share (item 2026-11-29-001), so an id and its line never drift apart.
+ */
+function factsWithLines(text: string): (Fact & { line: number })[] {
+  const facts: (Fact & { line: number })[] = [];
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => SECTION.test(l));
+  if (start === -1) return facts;
+  for (let i = start + 1; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (/^##\s/.test(raw)) break;
     const m = LINE.exec(raw.trim());
     if (!m?.[1] || !m[2] || !m[3]) continue;
-    facts.push({ id: `F-${facts.length + 1}`, source: m[1], quote: m[2], claim: m[3] });
+    facts.push({
+      id: `F-${facts.length + 1}`,
+      source: m[1],
+      quote: m[2],
+      claim: m[3],
+      line: i + 1,
+    });
   }
   return facts;
+}
+
+/** The id of each fact by its line, so a mark `[R<n>]` finds the verification of the fact on line n. */
+export function factIdsByLine(text: string): Map<number, string> {
+  return new Map(factsWithLines(text).map((f) => [f.line, f.id]));
+}
+
+/** The facts of a researcher file, `F-1` on; a line that does not parse is skipped. */
+export function parseFacts(text: string): Fact[] {
+  return factsWithLines(text).map(({ line: _line, ...fact }) => fact);
 }
 
 export interface FetchOptions {

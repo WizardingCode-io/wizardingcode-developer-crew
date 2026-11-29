@@ -17,6 +17,7 @@ import { withLock } from "./lock.ts";
 import { blockingObjections } from "./objections.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
 import { decisionCounts, disputedDefault, disputedDefaultText } from "./policy.ts";
+import { type ResearchState, researchGuard } from "./research-answer.ts";
 import { sourceLine, sourceText } from "./source.ts";
 import { specReviewMissing } from "./spec-review.ts";
 import { loadState, type SessionState, updateState } from "./state.ts";
@@ -85,6 +86,9 @@ function phasesOfKind(work: Pick<WorkItem, "route" | "kind">): Phase[] {
   const kind = kindOfItem(work);
   // An audit has its own four phases on every route (SP7 §7.5): nothing is built, the report is proven.
   if (kind === "audit") return ["receive", "recognize", "audit", "deliver"];
+  // A research item has its own five phases on every route (item 2026-11-29-001): no code is
+  // written; the answer is checked and ruled in research, and the proven answer enters the base.
+  if (kind === "research") return ["receive", "recognize", "research", "deliver", "learn"];
   if (kind === "issue") {
     const at = base.indexOf("recognize") + 1;
     return [...base.slice(0, at), "analyse", ...base.slice(at)];
@@ -818,6 +822,8 @@ export interface GuardContext {
   strategyText: string | null;
   /** `conclave/researcher.md`, the facts a strategy's marks name, or null without one. */
   researcherText: string | null;
+  /** A research item's check, last check and ruling as they stand (item 2026-11-29-001); null or absent on any other item. */
+  research?: ResearchState | null;
   /** `analysis.md` of the work folder, or null without one (an issue's analyse phase, SP7 §7.4). */
   analysisText: string | null;
   /** Whether `analysis/origin.json` exists in the work folder (`crew analyse`, SP3 Task 5). */
@@ -959,6 +965,17 @@ export function guardFor(work: WorkItem, next: Phase, ctx: GuardContext): string
           `the strategy ruling is ${verdictText(record.verdict)} (${record.findings.length} findings)`,
         );
     }
+  }
+  // Out of research (item 2026-11-29-001): the check passed on the files as they are and a proven
+  // research ruling at their hash; nothing else of the method holds a research item.
+  if (work.phase === "research" && ctx.research) {
+    missing.push(...researchGuard(work.id, ctx.research));
+    return missing;
+  }
+  // Into learn, a research item is proven as a whole, as any item is (its verdict's reasons).
+  if (kindOfItem(work) === "research") {
+    if (next === "learn") missing.push(...ctx.unproven.map((reason) => `not proven: ${reason}`));
+    return missing;
   }
   if (next === "deliver" && kindOfItem(work) === "audit") {
     // An audit is proven by its three records alone (SP7 §7.5): no spec, no gate run, no leads.
