@@ -485,7 +485,10 @@ async function runAxe(page, dir, base, wanted) {
   if (!mod) return { status: "not captured", reason: "@axe-core/playwright not installed", file: null, violations: [] };
   try {
     const AxeBuilder = mod.AxeBuilder ?? mod.default;
-    const results = await new AxeBuilder({ page }).analyze();
+    // axe-core turns target-size off by default; the gate holds WCAG 2.2's 2.5.8 at axe's own 24 CSS px.
+    const results = await new AxeBuilder({ page })
+      .options({ rules: { "target-size": { enabled: true } } })
+      .analyze();
     const violations = (results.violations ?? []).map((v) => ({
       id: v.id,
       impact: v.impact ?? null,

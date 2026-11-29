@@ -381,6 +381,7 @@ test("SP9-T2 AC-1: with the project's @axe-core/playwright the violations are wr
     [
       "class AxeBuilder {",
       "  constructor(options) { this.page = options.page; }",
+      "  options() { return this; }",
       "  async analyze() {",
       "    if (!this.page) throw new Error('no page');",
       "    return { violations: [",
@@ -765,4 +766,96 @@ test("2026-10-29-001 AC-6: capture() carries the page's measurements into the me
   // A page that cannot answer leaves the fields absent, never empty: the engine reads them as not captured.
   const quiet = (await capture(fakePage().page, "checkout", "empty")) as Record<string, unknown>;
   expect("images" in quiet || "fonts" in quiet || "app" in quiet).toBe(false);
+});
+
+/** A project whose `@axe-core/playwright` is the given module text; the capture of one page in it. */
+async function captureWithAxe(source: string) {
+  const { capture } = await helpers();
+  const root = tempDir();
+  const project = join(root, "project");
+  const pkg = join(project, "node_modules", "@axe-core", "playwright");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ name: "@axe-core/playwright", version: "0.0.0", main: "index.js" }),
+  );
+  writeFileSync(join(pkg, "index.js"), source);
+  const ui = join(root, "review", "ui");
+  process.env.WIZARDINGCODE_CREW_UI_DIR = ui;
+  const fake = fakePage();
+  const cwd = process.cwd();
+  try {
+    process.chdir(project);
+    const meta = (await capture(fake.page, "cart", "default")) as Record<string, unknown>;
+    return { meta, ui };
+  } finally {
+    process.chdir(cwd);
+  }
+}
+
+test("AC-3 (2026-11-29-004): axe runs with target-size enabled and nothing else changed, the default rules' violations kept beside it", async () => {
+  const calls: unknown[] = [];
+  (globalThis as Record<string, unknown>).__axeCalls = calls;
+  const { meta, ui } = await captureWithAxe(
+    [
+      "class AxeBuilder {",
+      "  constructor() { this.opts = null; }",
+      "  options(o) { globalThis.__axeCalls.push(['options', o]); this.opts = o; return this; }",
+      "  async analyze() {",
+      "    globalThis.__axeCalls.push(['analyze']);",
+      "    const v = [{ id: 'color-contrast', impact: 'serious', nodes: [{ target: ['p.note'] }] }];",
+      "    if (this.opts?.rules?.['target-size']?.enabled === true)",
+      "      v.push({ id: 'target-size', impact: 'serious', nodes: [{ target: ['a.tiny'] }] });",
+      "    return { violations: v };",
+      "  }",
+      "}",
+      "module.exports = { AxeBuilder };",
+    ].join("\n"),
+  );
+  expect(calls).toEqual([
+    ["options", { rules: { "target-size": { enabled: true } } }],
+    ["analyze"],
+  ]);
+  const expected = [
+    { id: "color-contrast", impact: "serious", nodes: 1, targets: ["p.note"] },
+    { id: "target-size", impact: "serious", nodes: 1, targets: ["a.tiny"] },
+  ];
+  expect(meta.axe).toEqual({
+    status: "violations",
+    reason: null,
+    file: "axe-cart-default.json",
+    violations: expected,
+  });
+  expect(readJson(join(ui, "axe-cart-default.json"))).toEqual({ violations: expected });
+});
+
+test("AC-4 (2026-11-29-004): an axe that does not know target-size leaves axe not captured with its own message", async () => {
+  const message = "unknown rule `target-size` in options.rules";
+  const { meta, ui } = await captureWithAxe(
+    [
+      "class AxeBuilder {",
+      "  options(o) { this.opts = o; return this; }",
+      "  async analyze() {",
+      `    if (this.opts?.rules?.['target-size']) throw new Error(${JSON.stringify(message)});`,
+      "    return { violations: [{ id: 'label', impact: 'critical', nodes: [] }] };",
+      "  }",
+      "}",
+      "module.exports = { AxeBuilder };",
+    ].join("\n"),
+  );
+  expect(meta.axe).toEqual({ status: "not captured", reason: message, file: null, violations: [] });
+  expect(existsSync(join(ui, "axe-cart-default.json"))).toBe(false);
+});
+
+test("AC-5 (2026-11-29-004): the Screens skill's row on target-size says the crew's e2e gate turns it on", () => {
+  const skill = readFileSync(
+    new URL(
+      "../../../plugins/core/skills/wizardingcode-frontend-screens/SKILL.md",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const row =
+    skill.split("\n").find((l) => l.includes("its rule `target-size` is off by default")) ?? "";
+  expect(row).toContain("the crew's e2e gate turns it on");
 });
