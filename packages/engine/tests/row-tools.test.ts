@@ -204,7 +204,9 @@ function ownRoot(given: Partial<Record<Team, string>>): string {
   return root;
 }
 const form = (root: string, team: string, cwd: string) =>
-  sourcesCommand(root, [team], { project: { cwd, claudeFolder: null } }).text.split("\n");
+  sourcesCommand(root, [team], {
+    project: { cwd, claudeFolder: null, env: testEnv() },
+  }).text.split("\n");
 /** The lines printed under the one row read at a page, to the next line that is not indented. */
 function under(lines: readonly string[], page: string): string[] {
   const at = lines.findIndex((line) => line.startsWith("| ") && cells(line)[2] === page);
@@ -442,6 +444,7 @@ test(`${ITEM} AC-7: each of the ten entries is shown under its real row by its f
       cypress,
       "2026-11-24T12:00:00.000Z",
       null,
+      testEnv(),
     ).code,
   ).toBe(0);
   expect(under(form(pluginRoot(), "qa", cypress), CYPRESS)).toEqual([
@@ -486,6 +489,8 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
+    // 2026-11-30-001: the browser servers' amendment follows.
+    "Amendment of 2026-11-30 (item 2026-11-30-001)",
   ]);
   for (const phrase of [
     "under a ready row",
@@ -510,6 +515,7 @@ test(`${ITEM}: the place refusal stands for a team other than the backend (owed 
       cwd,
       "2026-11-24T12:00:00.000Z",
       null,
+      testEnv(),
     ),
   ).toEqual({ code: 1, text: "not recorded: .crew/local is not a folder of this project" });
 });

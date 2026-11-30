@@ -246,7 +246,7 @@ test(`${ITEM} AC-11: an install of a plugin row records what Claude Code's recor
   const cwd = makeRepo();
   const root = ownRoot(QA);
   const at = (folder: string | null, page: string, decision = "installed") =>
-    recordSourcesCommand(root, ["qa"], { [decision]: page }, cwd, AT, folder);
+    recordSourcesCommand(root, ["qa"], { [decision]: page }, cwd, AT, folder, testEnv());
   const here = (more: Entry = {}) => [claudeEntry("project", { projectPath: cwd, ...more })];
   const entries = () => readSourcesRecord(cwd).entries;
   // Refusals first: nothing is written by any of them.
@@ -598,11 +598,14 @@ test(`${ITEM} AC-15: the reference tells the session what --installed records fo
     "utf8",
   );
   const heading = "## Amendment of 2026-11-28 (item 2026-11-28-002)";
-  const amendment = adr.slice(adr.indexOf(heading));
+  // 2026-11-30-001: this amendment runs to the browser servers' heading and to no other.
+  const [amendment = "", ...later] = adr.slice(adr.indexOf(heading)).split("\n## ");
   expect(adr.indexOf(heading)).toBeGreaterThan(
     adr.indexOf("## Amendment of 2026-11-28 (item 2026-11-28-001)"),
   );
-  expect(adr.slice(adr.indexOf(heading) + heading.length)).not.toContain("\n## ");
+  expect(later.map((part) => part.split("\n")[0])).toEqual([
+    "Amendment of 2026-11-30 (item 2026-11-30-001)",
+  ]);
   for (const words of [
     "installed_plugins.json",
     "CLAUDE_CONFIG_DIR",

@@ -26719,6 +26719,51 @@ var READING_SERVERS = [
   }
 ];
 var ERROR_SERVICE_HOLD = "it reaches production data with a credential";
+var ORIGIN_WORD = "ENVIRONMENT_ORIGIN";
+var BOUND_HOLD = {
+  none: "the profile names no environment.url to bind it to",
+  shape: "environment.url is not an http or https address the engine can bind it to"
+};
+var NO_BOUND = { held: BOUND_HOLD.none };
+var ORIGIN_SHAPE = /^https?:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/;
+function boundOf(url) {
+  if (url === undefined)
+    return NO_BOUND;
+  if (!URL.canParse(url))
+    return { held: BOUND_HOLD.shape };
+  const { origin } = new URL(url);
+  if (!ORIGIN_SHAPE.test(origin))
+    return { held: BOUND_HOLD.shape };
+  return { origin };
+}
+var BROWSER_SERVERS = [
+  {
+    line: `claude mcp add --scope local playwright -- npx -y @playwright/mcp@0.0.86 --isolated --no-webmcp --allowed-origins ${ORIGIN_WORD}`,
+    form: {
+      form: "claude mcp add",
+      note: "adds Playwright's server, which drives a browser, to the person's Claude Code for this project alone, in their `~/.claude.json`, bound to the project's environment by `--allowed-origins`, which by Playwright's README is not a security boundary and does not affect redirects; the pages' text reaches the model as the tools' answers"
+    }
+  },
+  {
+    line: `claude mcp add --scope local chrome-devtools -- npx -y chrome-devtools-mcp@1.14.0 --isolated --redact-network-headers --no-usage-statistics --no-performance-crux --allowed-url-pattern '${ORIGIN_WORD}/*'`,
+    form: {
+      form: "claude mcp add",
+      note: "adds Chrome DevTools' server, which drives a browser, to the person's Claude Code for this project alone, in their `~/.claude.json`, bound to the project's environment by `--allowed-url-pattern`, which blocks navigations and subresources outside it and needs Chrome 149 or later; the pages' text reaches the model as the tools' answers"
+    }
+  }
+];
+function projectBound(root, env) {
+  const paths = resolvePaths(root, env);
+  if (paths === null)
+    return NO_BOUND;
+  const { profile, tampered } = loadProfile(paths);
+  return tampered ? NO_BOUND : boundOf(profile?.environment?.url);
+}
+var browserServer = (line) => BROWSER_SERVERS.find((server) => server.line === line);
+var isBrowserRow = (cells) => {
+  const lines = installSpans(cells);
+  return lines.length === 1 && browserServer(lines[0] ?? "") !== undefined;
+};
 var HOLD = {
   noCommand: "its row gives no command",
   notStable: "not stable by its own row",
@@ -26833,7 +26878,8 @@ function serverLine(line) {
 function formsOf(lines) {
   const forms = [];
   for (const line of lines) {
-    const form = promptLine(line)?.form ?? formOf(line) ?? serverLine(line)?.form;
+    const alone = lines.length === 1 ? browserServer(line)?.form : undefined;
+    const form = promptLine(line)?.form ?? formOf(line) ?? serverLine(line)?.form ?? alone;
     if (form === undefined || SHELL_MARKS.some((mark) => line.includes(mark)))
       return null;
     if (!forms.includes(form))
@@ -26885,7 +26931,7 @@ function requiresShown(line, stack, shown) {
   const required = words.find((word) => !word.startsWith("-"));
   return TOOLS.some((tool) => shown.has(tool.id) && onlyPackageOf(tool, stack) === required);
 }
-function rowInstall(cells, shown, hostedLifted = false) {
+function rowInstall(cells, shown, hostedLifted = false, bound = NO_BOUND) {
   const lines = installSpans(cells);
   const reason = holdOf(cells, lines, hostedLifted);
   if (reason !== null)
@@ -26899,9 +26945,17 @@ function rowInstall(cells, shown, hostedLifted = false) {
     return server !== undefined && !reads(server.address);
   }))
     return { state: "held", reason: HOLD.notReading };
+  const browser = isBrowserRow(cells);
+  if (browser && "held" in bound)
+    return { state: "held", reason: bound.held };
   const stack = STACK_OF.get(cells[0] ?? "");
   if (stack !== undefined && lines.some((line) => requiresShown(line, stack, shown)))
     return { state: "in the project already" };
+  if ("origin" in bound && browser) {
+    const { origin } = bound;
+    const runs = (line) => browserServer(line) ? line.replace(ORIGIN_WORD, origin) : line;
+    return { state: "ready", forms, runs: lines.map(runs) };
+  }
   if (!lines.some((line) => promptLine(line) !== undefined))
     return { state: "ready", forms };
   return { state: "ready", forms, runs: lines.map((line) => promptLine(line)?.runs ?? line) };
@@ -26951,7 +27005,7 @@ function projectRows(declaration, targets, entries = []) {
       mark,
       cells: row,
       line,
-      ...recordedInstall(row, tools, PROJECT_TEAM, entries)
+      ...recordedInstall(row, tools, PROJECT_TEAM, entries, NO_BOUND)
     });
     if (stack === undefined || mine.length === 0)
       return marked("other stack");
@@ -27011,11 +27065,11 @@ var rowsCount = (count) => `${count} row${count === 1 ? "" : "s"}`;
 var dayOf = (entry) => entry.at.slice(0, 10);
 var sameLines = (a, b) => a.length === b.length && a.every((line, at) => line === b[at]);
 var LIFTING = ["consented", "installed"];
-function recordedInstall(cells, shown, team, entries) {
-  const install = rowInstall(cells, shown);
+function recordedInstall(cells, shown, team, entries, bound) {
+  const install = rowInstall(cells, shown, false, bound);
   if (install.state !== "held" || install.reason !== HOLD.hosted)
     return { install };
-  const lifted = rowInstall(cells, shown, true);
+  const lifted = rowInstall(cells, shown, true, bound);
   const by = entries.find((entry) => entry.team === team && entry.page === cells[2] && LIFTING.includes(entry.decision) && sameLines(entry.lines, installSpans(cells)));
   if (by === undefined)
     return { install, hosted: { lifted } };
@@ -27131,14 +27185,14 @@ var TEAM_HOLD = {
   otherTeam: "another team's declaration holds a row at its page"
 };
 var NOT_TOLD_OF_A_TEAM = "not told: whether this project uses the tool or the service of a held row, and of a ready row save where the line under it says; the heading over a row says when it applies";
-function ownInstall(heading, row, team, entries) {
+function ownInstall(heading, row, team, entries, bound) {
   if (HELD_HEADINGS.some((opening) => heading.startsWith(opening)))
     return { install: { state: "held", reason: TEAM_HOLD.heading } };
   if (row.some((cell) => OWED_PHRASES.some((phrase) => names2(cell.toLowerCase(), phrase))))
     return { install: { state: "held", reason: TEAM_HOLD.owed } };
-  return recordedInstall(row, new Set, team, entries);
+  return recordedInstall(row, new Set, team, entries, bound);
 }
-function installRows(declaration, team, entries) {
+function installRows(declaration, team, entries, bound) {
   const found = [];
   for (const section of declarationSections(declaration)) {
     let header = null;
@@ -27154,14 +27208,14 @@ function installRows(declaration, team, entries) {
           heading: section.heading,
           line,
           cells: row,
-          ...ownInstall(section.heading, row, team, entries)
+          ...ownInstall(section.heading, row, team, entries, bound)
         });
       }
     }
   }
   return found;
 }
-function teamRows(root, team, declaration, entries) {
+function teamRows(root, team, declaration, entries, bound) {
   const heldPages = new Set;
   for (const other of teamNames()) {
     if (other === team || other === PROJECT_TEAM)
@@ -27169,20 +27223,20 @@ function teamRows(root, team, declaration, entries) {
     const read = readTeamDeclaration(root, other);
     if ("refused" in read)
       return read;
-    for (const row of installRows(read.text, other, entries)) {
+    for (const row of installRows(read.text, other, entries, bound)) {
       const page = row.cells[2] ?? "";
       if (row.install.state === "held" && page !== "")
         heldPages.add(page);
     }
   }
-  return installRows(declaration, team, entries).map((row) => row.install.state === "ready" && heldPages.has(row.cells[2] ?? "") ? { ...row, install: { state: "held", reason: TEAM_HOLD.otherTeam } } : row);
+  return installRows(declaration, team, entries, bound).map((row) => row.install.state === "ready" && heldPages.has(row.cells[2] ?? "") && !isBrowserRow(row.cells) ? { ...row, install: { state: "held", reason: TEAM_HOLD.otherTeam } } : row);
 }
-function teamProjectLines(root, team, declaration, cwd, claudeFolder) {
+function teamProjectLines(root, team, declaration, cwd, claudeFolder, env) {
   const project = detectedProject(cwd);
   if (project === null)
     return [NO_PROJECT];
   const record = readSourcesRecord(project.root);
-  const rows = teamRows(root, team, declaration, record.entries);
+  const rows = teamRows(root, team, declaration, record.entries, projectBound(project.root, env));
   if ("refused" in rows)
     return rows;
   const now = { root: project.root, claude: readInstalledPlugins(claudeFolder) };
@@ -27209,13 +27263,13 @@ var NOT_RECORDED = {
   place: ".crew/local is not a folder of this project",
   bounds: "the row does not fit the record's bounds"
 };
-function recordedRow(root, team, declaration, targets, page, entries) {
+function recordedRow(root, team, declaration, targets, page, entries, bound) {
   const noRow = {
     refused: `no row of this project is read at that page: crew sources ${team} --project prints the rows and their pages`
   };
   if (team === PROJECT_TEAM)
     return projectRows(declaration, targets, entries).find((candidate) => OWN_MARKS.includes(candidate.mark) && candidate.cells[2] === page) ?? noRow;
-  const rows = teamRows(root, team, declaration, entries);
+  const rows = teamRows(root, team, declaration, entries, bound);
   if ("refused" in rows)
     return rows;
   const [row, second] = rows.filter((candidate) => candidate.cells[2] === page);
@@ -27258,7 +27312,7 @@ function shownPlugins(lines, root, claudeFolder) {
   return { plugins };
 }
 var RECORDING = ["installed", "declined", "consented"];
-function recordSourcesCommand(root, args, flags, cwd, at, claudeFolder) {
+function recordSourcesCommand(root, args, flags, cwd, at, claudeFolder, env) {
   const refuse = (text) => ({ code: 1, text });
   const given = RECORDING.filter((flag) => flags[flag] !== undefined);
   const [decision] = given;
@@ -27279,7 +27333,7 @@ function recordSourcesCommand(root, args, flags, cwd, at, claudeFolder) {
   if (sourcesPlaceRefused(project.root))
     return refuse(`not recorded: ${NOT_RECORDED.place}`);
   const entries = decision === "consented" ? [] : readSourcesRecord(project.root).entries;
-  const found = recordedRow(root, team, read.text, project.targets, page, entries);
+  const found = recordedRow(root, team, read.text, project.targets, page, entries, projectBound(project.root, env));
   if ("refused" in found)
     return refuse(found.refused);
   const row = found;
@@ -27344,7 +27398,7 @@ function sourcesCommand(root, args, options = {}) {
         read.path,
         ...projectLines(read.text, options.project.cwd, options.project.claudeFolder)
       ]);
-    const lines = teamProjectLines(root, team, read.text, options.project.cwd, options.project.claudeFolder);
+    const lines = teamProjectLines(root, team, read.text, options.project.cwd, options.project.claudeFolder, options.project.env);
     return "refused" in lines ? refuse(lines.refused) : done([read.path, ...lines]);
   }
   const sections = declarationSections(read.text);
@@ -30406,7 +30460,7 @@ async function dispatch(parsed, io) {
     if (parsed.flags.mode !== undefined || parsed.flags.validator !== undefined)
       return refuse("an install is recorded on a person's own yes or no: crew sources takes no --mode or --validator");
     if (parsed.flags.installed === undefined && parsed.flags.declined === undefined && parsed.flags.consented === undefined) {
-      const answer = sourcesCommand(pluginRoot(), args, parsed.flags.project === true ? { project: { cwd: io.cwd, claudeFolder: claudeConfigFolder(io.env) } } : {});
+      const answer = sourcesCommand(pluginRoot(), args, parsed.flags.project === true ? { project: { cwd: io.cwd, claudeFolder: claudeConfigFolder(io.env), env: io.env } } : {});
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
     }
   }
@@ -31209,7 +31263,7 @@ ${originNotes.join(`
     case "design":
       return designCommand(env, args, parsed);
     case "sources": {
-      const answer = recordSourcesCommand(pluginRoot(), args, parsed.flags, io.cwd, new Date().toISOString(), claudeConfigFolder(io.env));
+      const answer = recordSourcesCommand(pluginRoot(), args, parsed.flags, io.cwd, new Date().toISOString(), claudeConfigFolder(io.env), io.env);
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
     }
     case "spec-review":

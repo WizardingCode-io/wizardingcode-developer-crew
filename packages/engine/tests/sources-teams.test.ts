@@ -72,7 +72,7 @@ function ownRoot(given: Partial<Record<Team, string>>, absent: readonly Team[] =
   return root;
 }
 const form = (root: string, team: string, cwd: string) =>
-  sourcesCommand(root, [team], { project: { cwd, claudeFolder: null } });
+  sourcesCommand(root, [team], { project: { cwd, claudeFolder: null, env: testEnv() } });
 const linesOf = (answer: { text: string }) => answer.text.split("\n");
 /** The state line printed under the row that holds a text. */
 function stateOf(lines: readonly string[], holds: string): string {
@@ -472,6 +472,7 @@ test(`${ITEM} AC-17: an absent declaration of the other seven refuses the form a
       project,
       "2026-11-24T10:00:00.000Z",
       null,
+      testEnv(),
     ),
   ).toEqual({ code: 1, text: refusal });
   expect(readSourcesRecord(project)).toEqual({ entries: [], unread: false });
@@ -508,7 +509,7 @@ test(`${ITEM} AC-14: a ready row of any team is recorded by its page, and the re
   ]);
   const root = ownRoot({ qa, etl });
   const record = (team: string, flags: Record<string, string>) =>
-    recordSourcesCommand(root, [team], flags, project, at, null);
+    recordSourcesCommand(root, [team], flags, project, at, null, testEnv());
   const refused = (text: string) => ({ code: 1, text });
   const before = linesOf(form(root, "qa", project));
   expect(before.at(-3)).toBe("ready: 2 rows; held: 4 rows");
@@ -661,6 +662,8 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
+    // 2026-11-30-001: the browser servers' amendment follows.
+    "Amendment of 2026-11-30 (item 2026-11-30-001)",
   ]);
   for (const phrase of [
     "every team",

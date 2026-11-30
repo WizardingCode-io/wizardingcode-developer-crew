@@ -695,18 +695,14 @@ const COMMANDS: [string, string][] = [
   ],
   ["Expo's own server, hosted", "claude mcp add --transport http expo https://mcp.expo.dev/mcp"],
   ["Apple's own server, the bridge", "claude mcp add --transport stdio xcode -- xcrun mcpbridge"],
+  // 2026-11-30-001: each browser server's fourth cell is its one pinned and bound line.
   [
     "Installed and always run, Playwright's server",
-    "claude mcp add playwright npx @playwright/mcp@latest",
+    "claude mcp add --scope local playwright -- npx -y @playwright/mcp@0.0.86 --isolated --no-webmcp --allowed-origins ENVIRONMENT_ORIGIN",
   ],
-  [
-    "Installed and always run, Playwright's server",
-    "`--isolated`, `--no-webmcp` and `--allowed-origins`",
-  ],
-  ["Installed and always run, Chrome DevTools' server", "`chrome-devtools-mcp@latest`"],
   [
     "Installed and always run, Chrome DevTools' server",
-    "`--isolated`, `--redact-network-headers`, `--no-usage-statistics` and `--no-performance-crux`",
+    "claude mcp add --scope local chrome-devtools -- npx -y chrome-devtools-mcp@1.14.0 --isolated --redact-network-headers --no-usage-statistics --no-performance-crux --allowed-url-pattern 'ENVIRONMENT_ORIGIN/*'",
   ],
   [
     "Vercel's general set of skills",

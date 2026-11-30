@@ -4790,7 +4790,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         pluginRoot(),
         args,
         parsed.flags.project === true
-          ? { project: { cwd: io.cwd, claudeFolder: claudeConfigFolder(io.env) } }
+          ? { project: { cwd: io.cwd, claudeFolder: claudeConfigFolder(io.env), env: io.env } }
           : {},
       );
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
@@ -5785,6 +5785,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         io.cwd,
         new Date().toISOString(),
         claudeConfigFolder(io.env),
+        io.env,
       );
       return answer.code === 0 ? ok(answer.text) : refuse(answer.text);
     }

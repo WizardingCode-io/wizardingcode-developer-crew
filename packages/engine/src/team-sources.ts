@@ -16,7 +16,8 @@ import { detectTargets } from "./detect/index.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
 import { TOOLS, toolIds } from "./detect/tools.ts";
 import { readRegular } from "./fs.ts";
-import { findRoot } from "./paths.ts";
+import { findRoot, resolvePaths } from "./paths.ts";
+import { loadProfile } from "./profile.ts";
 import {
   type RecordedPlugin,
   readSourcesRecord,
@@ -339,6 +340,64 @@ export const READING_SERVERS: readonly ReadingServer[] = [
 /** Why a row of the error services' section is held, whatever its line. */
 export const ERROR_SERVICE_HOLD = "it reaches production data with a credential";
 
+/** The origin a browser server's line is bound to, from the profile's `environment.url`, or why there is none. */
+export type Bound = { origin: string } | { held: string };
+/** The word a browser server's line holds where the project's origin goes. */
+export const ORIGIN_WORD = "ENVIRONMENT_ORIGIN";
+const BOUND_HOLD = {
+  none: "the profile names no environment.url to bind it to",
+  shape: "environment.url is not an http or https address the engine can bind it to",
+} as const;
+const NO_BOUND: Bound = { held: BOUND_HOLD.none };
+const ORIGIN_SHAPE = /^https?:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/;
+
+/** The origin of a profile's `environment.url`: http or https, a host of letters, digits, dots and hyphens and a port at most; why not otherwise. */
+export function boundOf(url: string | undefined): Bound {
+  if (url === undefined) return NO_BOUND;
+  if (!URL.canParse(url)) return { held: BOUND_HOLD.shape };
+  // The shape opens with http:// or https://, so it holds the protocol too.
+  const { origin } = new URL(url);
+  if (!ORIGIN_SHAPE.test(origin)) return { held: BOUND_HOLD.shape };
+  return { origin };
+}
+
+/**
+ * The two servers that drive a browser a line may install, each line whole (item 2026-11-30-001,
+ * the user's decisions of 2026-11-16 and 2026-11-30): ready only bound to the project's origin.
+ */
+export const BROWSER_SERVERS: readonly { line: string; form: InstallForm }[] = [
+  {
+    line: `claude mcp add --scope local playwright -- npx -y @playwright/mcp@0.0.86 --isolated --no-webmcp --allowed-origins ${ORIGIN_WORD}`,
+    form: {
+      form: "claude mcp add",
+      note: "adds Playwright's server, which drives a browser, to the person's Claude Code for this project alone, in their `~/.claude.json`, bound to the project's environment by `--allowed-origins`, which by Playwright's README is not a security boundary and does not affect redirects; the pages' text reaches the model as the tools' answers",
+    },
+  },
+  {
+    line: `claude mcp add --scope local chrome-devtools -- npx -y chrome-devtools-mcp@1.14.0 --isolated --redact-network-headers --no-usage-statistics --no-performance-crux --allowed-url-pattern '${ORIGIN_WORD}/*'`,
+    form: {
+      form: "claude mcp add",
+      note: "adds Chrome DevTools' server, which drives a browser, to the person's Claude Code for this project alone, in their `~/.claude.json`, bound to the project's environment by `--allowed-url-pattern`, which blocks navigations and subresources outside it and needs Chrome 149 or later; the pages' text reaches the model as the tools' answers",
+    },
+  },
+];
+
+/** The bound of a project's browser servers: its profile's `environment.url`, none where the profile is missing or was changed outside the engine. */
+function projectBound(root: string, env: NodeJS.ProcessEnv): Bound {
+  const paths = resolvePaths(root, env);
+  if (paths === null) return NO_BOUND;
+  const { profile, tampered } = loadProfile(paths);
+  return tampered ? NO_BOUND : boundOf(profile?.environment?.url);
+}
+
+const browserServer = (line: string) => BROWSER_SERVERS.find((server) => server.line === line);
+
+/** Whether a row's one line is a browser server's: such a row is not held by another team's row at its page. */
+const isBrowserRow = (cells: readonly string[]) => {
+  const lines = installSpans(cells);
+  return lines.length === 1 && browserServer(lines[0] ?? "") !== undefined;
+};
+
 /** Why a row is held by its own cells, by the order of ADR 0025's table. */
 const HOLD = {
   noCommand: "its row gives no command",
@@ -485,7 +544,9 @@ function serverLine(line: string): { form: InstallForm; address: string } | unde
 function formsOf(lines: readonly string[]): InstallForm[] | null {
   const forms: InstallForm[] = [];
   for (const line of lines) {
-    const form = promptLine(line)?.form ?? formOf(line) ?? serverLine(line)?.form;
+    // A browser server's line is a form only alone in its row, so the row is one predicate's (isBrowserRow).
+    const alone = lines.length === 1 ? browserServer(line)?.form : undefined;
+    const form = promptLine(line)?.form ?? formOf(line) ?? serverLine(line)?.form ?? alone;
     if (form === undefined || SHELL_MARKS.some((mark) => line.includes(mark))) return null;
     if (!forms.includes(form)) forms.push(form);
   }
@@ -562,6 +623,7 @@ export function rowInstall(
   cells: readonly string[],
   shown: ReadonlySet<string>,
   hostedLifted = false,
+  bound: Bound = NO_BOUND,
 ): RowInstall {
   const lines = installSpans(cells);
   const reason = holdOf(cells, lines, hostedLifted);
@@ -577,9 +639,16 @@ export function rowInstall(
     })
   )
     return { state: "held", reason: HOLD.notReading };
+  const browser = isBrowserRow(cells);
+  if (browser && "held" in bound) return { state: "held", reason: bound.held };
   const stack = STACK_OF.get(cells[0] ?? "");
   if (stack !== undefined && lines.some((line) => requiresShown(line, stack, shown)))
     return { state: "in the project already" };
+  if ("origin" in bound && browser) {
+    const { origin } = bound;
+    const runs = (line: string) => (browserServer(line) ? line.replace(ORIGIN_WORD, origin) : line);
+    return { state: "ready", forms, runs: lines.map(runs) };
+  }
   if (!lines.some((line) => promptLine(line) !== undefined)) return { state: "ready", forms };
   return { state: "ready", forms, runs: lines.map((line) => promptLine(line)?.runs ?? line) };
 }
@@ -652,7 +721,8 @@ export function projectRows(
       mark,
       cells: row,
       line,
-      ...recordedInstall(row, tools, PROJECT_TEAM, entries),
+      // The backend's declaration holds no browser server, so its project form reads no profile.
+      ...recordedInstall(row, tools, PROJECT_TEAM, entries, NO_BOUND),
     });
     if (stack === undefined || mine.length === 0) return marked("other stack");
     const said = row[1] ?? "";
@@ -750,10 +820,11 @@ function recordedInstall(
   shown: ReadonlySet<string>,
   team: string,
   entries: readonly SourceEntry[],
+  bound: Bound,
 ): Pick<ProjectRow, "install" | "hosted"> {
-  const install = rowInstall(cells, shown);
+  const install = rowInstall(cells, shown, false, bound);
   if (install.state !== "held" || install.reason !== HOLD.hosted) return { install };
-  const lifted = rowInstall(cells, shown, true);
+  const lifted = rowInstall(cells, shown, true, bound);
   const by = entries.find(
     (entry) =>
       entry.team === team &&
@@ -953,12 +1024,13 @@ function ownInstall(
   row: readonly string[],
   team: string,
   entries: readonly SourceEntry[],
+  bound: Bound,
 ): Pick<ProjectRow, "install" | "hosted"> {
   if (HELD_HEADINGS.some((opening) => heading.startsWith(opening)))
     return { install: { state: "held", reason: TEAM_HOLD.heading } };
   if (row.some((cell) => OWED_PHRASES.some((phrase) => names(cell.toLowerCase(), phrase))))
     return { install: { state: "held", reason: TEAM_HOLD.owed } };
-  return recordedInstall(row, new Set(), team, entries);
+  return recordedInstall(row, new Set(), team, entries, bound);
 }
 
 /** The rows of a team's declaration's install tables in its order, each with its state from the declaration and the team's entries. */
@@ -966,6 +1038,7 @@ function installRows(
   declaration: string,
   team: string,
   entries: readonly SourceEntry[],
+  bound: Bound,
 ): TeamRow[] {
   const found: TeamRow[] = [];
   for (const section of declarationSections(declaration)) {
@@ -981,7 +1054,7 @@ function installRows(
           heading: section.heading,
           line,
           cells: row,
-          ...ownInstall(section.heading, row, team, entries),
+          ...ownInstall(section.heading, row, team, entries, bound),
         });
       }
     }
@@ -1002,20 +1075,22 @@ function teamRows(
   team: string,
   declaration: string,
   entries: readonly SourceEntry[],
+  bound: Bound,
 ): TeamRow[] | { refused: string } {
   const heldPages = new Set<string>();
   for (const other of teamNames()) {
     if (other === team || other === PROJECT_TEAM) continue;
     const read = readTeamDeclaration(root, other);
     if ("refused" in read) return read;
-    for (const row of installRows(read.text, other, entries)) {
+    for (const row of installRows(read.text, other, entries, bound)) {
       const page = row.cells[2] ?? "";
       if (row.install.state === "held" && page !== "") heldPages.add(page);
     }
   }
-  return installRows(declaration, team, entries).map(
+  // A browser server's pinned and bound line is held by no other row at its page (item 2026-11-30-001).
+  return installRows(declaration, team, entries, bound).map(
     (row): TeamRow =>
-      row.install.state === "ready" && heldPages.has(row.cells[2] ?? "")
+      row.install.state === "ready" && heldPages.has(row.cells[2] ?? "") && !isBrowserRow(row.cells)
         ? { ...row, install: { state: "held", reason: TEAM_HOLD.otherTeam } }
         : row,
   );
@@ -1028,11 +1103,12 @@ function teamProjectLines(
   declaration: string,
   cwd: string,
   claudeFolder: string | null,
+  env: NodeJS.ProcessEnv,
 ): string[] | { refused: string } {
   const project = detectedProject(cwd);
   if (project === null) return [NO_PROJECT];
   const record = readSourcesRecord(project.root);
-  const rows = teamRows(root, team, declaration, record.entries);
+  const rows = teamRows(root, team, declaration, record.entries, projectBound(project.root, env));
   if ("refused" in rows) return rows;
   const now = { root: project.root, claude: readInstalledPlugins(claudeFolder) };
   const lines: string[] = [];
@@ -1074,6 +1150,7 @@ function recordedRow(
   targets: readonly Target[],
   page: string,
   entries: readonly SourceEntry[],
+  bound: Bound,
 ): (StatedRow & { line: string }) | { refused: string } {
   const noRow = {
     refused: `no row of this project is read at that page: crew sources ${team} --project prints the rows and their pages`,
@@ -1084,7 +1161,7 @@ function recordedRow(
         (candidate) => OWN_MARKS.includes(candidate.mark) && candidate.cells[2] === page,
       ) ?? noRow
     );
-  const rows = teamRows(root, team, declaration, entries);
+  const rows = teamRows(root, team, declaration, entries, bound);
   if ("refused" in rows) return rows;
   const [row, second] = rows.filter((candidate) => candidate.cells[2] === page);
   if (row === undefined) return noRow;
@@ -1157,6 +1234,8 @@ export function recordSourcesCommand(
   at: string,
   /** Claude Code's configuration folder, where its record of installed plugins is; null where none is named. */
   claudeFolder: string | null,
+  /** The environment the command runs with: where the profile's integrity record is read. */
+  env: NodeJS.ProcessEnv,
 ): { code: number; text: string } {
   const refuse = (text: string) => ({ code: 1, text });
   // One of the three flags, and no more: which one is the decision, and its value the page.
@@ -1175,7 +1254,15 @@ export function recordSourcesCommand(
   if (sourcesPlaceRefused(project.root)) return refuse(`not recorded: ${NOT_RECORDED.place}`);
   // A consent is judged with no entry read, so one that stands does not hide the hold it answers.
   const entries = decision === "consented" ? [] : readSourcesRecord(project.root).entries;
-  const found = recordedRow(root, team, read.text, project.targets, page, entries);
+  const found = recordedRow(
+    root,
+    team,
+    read.text,
+    project.targets,
+    page,
+    entries,
+    projectBound(project.root, env),
+  );
   if ("refused" in found) return refuse(found.refused);
   const row = found;
   if (decision === "consented") {
@@ -1226,7 +1313,7 @@ export function sourcesCommand(
   root: string,
   args: readonly string[],
   /** `project`: the folder whose project's rows are asked for, with `--project`. */
-  options: { project?: { cwd: string; claudeFolder: string | null } } = {},
+  options: { project?: { cwd: string; claudeFolder: string | null; env: NodeJS.ProcessEnv } } = {},
 ): { code: number; text: string } {
   const refuse = (text: string) => ({ code: 1, text });
   const done = (lines: string[]) => ({ code: 0, text: [...lines, LAST_LINE].join("\n") });
@@ -1257,6 +1344,7 @@ export function sourcesCommand(
       read.text,
       options.project.cwd,
       options.project.claudeFolder,
+      options.project.env,
     );
     return "refused" in lines ? refuse(lines.refused) : done([read.path, ...lines]);
   }

@@ -222,7 +222,9 @@ const CHROME_HOLDS = [
   "Lighthouse runs from the command line as well",
 ];
 /** Chrome DevTools' row: what its fourth cell holds. */
-const CHROME_COMMAND = "the command `npx` with the arguments `-y` and `chrome-devtools-mcp@latest`";
+// 2026-11-30-001: the fourth cell is the one pinned and bound line.
+const CHROME_COMMAND =
+  "`claude mcp add --scope local chrome-devtools -- npx -y chrome-devtools-mcp@1.14.0 --isolated --redact-network-headers --no-usage-statistics --no-performance-crux --allowed-url-pattern 'ENVIRONMENT_ORIGIN/*'`";
 /** How a bullet of section 5 that leaves the server out opens: none stands since 2026-11-16. */
 const NOT_LEFT_OUT = "Chrome DevTools MCP (";
 const LEFT_OUT_HEADING = "### Left out\n";

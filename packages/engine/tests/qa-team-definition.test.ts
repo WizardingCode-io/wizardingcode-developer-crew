@@ -189,10 +189,14 @@ const BROWSER_SERVERS: [string, string[]][] = [
 ];
 /** The two browser servers' commands: the row's words and what its fourth cell holds. */
 const BROWSER_COMMANDS: [string, string][] = [
-  ["Playwright's server", "`claude mcp add playwright npx @playwright/mcp@latest`"],
+  // 2026-11-30-001: each browser server's fourth cell is its one pinned and bound line.
+  [
+    "Playwright's server",
+    "`claude mcp add --scope local playwright -- npx -y @playwright/mcp@0.0.86 --isolated --no-webmcp --allowed-origins ENVIRONMENT_ORIGIN`",
+  ],
   [
     "Chrome DevTools' server",
-    "the command `npx` with the arguments `-y` and `chrome-devtools-mcp@latest`",
+    "`claude mcp add --scope local chrome-devtools -- npx -y chrome-devtools-mcp@1.14.0 --isolated --redact-network-headers --no-usage-statistics --no-performance-crux --allowed-url-pattern 'ENVIRONMENT_ORIGIN/*'`",
   ],
 ];
 /** How a bullet of section 5 that leaves a browser server out opens: none stands since 2026-11-16. */

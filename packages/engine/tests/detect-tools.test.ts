@@ -797,7 +797,7 @@ test(`${ITEM} AC-16: crew sources backend --project prints the project's tools, 
       ),
     ),
     ["backend"],
-    { project: { cwd, claudeFolder: null } },
+    { project: { cwd, claudeFolder: null, env: testEnv() } },
   ).text.split("\n");
   expect(one.slice(3)).toEqual([
     FOR_FRAMEWORKS,
@@ -816,7 +816,7 @@ test(`${ITEM} AC-16: crew sources backend --project prints the project's tools, 
     LAST_LINE,
   ]);
   const zero = sourcesCommand(madeRoot(table(["| PHP | Laravel Boost | | |"])), ["backend"], {
-    project: { cwd, claudeFolder: null },
+    project: { cwd, claudeFolder: null, env: testEnv() },
   }).text.split("\n");
   expect(zero.slice(-3)).toEqual([leftOut("0 rows", "0 rows"), NOT_TOLD, LAST_LINE]);
   const two2 = sourcesCommand(
@@ -824,7 +824,7 @@ test(`${ITEM} AC-16: crew sources backend --project prints the project's tools, 
       table(["| Go | a | | |", "| Rust | b | | |", "| PHP | Symfony | | |", "| PHP | Slim | | |"]),
     ),
     ["backend"],
-    { project: { cwd, claudeFolder: null } },
+    { project: { cwd, claudeFolder: null, env: testEnv() } },
   ).text.split("\n");
   expect(two2.slice(-3)).toEqual([leftOut("2 rows", "2 rows"), NOT_TOLD, LAST_LINE]);
   // The two short answers print what they printed before this item.

@@ -411,6 +411,7 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
       bounded,
       at,
       null,
+      testEnv(),
     );
     expect({ last: last.length, answer }).toEqual({
       last: last.length,
@@ -428,6 +429,7 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
       bounded,
       at,
       null,
+      testEnv(),
     ).code,
   ).toBe(0);
   expect(entriesOf(bounded)[0]?.lines).toHaveLength(20);
@@ -778,6 +780,8 @@ test(`${ITEM} AC-14: the reference, the ADR's amendment, the help and the usage 
     "Amendment of 2026-11-26 (item 2026-11-26-005)",
     "Amendment of 2026-11-28 (item 2026-11-28-001)",
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
+    // 2026-11-30-001: the browser servers' amendment follows.
+    "Amendment of 2026-11-30 (item 2026-11-30-001)",
   ]);
   for (const phrase of [
     NAME,
@@ -856,6 +860,7 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
       bounded,
       at,
       null,
+      testEnv(),
     ),
   ).toEqual({ code: 1, text: NO_FIT });
   expect(existsSync(file(bounded))).toBe(false);
@@ -924,7 +929,15 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
     .split("\n");
   expect(printed).toEqual(expected(["  install: ready", FASTAPI_NOTE], [UNREAD]));
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { declined: FASTAPI }, linked, at, null),
+    recordSourcesCommand(
+      pluginRoot(),
+      ["backend"],
+      { declined: FASTAPI },
+      linked,
+      at,
+      null,
+      testEnv(),
+    ),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect(record(linked)).toEqual({ ok: false, why: "place" });
   // Through the command: exit 1, the refusal alone, the folder behind the link as it was.
@@ -943,13 +956,22 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
       linked,
       at,
       null,
+      testEnv(),
     ),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect([listing(outside), readFileSync(join(outside, "sources.json"), "utf8")]).toEqual(there);
   // A folder in no project is told so, and nothing is made in it.
   const nowhere = tempDir("crew-no-project-");
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, nowhere, at, null),
+    recordSourcesCommand(
+      pluginRoot(),
+      ["backend"],
+      { installed: FASTAPI },
+      nowhere,
+      at,
+      null,
+      testEnv(),
+    ),
   ).toEqual({
     code: 1,
     text: "this folder is in no project (no .git at or above it, no .crew in it): nothing was read of it",
@@ -961,7 +983,15 @@ test(`${ITEM} AC-17: the writer refuses what the reader would reject, nothing is
   writeFileSync(join(blocked, ".crew", "local"), "x");
   expect(readSourcesRecord(blocked)).toEqual({ entries: [], unread: true });
   expect(
-    recordSourcesCommand(pluginRoot(), ["backend"], { installed: FASTAPI }, blocked, at, null),
+    recordSourcesCommand(
+      pluginRoot(),
+      ["backend"],
+      { installed: FASTAPI },
+      blocked,
+      at,
+      null,
+      testEnv(),
+    ),
   ).toEqual({ code: 1, text: NO_PLACE });
   expect(readFileSync(join(blocked, ".crew", "local"), "utf8")).toBe("x");
   // The engine's own folder a link: the same, on the functions.
