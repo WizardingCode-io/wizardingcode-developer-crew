@@ -484,6 +484,9 @@ import type {
   WorkItem,
 } from "./types.ts";
 import {
+  BUDGET_TYPES,
+  type Budgets,
+  type BudgetType,
   CORE_STACKS,
   e2eTarget,
   GATE_NAMES,
@@ -499,6 +502,7 @@ import {
   partyLabel,
   type QuestionRecord,
   VALIDATOR_RULES,
+  validBudget,
 } from "./types.ts";
 import {
   capturesLine,
@@ -1122,6 +1126,13 @@ function profileView(env: Env, profile: Profile): Outcome {
     }${t.tags?.length ? `\n    tags: ${t.tags.join(", ")}` : ""}${frameworksLine(t)}${toolsLine(t)}`;
   });
   if (profile.ui) lines.push(`  ${uiLine(profile.ui)}`);
+  const budgets = profile.budgets;
+  if (budgets && BUDGET_TYPES.some((t) => budgets[t] !== undefined))
+    lines.push(
+      `  budgets: ${BUDGET_TYPES.filter((t) => budgets[t] !== undefined)
+        .map((t) => `${t} ${budgets[t]} KiB`)
+        .join(", ")}`,
+    );
   if (profile.browser?.devtools)
     lines.push(`  ${shown("browser: devtools", profile.browser.devtools)}`);
   if (profile.browser?.lighthouse)
@@ -4895,6 +4906,40 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           by,
         });
       }
+      if (sub === "set" && gate?.startsWith("budgets.")) {
+        // The Lighthouse step's budgets (item 2026-11-30-005): the person's, recorded as a decision
+        // as `unset` is, because raising or removing a budget loosens a gate.
+        const type = gate.slice("budgets.".length) as BudgetType;
+        const value = cmd ?? "";
+        if (
+          !BUDGET_TYPES.includes(type) ||
+          (value !== "none" && !(/^\d+(\.\d+)?$/.test(value) && validBudget(Number(value))))
+        )
+          return refuse(BUDGET_USAGE);
+        const was = env.profile.budgets?.[type];
+        if (value === "none" && was === undefined) return refuse(`budgets.${type} is not set`);
+        const decided = decisionFlag(parsed, env.policy);
+        if (isOutcome(decided)) return decided;
+        const next: Budgets = { ...env.profile.budgets };
+        if (value === "none") delete next[type];
+        else next[type] = Number(value);
+        if (Object.keys(next).length) env.profile.budgets = next;
+        else delete env.profile.budgets;
+        saveProfile(env.paths, env.profile);
+        const text =
+          value === "none"
+            ? `budgets.${type} removed (was: ${was} KiB)`
+            : `budgets.${type} set: ${value} KiB`;
+        const ungraded =
+          value !== "none" &&
+          (env.profile.browser?.lighthouse?.source !== "confirmed" || !env.profile.environment?.url)
+            ? "; not graded until browser.lighthouse is confirmed and environment.url is set"
+            : "";
+        decide(env, "profile", { kind: "profile", text, by: whoDecides(decided) });
+        return ok(`${text}${ungraded} ${decisionText(env.policy, decided)}`, {
+          budgets: env.profile.budgets ?? null,
+        });
+      }
       if (sub === "set" && gate?.startsWith("browser.")) {
         // The deep audit's commands (SP9 Task 7, item 2026-11-30-004): the person's, confirmed as
         // they are set, as the environment's commands are; the other key is kept.
@@ -7922,6 +7967,9 @@ function settings(command: "mode" | "config", args: string[], user: { userDir: s
 
 const STACKS: readonly Stack[] = CORE_STACKS;
 
+const BUDGET_USAGE =
+  "usage: crew profile set budgets.script|budgets.image|budgets.font <KiB above 0, at most 1048576>|none (transfer bytes, KiB = 1024 bytes)";
+
 const HELP = `crew ${VERSION}
   detect [--refresh]                    build or refresh the project profile
   profile set <gate> "<cmd>" [--target p] [--stack s] [--timeout m]  set a gate command, confirmed in one step (asks the user); m minutes
@@ -7929,6 +7977,7 @@ const HELP = `crew ${VERSION}
   profile confirm [<gate>]              confirm commands the detector only guessed (asks the user)
   profile set environment.<start|health|stop|logs|url|timeout> "<value>"   the project's environment, key by key (asks the user)
   profile confirm environment           confirm the environment the detector proposed (asks the user)
+  profile set budgets.<script|image|font> <KiB>|none   a budget of the e2e gate's Lighthouse step, KiB of transfer graded on the median of five runs; none removes it (asks the user)
   env start | health | stop | status    start the environment (detached, recorded, health awaited), check it, stop what the engine started, say where it stands
   policy accept                         trust the current policy.json after a hand edit (asks the user)
   policy set <key> <value> [--remove]   attendedDecisions prompt|relay, unattendedDecisions wait|count|validator, mail.workspace|name|open|maxConcurrent|maxHops|maxTurns|maxMinutes|maxParties|worktrees, riskPathExclusions "<glob>" (one glob added; --remove takes it out) (asks the user)

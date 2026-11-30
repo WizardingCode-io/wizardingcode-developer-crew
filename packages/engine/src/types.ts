@@ -148,6 +148,20 @@ export interface PlannedStrategyJudgement extends PlannedJudgement {
   reviewer: StrategyReviewer;
 }
 
+/** A resource type the e2e gate's Lighthouse step can budget (item 2026-11-30-005). */
+export type BudgetType = "script" | "image" | "font";
+/** Budgets a person set, in KiB (1024 bytes) of transfer per type; a type absent is not budgeted. */
+export type Budgets = Partial<Record<BudgetType, number>>;
+
+/** The types a budget can name (item 2026-11-30-005): the keys, the reader, the medians and the lines read this one table. */
+export const BUDGET_TYPES: readonly BudgetType[] = ["script", "image", "font"];
+export const BUDGET_MAX_KIB = 1048576;
+
+/** A budget's value: a finite number of KiB above 0 and at most 1 GiB. */
+export function validBudget(n: unknown): n is number {
+  return typeof n === "number" && Number.isFinite(n) && n > 0 && n <= BUDGET_MAX_KIB;
+}
+
 export type CommandSource = "detected" | "proposed" | "confirmed";
 export interface GateCommand {
   command: string;
@@ -207,6 +221,11 @@ export interface Profile {
   environment?: Environment;
   /** The UI evidence's viewports and dark scheme a person set (SP9 Task 3); the defaults otherwise. */
   ui?: { viewports: Viewport[]; dark?: boolean };
+  /**
+   * The e2e gate's Lighthouse budgets a person set (item 2026-11-30-005): KiB of transfer per type,
+   * graded on the median of five runs; never proposed by detection, kept by it as `ui` is.
+   */
+  budgets?: Budgets;
   /**
    * The deep audit's commands, each proposed by detection or set by a person and run only once
    * confirmed: the chrome-devtools CLI (SP9 Task 7) and Lighthouse for performance (item 2026-11-30-004).

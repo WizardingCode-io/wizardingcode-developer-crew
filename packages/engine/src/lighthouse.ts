@@ -18,6 +18,7 @@ import {
 import { errorText, nowIso, readRegular, writeText } from "./fs.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
 import { runCommand } from "./run.ts";
+import { BUDGET_TYPES, type Budgets, type BudgetType } from "./types.ts";
 import { safeText } from "./ui.ts";
 
 export const PERFORMANCE_FILE = `${AUDIT_DIR}/performance.json`;
@@ -50,11 +51,20 @@ export interface PerformanceValues {
   score: number | null;
 }
 
+/** A run's transfer bytes per type, from the report's `resource-summary`; null where it gave none. */
+export type Bytes = Record<BudgetType, number | null>;
+
 export interface PerformancePage {
   url: string;
   runs: PerformanceValues[];
   median: PerformanceValues | null;
   reason: string | null;
+  /** The bytes beside the values of item 2026-11-30-004: each run's, each type's median, and each type's first run without them. */
+  transfer: {
+    runs: Bytes[];
+    median: Bytes | null;
+    missing: Partial<Record<BudgetType, { run: number; cause: string }>>;
+  };
 }
 
 export interface PerformanceStep {
@@ -88,20 +98,28 @@ export async function runLighthouse(options: LighthouseOptions): Promise<Perform
         pages: [],
         offences: [],
         advisories: [],
+        budgets: options.profile.budgets ?? null,
       });
     } catch {
       // the record's own failure is the reason already
     }
-    return notCaptured(reason);
+    return notCaptured(reason, options.profile.budgets);
   }
 }
 
-function notCaptured(reason: string): PerformanceStep {
+const hasBudgets = (budgets: Budgets | null | undefined): budgets is Budgets =>
+  !!budgets && BUDGET_TYPES.some((type) => budgets[type] !== undefined);
+
+/** The step's stop; budgets set are said not graded, never passed in silence (AC-18). */
+function notCaptured(reason: string, budgets?: Budgets | null): PerformanceStep {
   return {
     status: "not captured",
     reason,
     offence: null,
-    lines: [`performance: not captured (${reason})`],
+    lines: [
+      `performance: not captured (${reason})`,
+      ...(hasBudgets(budgets) ? [`performance: budgets not graded (${reason})`] : []),
+    ],
     pages: [],
   };
 }
@@ -111,6 +129,7 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
   const dir = join(workDir(paths, work.id), AUDIT_DIR);
   const block = profile.browser?.lighthouse;
   const command = block?.command.trim() ?? "";
+  const budgets = profile.budgets ?? null;
   const stop = (reason: string): PerformanceStep => {
     writeRecord(paths, work.id, {
       command: command || null,
@@ -119,8 +138,9 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
       pages: [],
       offences: [],
       advisories: [],
+      budgets,
     });
-    return notCaptured(reason);
+    return notCaptured(reason, budgets);
   };
   sweepFiles(dir, REPORT_FILE);
   if (!block) return stop(NO_LIGHTHOUSE_REASON);
@@ -134,7 +154,13 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
   mkdirSync(dir, { recursive: true });
   const pages: PerformancePage[] = [];
   for (const [index, raw] of options.pages.entries()) {
-    const page: PerformancePage = { url: safeText(raw), runs: [], median: null, reason: null };
+    const page: PerformancePage = {
+      url: safeText(raw),
+      runs: [],
+      median: null,
+      reason: null,
+      transfer: { runs: [], median: null, missing: {} },
+    };
     pages.push(page);
     // The budget is read between pages: the first page always gets its runs.
     if (index > 0 && Date.now() > deadline) {
@@ -178,16 +204,24 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
         page.reason = runReason(page, k, failure("lighthouse", raw, result));
         break;
       }
-      const values = readReport(file);
-      if (typeof values === "string") {
-        page.reason = runReason(page, k, values);
+      const read = readReport(file);
+      if (typeof read === "string") {
+        page.reason = runReason(page, k, read);
         break;
       }
-      page.runs.push(values);
+      page.runs.push(read.values);
+      page.transfer.runs.push(read.bytes);
+      for (const type of BUDGET_TYPES) {
+        const cause = read.causes[type];
+        if (cause) page.transfer.missing[type] ??= { run: k, cause };
+      }
     }
-    if (page.runs.length === RUNS) page.median = medianOf(page.runs);
+    if (page.runs.length === RUNS) {
+      page.median = medianOf(page.runs);
+      page.transfer.median = bytesMedian(page.transfer.runs);
+    }
   }
-  const { offences, advisories } = grade(pages);
+  const { offences, advisories } = grade(pages, budgets);
   writeRecord(paths, work.id, {
     command,
     status: "captured",
@@ -195,6 +229,7 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
     pages,
     offences,
     advisories,
+    budgets,
   });
   const head = `performance: captured (${pages.length} page${pages.length === 1 ? "" : "s"}; ${PERFORMANCE_FILE})`;
   return {
@@ -209,8 +244,44 @@ async function stepRun(options: LighthouseOptions): Promise<PerformanceStep> {
 const runReason = (page: PerformancePage, k: number, why: string): string =>
   `${page.runs.length} of ${RUNS} runs; run ${k}: ${why}`;
 
-/** One report's values, or why it does not count: only a regular file under the cap, only finite numbers. */
-function readReport(file: string): PerformanceValues | string {
+interface CountedRun {
+  values: PerformanceValues;
+  bytes: Bytes;
+  causes: Partial<Record<BudgetType, string>>;
+}
+
+/**
+ * The transfer bytes per type from `audits["resource-summary"].details.items` (Lighthouse 13.6.0's
+ * shape, item 2026-11-30-005): a row's `transferSize` when it is a finite number of 0 or more, null
+ * with its cause otherwise; an item that is not an object is skipped. They never decide whether a
+ * run counts.
+ */
+function readBytes(audits: Record<string, unknown>): Pick<CountedRun, "bytes" | "causes"> {
+  const summary = audits["resource-summary"] as { details?: { items?: unknown } } | undefined;
+  const items = summary?.details?.items;
+  const bytes = { script: null, image: null, font: null } as Bytes;
+  const causes: CountedRun["causes"] = {};
+  for (const type of BUDGET_TYPES) {
+    if (!Array.isArray(items)) {
+      causes[type] = "no resource-summary";
+      continue;
+    }
+    const row = items.find(
+      (item): item is { resourceType?: unknown; transferSize?: unknown } =>
+        typeof item === "object" &&
+        item !== null &&
+        !Array.isArray(item) &&
+        (item as { resourceType?: unknown }).resourceType === type,
+    );
+    const size = row?.transferSize;
+    if (typeof size === "number" && Number.isFinite(size) && size >= 0) bytes[type] = size;
+    else causes[type] = `no ${type} bytes`;
+  }
+  return { bytes, causes };
+}
+
+/** One report's values and bytes, or why it does not count: only a regular file under the cap, only finite numbers. */
+function readReport(file: string): CountedRun | string {
   if (!existsSync(file) && !isLink(file)) return "no report";
   if (isLink(file)) return "report not a regular file";
   const bytes = readRegular(file, REPORT_MAX);
@@ -235,10 +306,13 @@ function readReport(file: string): PerformanceValues | string {
   const categories = (report.categories ?? {}) as Record<string, { score?: unknown } | undefined>;
   const score = categories.performance?.score;
   return {
-    lcpMs,
-    cls,
-    tbtMs,
-    score: typeof score === "number" && Number.isFinite(score) ? Math.round(score * 100) : null,
+    values: {
+      lcpMs,
+      cls,
+      tbtMs,
+      score: typeof score === "number" && Number.isFinite(score) ? Math.round(score * 100) : null,
+    },
+    ...readBytes(audits as Record<string, unknown>),
   };
 }
 
@@ -250,10 +324,22 @@ function isLink(path: string): boolean {
   }
 }
 
+/** The middle of the sorted values: the one median every figure of the step is graded on. */
+const middle = (values: number[]): number =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
+
+/** Each type's median over the five runs; null for a type any run lacks. */
+function bytesMedian(runs: readonly Bytes[]): Bytes {
+  const median = { script: null, image: null, font: null } as Bytes;
+  for (const type of BUDGET_TYPES) {
+    const values = runs.map((r) => r[type]);
+    if (values.every((v) => v !== null)) median[type] = middle(values as number[]);
+  }
+  return median;
+}
+
 /** The median of each value on its own: the middle of the sorted five. */
 function medianOf(runs: readonly PerformanceValues[]): PerformanceValues {
-  const middle = (values: number[]): number =>
-    [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
   const scores = runs.map((r) => r.score);
   return {
     lcpMs: middle(runs.map((r) => r.lcpMs)),
@@ -266,14 +352,21 @@ function medianOf(runs: readonly PerformanceValues[]): PerformanceValues {
 const ms = (value: number): number => Math.round(value);
 const cls3 = (value: number): number => Math.round(value * 1000) / 1000;
 
-/** The offences of each page in the order LCP, CLS, TBT, and the advisory lines. */
-function grade(pages: readonly PerformancePage[]): { offences: string[]; advisories: string[] } {
+/** The offences of each page in the order LCP, CLS, TBT, budgets, and the advisory lines. */
+function grade(
+  pages: readonly PerformancePage[],
+  budgets: Budgets | null,
+): { offences: string[]; advisories: string[] } {
   const offences: string[] = [];
   const advisories: string[] = [];
+  const budgeted = hasBudgets(budgets);
   for (const page of pages) {
     const m = page.median;
     if (!m) {
-      advisories.push(`performance: not captured on ${page.url} (${page.reason ?? "no median"})`);
+      const why = page.reason ?? "no median";
+      advisories.push(
+        `performance: not captured on ${page.url} (${why}${budgeted ? "; budgets not graded" : ""})`,
+      );
       continue;
     }
     if (m.lcpMs > LIMITS.lcpMs)
@@ -288,6 +381,28 @@ function grade(pages: readonly PerformancePage[]): { offences: string[]; advisor
       offences.push(
         `performance: TBT ${ms(m.tbtMs)} ms on ${page.url} (median of 5, limit ${LIMITS.tbtMs} ms)`,
       );
+    if (hasBudgets(budgets)) {
+      // Compared in bytes; the line prints one decimal of KiB.
+      const unmeasured: string[] = [];
+      for (const type of BUDGET_TYPES) {
+        const budget = budgets[type];
+        if (budget === undefined) continue;
+        const bytes = page.transfer.median?.[type] ?? null;
+        if (bytes === null) {
+          const missing = page.transfer.missing[type];
+          unmeasured.push(
+            `${type}, run ${missing?.run ?? "?"}: ${missing?.cause ?? `no ${type} bytes`}`,
+          );
+        } else if (bytes > budget * 1024)
+          offences.push(
+            `performance: ${type} transfer ${(bytes / 1024).toFixed(1)} KiB on ${page.url} (median of 5, budget ${budget} KiB)`,
+          );
+      }
+      if (unmeasured.length)
+        advisories.push(
+          `performance: transfer not measured on ${page.url} (${unmeasured.join("; ")})`,
+        );
+    }
     advisories.push(
       `performance: score ${m.score === null ? "n/a" : m.score} on ${page.url} (median of 5)`,
     );
@@ -306,6 +421,8 @@ function writeRecord(
     pages: PerformancePage[];
     offences: string[];
     advisories: string[];
+    /** The budgets applied (item 2026-11-30-005), or null with none; distinct from the step's time limit. */
+    budgets?: Budgets | null;
   },
 ): void {
   const path = join(workDir(paths, id), PERFORMANCE_FILE);

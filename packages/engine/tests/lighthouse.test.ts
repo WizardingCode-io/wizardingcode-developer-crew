@@ -19,7 +19,7 @@ import { AUDIT_DIR } from "../src/devtools.ts";
 import { runE2e } from "../src/e2e.ts";
 import { PERFORMANCE_FILE, runLighthouse } from "../src/lighthouse.ts";
 import { loadProfile, saveProfile } from "../src/profile.ts";
-import type { GateCommand, GateRun, Profile } from "../src/types.ts";
+import type { Budgets, GateCommand, GateRun, Profile } from "../src/types.ts";
 import { readUiEvidence } from "../src/ui.ts";
 import { addCriterion, createWork } from "../src/work.ts";
 import {
@@ -108,7 +108,10 @@ test("2026-11-30-004 AC-8: detection proposes lighthouse when it is on PATH and 
  * A stand-in `lighthouse`: each call takes the next line of `$FAKE_QUEUE` ("<lcp> <cls> <tbt>
  * <score> [mode]", the defaults "1000 0 0 0.9") and writes a report to its `--output-path`; a mode
  * makes it fail instead: `exit1`, `hang`, `none` (no file), `partial` (no audits), `link` (a link
- * to `$FAKE_TARGET`), `big` (over 8 MiB). Each call's arguments go to `$FAKE_CALLS`.
+ * to `$FAKE_TARGET`), `big` (over 8 MiB). Each call's arguments go to `$FAKE_CALLS`. Item
+ * 2026-11-30-005: `b=S,I,F` adds a `resource-summary` whose script, image and font rows carry S, I
+ * and F (a number, `null`, or `absent` for no row); `junk` adds one whose items are not rows;
+ * `real` copies `$FAKE_REAL`, a real report, whole. With none of them the report has no summary.
  */
 function fakeLighthouse(): string {
   const dir = tempDir("crew-lighthouse-fake-");
@@ -131,8 +134,16 @@ case "$5" in
   partial) echo '{"audits":{}}' > "$out"; exit 0 ;;
   link) ln -s "$FAKE_TARGET" "$out"; exit 0 ;;
   big) head -c 9000000 /dev/zero | tr '\\0' ' ' > "$out"; exit 0 ;;
+  real) cp "$FAKE_REAL" "$out"; exit 0 ;;
 esac
-printf '{"categories":{"performance":{"score":%s}},"audits":{"largest-contentful-paint":{"numericValue":%s},"cumulative-layout-shift":{"numericValue":%s},"total-blocking-time":{"numericValue":%s}}}' "$4" "$1" "$2" "$3" > "$out"
+row() { [ "$2" = absent ] && return; printf ',{"resourceType":"%s","transferSize":%s}' "$1" "$2"; }
+rs=""
+case "$5" in
+  b=*) v="\${5#b=}"; s="\${v%%,*}"; r="\${v#*,}"; i="\${r%%,*}"; f="\${r#*,}"
+    rs=",\\"resource-summary\\":{\\"details\\":{\\"items\\":[{\\"resourceType\\":\\"total\\",\\"transferSize\\":1}$(row script "$s")$(row image "$i")$(row font "$f")]}}" ;;
+  junk) rs=',"resource-summary":{"details":{"items":[null,3,{"resourceType":"script","transferSize":"x"}]}}' ;;
+esac
+printf '{"categories":{"performance":{"score":%s}},"audits":{"largest-contentful-paint":{"numericValue":%s},"cumulative-layout-shift":{"numericValue":%s},"total-blocking-time":{"numericValue":%s}%s}}' "$4" "$1" "$2" "$3" "$rs" > "$out"
 `,
   );
   chmodSync(join(dir, "lighthouse"), 0o755);
@@ -140,12 +151,13 @@ printf '{"categories":{"performance":{"score":%s}},"audits":{"largest-contentful
 }
 
 /** The fake's environment: PATH with the fake first, its queue of runs, its call log and counter. */
-function fakeEnv(runs: string[] = []): NodeJS.ProcessEnv {
+function fakeEnv(runs: string[] = [], extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const files = tempDir("crew-lighthouse-files-");
   writeFileSync(join(files, "queue.txt"), runs.length ? `${runs.join("\n")}\n` : "");
   writeFileSync(join(files, "target.json"), "untouched");
   return {
     ...testEnv(),
+    ...extra,
     PATH: `${fakeLighthouse()}:/usr/bin:/bin`,
     FAKE_QUEUE: join(files, "queue.txt"),
     FAKE_CALLS: join(files, "calls.txt"),
@@ -162,7 +174,11 @@ const calls = (env: NodeJS.ProcessEnv): string[] =>
     : [];
 
 /** An item with a managed environment; `url: null` leaves `environment.url` out. */
-function item(browser?: Profile["browser"], url: string | null = "http://localhost:3000/") {
+function item(
+  browser?: Profile["browser"],
+  url: string | null = "http://localhost:3000/",
+  budgets?: Budgets,
+) {
   const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
   const paths = repoPaths(root, testEnv());
   const work = createWork(paths, "feature");
@@ -175,6 +191,7 @@ function item(browser?: Profile["browser"], url: string | null = "http://localho
       timeoutMs: 1000,
       ...(url ? { url } : {}),
     },
+    ...(budgets ? { budgets } : {}),
   };
   return { root, paths, work, profile };
 }
@@ -212,7 +229,15 @@ const record = (it: Item) =>
     }[];
     offences: string[];
     advisories: string[];
-  };
+    budgets?: Budgets | null;
+  } & { pages: { transfer: Transfer }[] };
+
+type Bytes = { script: number | null; image: number | null; font: number | null };
+type Transfer = {
+  runs: Bytes[];
+  median: Bytes | null;
+  missing: Partial<Record<keyof Bytes, { run: number; cause: string }>>;
+};
 
 const runsOf = (
   lcp: number[],
@@ -481,7 +506,11 @@ test("2026-11-30-004 AC-22: a performance.json that is a link is replaced by a f
  * named by their absolute paths (the run hands the steps the process's own environment, so neither
  * PATH nor a variable is the test's: each fake reads its `fake.env`).
  */
-async function e2eWithBoth(lcp: number, url = "http://localhost:3000/") {
+async function e2eWithBoth(
+  lcp: number,
+  url = "http://localhost:3000/",
+  opts: { budgets?: Budgets; bytes?: string; devtools?: boolean } = {},
+) {
   const devtools = fakeDevtoolsCli();
   const fixtures = tempDir("crew-lighthouse-e2e-");
   writeFileSync(join(fixtures, "report.json"), JSON.stringify(DEVTOOLS_REPORT));
@@ -490,7 +519,9 @@ async function e2eWithBoth(lcp: number, url = "http://localhost:3000/") {
     join(devtools.dir, "fake.env"),
     `FAKE_CALLS=${join(fixtures, "devtools-calls.txt")}\nFAKE_REPORT=${join(fixtures, "report.json")}\nFAKE_INSIGHTS=${join(fixtures, "insights.json")}\n`,
   );
-  const env = fakeEnv(runsOf([lcp, lcp, lcp, lcp, lcp]));
+  const env = fakeEnv(
+    runsOf([lcp, lcp, lcp, lcp, lcp]).map((l) => (opts.bytes ? `${l} ${opts.bytes}` : l)),
+  );
   const lighthouseDir = (env.PATH ?? "").split(":")[0] ?? "";
   writeFileSync(
     join(lighthouseDir, "fake.env"),
@@ -500,10 +531,11 @@ async function e2eWithBoth(lcp: number, url = "http://localhost:3000/") {
   );
   const it = item(
     {
-      devtools: confirmed(devtools.bin),
+      ...(opts.devtools === false ? {} : { devtools: confirmed(devtools.bin) }),
       lighthouse: confirmed(join(lighthouseDir, "lighthouse")),
     },
     url,
+    opts.budgets,
   );
   const target = {
     path: ".",
@@ -573,3 +605,175 @@ test("2026-11-30-004 AC-19 (the manifest): a page URL with control characters re
   };
   expect(manifest.performance?.pages).toEqual(["http://localhost:3000/ab"]);
 }, 60_000);
+
+// Item 2026-11-30-005: budgets for JavaScript, images and fonts where the project sets them.
+
+const FIXTURE = join(import.meta.dir, "fixtures/lighthouse/report-13.6.0.json");
+const five = (line: string): string[] => [line, line, line, line, line];
+const pageOf = (it: Item) => record(it).pages[0] as ReturnType<typeof record>["pages"][number];
+
+test("2026-11-30-005 AC-13: detection keeps the budgets block, and the loader keeps only budgets in their shape", () => {
+  const previous: Profile = { ...bareProfile(), budgets: { script: 300 } };
+  expect(mergeProfile(previous, [], null, null).budgets).toEqual({ script: 300 });
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "x" } }) });
+  const paths = repoPaths(root, testEnv());
+  saveProfile(paths, {
+    ...bareProfile(),
+    budgets: { script: 0, css: 5, image: 10 },
+  } as unknown as Profile);
+  expect(loadProfile(paths).profile?.budgets).toEqual({ image: 10 });
+  saveProfile(paths, { ...bareProfile(), budgets: { script: -1 } } as unknown as Profile);
+  expect(Object.keys(loadProfile(paths).profile ?? {})).not.toContain("budgets");
+});
+
+test("2026-11-30-005 AC-16: each counted run's transfer bytes per type, the median of each type, and the budgets applied are recorded", async () => {
+  const it = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300 });
+  await step(
+    it,
+    fakeEnv([
+      "1000 0 0 0.9 b=100,10,1",
+      "1000 0 0 0.9 b=300,10,1",
+      "1000 0 0 0.9 b=200,20,2",
+      "1000 0 0 0.9 b=500,20,2",
+      "1000 0 0 0.9 b=400,30,3",
+    ]),
+  );
+  const page = pageOf(it);
+  expect(page.transfer.runs).toEqual([
+    { script: 100, image: 10, font: 1 },
+    { script: 300, image: 10, font: 1 },
+    { script: 200, image: 20, font: 2 },
+    { script: 500, image: 20, font: 2 },
+    { script: 400, image: 30, font: 3 },
+  ]);
+  expect(page.transfer.median).toEqual({ script: 300, image: 20, font: 2 });
+  expect(record(it).budgets).toEqual({ script: 300 });
+
+  // A run with no summary: its bytes are null, each type's median is null, the run still counts.
+  const gap = item({ lighthouse: confirmed("lighthouse") });
+  await step(
+    gap,
+    fakeEnv(["1000 0 0 0.9 b=1,1,1", "1000 0 0 0.9", ...Array(3).fill("1000 0 0 0.9 b=1,1,1")]),
+  );
+  const gapPage = pageOf(gap);
+  expect(gapPage.transfer.runs[1]).toEqual({ script: null, image: null, font: null });
+  expect(gapPage.transfer.median).toEqual({ script: null, image: null, font: null });
+  expect(gapPage.median?.lcpMs).toBe(1000);
+
+  // Items that are not rows are skipped: null bytes, never a throw, and the run counts.
+  const junk = item({ lighthouse: confirmed("lighthouse") });
+  await step(junk, fakeEnv(["1000 0 0 0.9 junk", ...Array(4).fill("1000 0 0 0.9 b=1,1,1")]));
+  const junkPage = pageOf(junk);
+  expect(junkPage.transfer.runs[0]).toEqual({ script: null, image: null, font: null });
+  expect(junkPage.median?.lcpMs).toBe(1000);
+});
+
+test("2026-11-30-005 AC-14: the bytes are read at the real 13.6.0 report's own path, and a renamed audit is seen", async () => {
+  const it = item({ lighthouse: confirmed("lighthouse") });
+  await step(it, fakeEnv(five("0 0 0 0 real"), { FAKE_REAL: FIXTURE }));
+  const page = pageOf(it);
+  expect(page.transfer.median).toEqual({ script: 206, image: 254, font: 0 });
+  expect(page.median?.lcpMs).toBe(751.0084999999999);
+  const renamed = join(tempDir("crew-lighthouse-renamed-"), "report.json");
+  writeFileSync(
+    renamed,
+    readFileSync(FIXTURE, "utf8").replace('"resource-summary": {', '"resource-summary-renamed": {'),
+  );
+  const moved = item({ lighthouse: confirmed("lighthouse") });
+  await step(moved, fakeEnv(five("0 0 0 0 real"), { FAKE_REAL: renamed }));
+  const movedPage = pageOf(moved);
+  expect(movedPage.transfer.median).toEqual({ script: null, image: null, font: null });
+  expect(movedPage.transfer.missing.script).toEqual({ run: 1, cause: "no resource-summary" });
+});
+
+const BUDGET_LINE =
+  "performance: script transfer 412.3 KiB on http://localhost:3000/ (median of 5, budget 300 KiB)";
+
+test("2026-11-30-005 AC-10: a median over its budget is an offence after the page's LCP, CLS and TBT offences, and the e2e run fails on it", async () => {
+  const it = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300 });
+  await step(it, fakeEnv(five("3000 0.2 300 0.9 b=422195,0,0")));
+  expect(record(it).offences).toEqual([
+    "performance: LCP 3000 ms on http://localhost:3000/ (median of 5, limit 2500 ms)",
+    "performance: CLS 0.2 on http://localhost:3000/ (median of 5, limit 0.1)",
+    "performance: TBT 300 ms on http://localhost:3000/ (median of 5, limit 200 ms)",
+    BUDGET_LINE,
+  ]);
+  const at = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300 });
+  await step(at, fakeEnv(five("1000 0 0 0.9 b=307200,0,0")));
+  expect(record(at).offences).toEqual([]);
+
+  const failing = await e2eWithBoth(1000, URL1, {
+    budgets: { script: 300 },
+    bytes: "b=422195,0,0",
+    devtools: false,
+  });
+  expect(failing.run.status).toBe("fail");
+  expect(failing.run.reason).toBe(BUDGET_LINE);
+  const lines = failing.run.tail.split("\n");
+  const head = lines.indexOf("performance: captured (1 page; review/ui/audit/performance.json)");
+  expect(head).toBeGreaterThanOrEqual(0);
+  expect(lines.indexOf(BUDGET_LINE)).toBeGreaterThan(head);
+  const passing = await e2eWithBoth(1000, URL1, { bytes: "b=422195,0,0", devtools: false });
+  expect(passing.run.status).toBe("pass");
+}, 60_000);
+
+test("2026-11-30-005 AC-11: with no budget the lines and offences are those of item 2026-11-30-004, whatever the bytes", async () => {
+  const heavy = item({ lighthouse: confirmed("lighthouse") });
+  const heavyResult = await step(heavy, fakeEnv(five("1000 0 0 0.9 b=9999999,9999999,9999999")));
+  const bare = item({ lighthouse: confirmed("lighthouse") });
+  const bareResult = await step(bare, fakeEnv(five("1000 0 0 0.9")));
+  expect(heavyResult.lines).toEqual(bareResult.lines);
+  expect(record(heavy).offences).toEqual(record(bare).offences);
+  expect(record(heavy).advisories).toEqual(record(bare).advisories);
+  expect(record(heavy).budgets).toBeNull();
+});
+
+test("2026-11-30-005 AC-17: a budgeted type with no median gives one advisory with each type's own first run and cause, before the score line", async () => {
+  const it = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300 });
+  const ok = "1000 0 0 0.9 b=1,1,1";
+  await step(it, fakeEnv([ok, ok, "1000 0 0 0.9", ok, ok]));
+  const file = record(it);
+  const line =
+    "performance: transfer not measured on http://localhost:3000/ (script, run 3: no resource-summary)";
+  expect(file.advisories).toContain(line);
+  expect(file.advisories.indexOf(line)).toBeLessThan(
+    file.advisories.findIndex((a) => a.startsWith("performance: score")),
+  );
+  expect(file.offences).toEqual([]);
+
+  const mixed = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300, font: 10 });
+  await step(mixed, fakeEnv(["1000 0 0 0.9 b=1,1,absent", ok, "1000 0 0 0.9", ok, ok]));
+  expect(record(mixed).advisories).toContain(
+    "performance: transfer not measured on http://localhost:3000/ (script, run 3: no resource-summary; font, run 1: no font bytes)",
+  );
+});
+
+test("2026-11-30-005 AC-18: budgets the step cannot grade are said, and with no budgets the lines stay those of item 2026-11-30-004", async () => {
+  const stopped = item({ lighthouse: proposed("lighthouse") }, URL1, { script: 300 });
+  expect((await step(stopped, fakeEnv())).lines).toEqual([
+    "performance: not captured (lighthouse proposed; crew profile confirm browser)",
+    "performance: budgets not graded (lighthouse proposed; crew profile confirm browser)",
+  ]);
+  const stoppedBare = item({ lighthouse: proposed("lighthouse") });
+  expect((await step(stoppedBare, fakeEnv())).lines).toEqual([
+    "performance: not captured (lighthouse proposed; crew profile confirm browser)",
+  ]);
+
+  const pages = ["http://localhost:3000/", "http://localhost:3000/b"];
+  const timed = item({ lighthouse: confirmed("lighthouse") }, URL1, { script: 300 });
+  await step(timed, fakeEnv(five("1000 0 0 0.9 b=1,1,1")), {
+    pages,
+    limits: { commandMs: 10_000, totalMs: 0 },
+  });
+  expect(record(timed).advisories).toContain(
+    "performance: not captured on http://localhost:3000/b (time budget; budgets not graded)",
+  );
+  const timedBare = item({ lighthouse: confirmed("lighthouse") });
+  await step(timedBare, fakeEnv(five("1000 0 0 0.9")), {
+    pages,
+    limits: { commandMs: 10_000, totalMs: 0 },
+  });
+  expect(record(timedBare).advisories).toContain(
+    "performance: not captured on http://localhost:3000/b (time budget)",
+  );
+});

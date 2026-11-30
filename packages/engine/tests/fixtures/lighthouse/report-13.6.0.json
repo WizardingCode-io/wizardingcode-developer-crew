@@ -1,0 +1,103 @@
+{
+ "lighthouseVersion": "13.6.0",
+ "requestedUrl": "http://127.0.0.1:8766/",
+ "fetchTime": "2026-11-30T13:58:58.405Z",
+ "categories": {
+  "performance": {
+   "score": 1
+  }
+ },
+ "audits": {
+  "largest-contentful-paint": {
+   "id": "largest-contentful-paint",
+   "numericValue": 751.0084999999999
+  },
+  "cumulative-layout-shift": {
+   "id": "cumulative-layout-shift",
+   "numericValue": 0
+  },
+  "total-blocking-time": {
+   "id": "total-blocking-time",
+   "numericValue": 0
+  },
+  "resource-summary": {
+   "id": "resource-summary",
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "label",
+      "valueType": "text",
+      "label": "Resource Type"
+     },
+     {
+      "key": "requestCount",
+      "valueType": "numeric",
+      "label": "Requests"
+     },
+     {
+      "key": "transferSize",
+      "valueType": "bytes",
+      "label": "Transfer Size"
+     }
+    ],
+    "items": [
+     {
+      "resourceType": "total",
+      "label": "Total",
+      "requestCount": 4,
+      "transferSize": 1004
+     },
+     {
+      "resourceType": "document",
+      "label": "Document",
+      "requestCount": 1,
+      "transferSize": 346
+     },
+     {
+      "resourceType": "image",
+      "label": "Image",
+      "requestCount": 1,
+      "transferSize": 254
+     },
+     {
+      "resourceType": "script",
+      "label": "Script",
+      "requestCount": 1,
+      "transferSize": 206
+     },
+     {
+      "resourceType": "stylesheet",
+      "label": "Stylesheet",
+      "requestCount": 1,
+      "transferSize": 198
+     },
+     {
+      "resourceType": "media",
+      "label": "Media",
+      "requestCount": 0,
+      "transferSize": 0
+     },
+     {
+      "resourceType": "font",
+      "label": "Font",
+      "requestCount": 0,
+      "transferSize": 0
+     },
+     {
+      "resourceType": "other",
+      "label": "Other",
+      "requestCount": 0,
+      "transferSize": 0
+     },
+     {
+      "resourceType": "third-party",
+      "label": "Third-party",
+      "requestCount": 0,
+      "transferSize": 0
+     }
+    ]
+   }
+  }
+ }
+}

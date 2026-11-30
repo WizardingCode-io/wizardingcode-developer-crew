@@ -1461,6 +1461,11 @@ var JUDGEMENT_GATES = [
 function isJudgementGateName(value) {
   return JUDGEMENT_GATES.includes(value);
 }
+var BUDGET_TYPES = ["script", "image", "font"];
+var BUDGET_MAX_KIB = 1048576;
+function validBudget(n) {
+  return typeof n === "number" && Number.isFinite(n) && n > 0 && n <= BUDGET_MAX_KIB;
+}
 var CORE_STACKS = ["node", "php", "python", "go", "rust", "other"];
 var ROUTE_ORDER = ["fast", "standard", "full"];
 var MAIL_PRIORITIES = ["blocker", "high", "normal", "low"];
@@ -13005,6 +13010,7 @@ function mergeProfile(previous, detected, environment = null, browser = null) {
     watch: watchOf(previous),
     ...kept ? { environment: kept } : {},
     ...previous?.ui ? { ui: previous.ui } : {},
+    ...previous?.budgets ? { budgets: previous.budgets } : {},
     ...keptBrowser ? { browser: keptBrowser } : {}
   };
 }
@@ -13650,7 +13656,23 @@ function loadProfile(paths) {
     else
       delete read.data.browser;
   }
+  if (read.data && "budgets" in read.data) {
+    const budgets = budgetsBlock(read.data.budgets);
+    if (budgets)
+      read.data.budgets = budgets;
+    else
+      delete read.data.budgets;
+  }
   return { profile: read.data, tampered: read.tampered };
+}
+function budgetsBlock(value) {
+  const block = {};
+  for (const type of BUDGET_TYPES) {
+    const entry = value?.[type];
+    if (validBudget(entry))
+      block[type] = entry;
+  }
+  return Object.keys(block).length ? block : null;
 }
 function browserBlock(value) {
   const block = {};
@@ -14307,18 +14329,23 @@ async function runLighthouse(options) {
         reason,
         pages: [],
         offences: [],
-        advisories: []
+        advisories: [],
+        budgets: options.profile.budgets ?? null
       });
     } catch {}
-    return notCaptured(reason);
+    return notCaptured(reason, options.profile.budgets);
   }
 }
-function notCaptured(reason) {
+var hasBudgets = (budgets) => !!budgets && BUDGET_TYPES.some((type) => budgets[type] !== undefined);
+function notCaptured(reason, budgets) {
   return {
     status: "not captured",
     reason,
     offence: null,
-    lines: [`performance: not captured (${reason})`],
+    lines: [
+      `performance: not captured (${reason})`,
+      ...hasBudgets(budgets) ? [`performance: budgets not graded (${reason})`] : []
+    ],
     pages: []
   };
 }
@@ -14327,6 +14354,7 @@ async function stepRun(options) {
   const dir = join44(workDir(paths, work.id), AUDIT_DIR);
   const block = profile.browser?.lighthouse;
   const command = block?.command.trim() ?? "";
+  const budgets = profile.budgets ?? null;
   const stop = (reason) => {
     writeRecord(paths, work.id, {
       command: command || null,
@@ -14334,9 +14362,10 @@ async function stepRun(options) {
       reason,
       pages: [],
       offences: [],
-      advisories: []
+      advisories: [],
+      budgets
     });
-    return notCaptured(reason);
+    return notCaptured(reason, budgets);
   };
   sweepFiles(dir, REPORT_FILE);
   if (!block)
@@ -14354,7 +14383,13 @@ async function stepRun(options) {
   mkdirSync8(dir, { recursive: true });
   const pages = [];
   for (const [index, raw] of options.pages.entries()) {
-    const page = { url: safeText(raw), runs: [], median: null, reason: null };
+    const page = {
+      url: safeText(raw),
+      runs: [],
+      median: null,
+      reason: null,
+      transfer: { runs: [], median: null, missing: {} }
+    };
     pages.push(page);
     if (index > 0 && Date.now() > deadline) {
       page.reason = "time budget";
@@ -14394,24 +14429,33 @@ async function stepRun(options) {
         page.reason = runReason(page, k, failure("lighthouse", raw, result));
         break;
       }
-      const values = readReport(file);
-      if (typeof values === "string") {
-        page.reason = runReason(page, k, values);
+      const read = readReport(file);
+      if (typeof read === "string") {
+        page.reason = runReason(page, k, read);
         break;
       }
-      page.runs.push(values);
+      page.runs.push(read.values);
+      page.transfer.runs.push(read.bytes);
+      for (const type of BUDGET_TYPES) {
+        const cause = read.causes[type];
+        if (cause)
+          page.transfer.missing[type] ??= { run: k, cause };
+      }
     }
-    if (page.runs.length === RUNS)
+    if (page.runs.length === RUNS) {
       page.median = medianOf(page.runs);
+      page.transfer.median = bytesMedian(page.transfer.runs);
+    }
   }
-  const { offences, advisories } = grade(pages);
+  const { offences, advisories } = grade(pages, budgets);
   writeRecord(paths, work.id, {
     command,
     status: "captured",
     reason: null,
     pages,
     offences,
-    advisories
+    advisories,
+    budgets
   });
   const head = `performance: captured (${pages.length} page${pages.length === 1 ? "" : "s"}; ${PERFORMANCE_FILE})`;
   return {
@@ -14423,6 +14467,25 @@ async function stepRun(options) {
   };
 }
 var runReason = (page, k, why) => `${page.runs.length} of ${RUNS} runs; run ${k}: ${why}`;
+function readBytes(audits) {
+  const summary = audits["resource-summary"];
+  const items = summary?.details?.items;
+  const bytes = { script: null, image: null, font: null };
+  const causes = {};
+  for (const type of BUDGET_TYPES) {
+    if (!Array.isArray(items)) {
+      causes[type] = "no resource-summary";
+      continue;
+    }
+    const row = items.find((item) => typeof item === "object" && item !== null && !Array.isArray(item) && item.resourceType === type);
+    const size = row?.transferSize;
+    if (typeof size === "number" && Number.isFinite(size) && size >= 0)
+      bytes[type] = size;
+    else
+      causes[type] = `no ${type} bytes`;
+  }
+  return { bytes, causes };
+}
 function readReport(file) {
   if (!existsSync19(file) && !isLink2(file))
     return "no report";
@@ -14452,10 +14515,13 @@ function readReport(file) {
   const categories = report.categories ?? {};
   const score = categories.performance?.score;
   return {
-    lcpMs,
-    cls,
-    tbtMs,
-    score: typeof score === "number" && Number.isFinite(score) ? Math.round(score * 100) : null
+    values: {
+      lcpMs,
+      cls,
+      tbtMs,
+      score: typeof score === "number" && Number.isFinite(score) ? Math.round(score * 100) : null
+    },
+    ...readBytes(audits)
   };
 }
 function isLink2(path) {
@@ -14465,8 +14531,17 @@ function isLink2(path) {
     return false;
   }
 }
+var middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+function bytesMedian(runs) {
+  const median = { script: null, image: null, font: null };
+  for (const type of BUDGET_TYPES) {
+    const values = runs.map((r) => r[type]);
+    if (values.every((v) => v !== null))
+      median[type] = middle(values);
+  }
+  return median;
+}
 function medianOf(runs) {
-  const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
   const scores = runs.map((r) => r.score);
   return {
     lcpMs: middle(runs.map((r) => r.lcpMs)),
@@ -14477,13 +14552,15 @@ function medianOf(runs) {
 }
 var ms = (value) => Math.round(value);
 var cls3 = (value) => Math.round(value * 1000) / 1000;
-function grade(pages) {
+function grade(pages, budgets) {
   const offences = [];
   const advisories = [];
+  const budgeted = hasBudgets(budgets);
   for (const page of pages) {
     const m = page.median;
     if (!m) {
-      advisories.push(`performance: not captured on ${page.url} (${page.reason ?? "no median"})`);
+      const why = page.reason ?? "no median";
+      advisories.push(`performance: not captured on ${page.url} (${why}${budgeted ? "; budgets not graded" : ""})`);
       continue;
     }
     if (m.lcpMs > LIMITS2.lcpMs)
@@ -14492,6 +14569,22 @@ function grade(pages) {
       offences.push(`performance: CLS ${cls3(m.cls)} on ${page.url} (median of 5, limit ${LIMITS2.cls})`);
     if (m.tbtMs > LIMITS2.tbtMs)
       offences.push(`performance: TBT ${ms(m.tbtMs)} ms on ${page.url} (median of 5, limit ${LIMITS2.tbtMs} ms)`);
+    if (hasBudgets(budgets)) {
+      const unmeasured = [];
+      for (const type of BUDGET_TYPES) {
+        const budget = budgets[type];
+        if (budget === undefined)
+          continue;
+        const bytes = page.transfer.median?.[type] ?? null;
+        if (bytes === null) {
+          const missing = page.transfer.missing[type];
+          unmeasured.push(`${type}, run ${missing?.run ?? "?"}: ${missing?.cause ?? `no ${type} bytes`}`);
+        } else if (bytes > budget * 1024)
+          offences.push(`performance: ${type} transfer ${(bytes / 1024).toFixed(1)} KiB on ${page.url} (median of 5, budget ${budget} KiB)`);
+      }
+      if (unmeasured.length)
+        advisories.push(`performance: transfer not measured on ${page.url} (${unmeasured.join("; ")})`);
+    }
     advisories.push(`performance: score ${m.score === null ? "n/a" : m.score} on ${page.url} (median of 5)`);
   }
   return { offences, advisories };
@@ -28137,6 +28230,9 @@ function profileView(env, profile) {
   });
   if (profile.ui)
     lines.push(`  ${uiLine(profile.ui)}`);
+  const budgets = profile.budgets;
+  if (budgets && BUDGET_TYPES.some((t) => budgets[t] !== undefined))
+    lines.push(`  budgets: ${BUDGET_TYPES.filter((t) => budgets[t] !== undefined).map((t) => `${t} ${budgets[t]} KiB`).join(", ")}`);
   if (profile.browser?.devtools)
     lines.push(`  ${shown("browser: devtools", profile.browser.devtools)}`);
   if (profile.browser?.lighthouse)
@@ -30825,6 +30921,34 @@ async function dispatch(parsed, io) {
           by
         });
       }
+      if (sub === "set" && gate?.startsWith("budgets.")) {
+        const type = gate.slice("budgets.".length);
+        const value = cmd ?? "";
+        if (!BUDGET_TYPES.includes(type) || value !== "none" && !(/^\d+(\.\d+)?$/.test(value) && validBudget(Number(value))))
+          return refuse(BUDGET_USAGE);
+        const was = env.profile.budgets?.[type];
+        if (value === "none" && was === undefined)
+          return refuse(`budgets.${type} is not set`);
+        const decided = decisionFlag(parsed, env.policy);
+        if (isOutcome(decided))
+          return decided;
+        const next = { ...env.profile.budgets };
+        if (value === "none")
+          delete next[type];
+        else
+          next[type] = Number(value);
+        if (Object.keys(next).length)
+          env.profile.budgets = next;
+        else
+          delete env.profile.budgets;
+        saveProfile(env.paths, env.profile);
+        const text = value === "none" ? `budgets.${type} removed (was: ${was} KiB)` : `budgets.${type} set: ${value} KiB`;
+        const ungraded = value !== "none" && (env.profile.browser?.lighthouse?.source !== "confirmed" || !env.profile.environment?.url) ? "; not graded until browser.lighthouse is confirmed and environment.url is set" : "";
+        decide(env, "profile", { kind: "profile", text, by: whoDecides(decided) });
+        return ok(`${text}${ungraded} ${decisionText(env.policy, decided)}`, {
+          budgets: env.profile.budgets ?? null
+        });
+      }
       if (sub === "set" && gate?.startsWith("browser.")) {
         const key = gate.slice("browser.".length);
         if (key !== "devtools" && key !== "lighthouse" || !cmd)
@@ -33198,6 +33322,7 @@ function settings(command, args, user) {
   });
 }
 var STACKS = CORE_STACKS;
+var BUDGET_USAGE = "usage: crew profile set budgets.script|budgets.image|budgets.font <KiB above 0, at most 1048576>|none (transfer bytes, KiB = 1024 bytes)";
 var HELP = `crew ${VERSION}
   detect [--refresh]                    build or refresh the project profile
   profile set <gate> "<cmd>" [--target p] [--stack s] [--timeout m]  set a gate command, confirmed in one step (asks the user); m minutes
@@ -33205,6 +33330,7 @@ var HELP = `crew ${VERSION}
   profile confirm [<gate>]              confirm commands the detector only guessed (asks the user)
   profile set environment.<start|health|stop|logs|url|timeout> "<value>"   the project's environment, key by key (asks the user)
   profile confirm environment           confirm the environment the detector proposed (asks the user)
+  profile set budgets.<script|image|font> <KiB>|none   a budget of the e2e gate's Lighthouse step, KiB of transfer graded on the median of five runs; none removes it (asks the user)
   env start | health | stop | status    start the environment (detached, recorded, health awaited), check it, stop what the engine started, say where it stands
   policy accept                         trust the current policy.json after a hand edit (asks the user)
   policy set <key> <value> [--remove]   attendedDecisions prompt|relay, unattendedDecisions wait|count|validator, mail.workspace|name|open|maxConcurrent|maxHops|maxTurns|maxMinutes|maxParties|worktrees, riskPathExclusions "<glob>" (one glob added; --remove takes it out) (asks the user)

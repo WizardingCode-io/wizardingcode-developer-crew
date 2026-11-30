@@ -14528,3 +14528,57 @@ test("2026-11-12-004 AC-9 (finding 209): a task's child on a route with leads re
   expect(JSON.stringify(original)).toContain("unproven: validation of spec by lead-qa");
   expect(JSON.stringify(original)).toContain("validation of spec by lead-security");
 });
+
+const BUDGET_USAGE =
+  "usage: crew profile set budgets.script|budgets.image|budgets.font <KiB above 0, at most 1048576>|none (transfer bytes, KiB = 1024 bytes)";
+
+test("2026-11-30-005 AC-8: crew profile set budgets.<type> records a KiB value, none removes it, crew profile prints the budgets, and every other value or key is refused", async () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const c = io(root);
+  const script = await c.run("profile", "set", "budgets.script", "300");
+  expect(script.code).toBe(0);
+  expect(script.out.startsWith("budgets.script set: 300 KiB")).toBe(true);
+  expect((await c.run("profile", "set", "budgets.image", "0.5")).out).toStartWith(
+    "budgets.image set: 0.5 KiB",
+  );
+  expect((await c.run("profile", "set", "budgets.font", "1048576")).out).toStartWith(
+    "budgets.font set: 1048576 KiB",
+  );
+  const stored = JSON.parse(readFileSync(join(root, ".crew", "profile.json"), "utf8")) as {
+    budgets?: unknown;
+  };
+  expect(stored.budgets).toEqual({ script: 300, image: 0.5, font: 1048576 });
+  await c.run("profile", "set", "browser.lighthouse", "lighthouse");
+  const view = (await c.run("profile")).out;
+  expect(view).toContain("budgets: script 300 KiB, image 0.5 KiB, font 1048576 KiB");
+  expect(view.indexOf("budgets:")).toBeLessThan(view.indexOf("browser: lighthouse"));
+  const removed = await c.run("profile", "set", "budgets.script", "none");
+  expect(removed.out).toStartWith("budgets.script removed (was: 300 KiB)");
+  expect((await c.run("profile")).out).toContain("budgets: image 0.5 KiB, font 1048576 KiB");
+  for (const value of ["300KiB", "0", "-1", "Infinity", "1048577", "1e3"]) {
+    const refused = await c.run("profile", "set", "budgets.image", value);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(BUDGET_USAGE);
+  }
+  const css = await c.run("profile", "set", "budgets.css", "10");
+  expect(css.code).toBe(1);
+  expect(css.err).toContain(BUDGET_USAGE);
+  const notSet = await c.run("profile", "set", "budgets.script", "none");
+  expect(notSet.code).toBe(1);
+  expect(notSet.err).toContain("budgets.script is not set");
+});
+
+test("2026-11-30-005 AC-18 (the set reply): a budget set before browser.lighthouse is confirmed and environment.url is set says it is not graded yet", async () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const c = io(root);
+  const reply = await c.run("profile", "set", "budgets.script", "300");
+  expect(reply.code).toBe(0);
+  expect(reply.out).toContain(
+    "; not graded until browser.lighthouse is confirmed and environment.url is set",
+  );
+  await c.run("profile", "set", "browser.lighthouse", "lighthouse");
+  await c.run("profile", "set", "environment.url", "http://localhost:3000/");
+  expect((await c.run("profile", "set", "budgets.script", "200")).out).not.toContain(
+    "not graded until",
+  );
+});

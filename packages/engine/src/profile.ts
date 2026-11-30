@@ -3,7 +3,13 @@ import { detectProfile, profileChanges } from "./detect/index.ts";
 import { packRules } from "./packs.ts";
 import type { CrewPaths } from "./paths.ts";
 import { readProtectedJson, writeProtectedJson } from "./store.ts";
-import type { GateCommand, Profile } from "./types.ts";
+import {
+  BUDGET_TYPES,
+  type Budgets,
+  type GateCommand,
+  type Profile,
+  validBudget,
+} from "./types.ts";
 
 export function profilePath(paths: CrewPaths): string {
   return join(paths.crewDir, "profile.json");
@@ -18,7 +24,23 @@ export function loadProfile(paths: CrewPaths): { profile: Profile | null; tamper
     if (browser) read.data.browser = browser;
     else delete read.data.browser;
   }
+  // The budgets (item 2026-11-30-005) likewise: a known type holding a valid value, nothing else.
+  if (read.data && "budgets" in read.data) {
+    const budgets = budgetsBlock(read.data.budgets);
+    if (budgets) read.data.budgets = budgets;
+    else delete read.data.budgets;
+  }
   return { profile: read.data, tampered: read.tampered };
+}
+
+/** The budgets block's types that hold a valid number of KiB; null when none does. */
+function budgetsBlock(value: unknown): Budgets | null {
+  const block: Budgets = {};
+  for (const type of BUDGET_TYPES) {
+    const entry = (value as Record<string, unknown> | null)?.[type];
+    if (validBudget(entry)) block[type] = entry;
+  }
+  return Object.keys(block).length ? block : null;
 }
 
 /** The browser block's keys that hold a command with a known source; null when none does. */

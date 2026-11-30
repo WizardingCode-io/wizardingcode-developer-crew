@@ -255,6 +255,8 @@ export function mergeProfile(
     ...(kept ? { environment: kept } : {}),
     // The ui block is the person's (SP9 Task 3): it outlives the detection as the environment does.
     ...(previous?.ui ? { ui: previous.ui } : {}),
+    // The budgets are the person's (item 2026-11-30-005): they outlive the detection as the ui block does.
+    ...(previous?.budgets ? { budgets: previous.budgets } : {}),
     // The deep audit's block (SP9 Task 7): a confirmed one outlives the detection, a proposed one follows it.
     ...(keptBrowser ? { browser: keptBrowser } : {}),
   };
