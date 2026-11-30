@@ -1532,6 +1532,17 @@ var DEFAULT_VERIFY_ASKS = [
   "triage",
   "knowledge"
 ];
+var RESEARCH_WINDOWS = {
+  code: null,
+  documentation: 1,
+  news: 1,
+  practice: 24,
+  market: 3,
+  flows: 3,
+  voice: 18,
+  academic: 12
+};
+var RESEARCH_KINDS = Object.keys(RESEARCH_WINDOWS);
 
 // packages/engine/src/classify.ts
 var WORK_TYPES = {
@@ -26186,13 +26197,56 @@ function latestPlan(userDir, workspace) {
   }).at(-1);
   return last ? { path: join73(dir, last), date: last.slice(0, 10) } : null;
 }
-function entryLine(e) {
-  return `${e.id} · ${e.kind} · "${e.title}" · ${e.workspace ?? "alone"} · ${e.confidential === false ? "unmarked" : "marked"} · confirmed ${e.confirmedBy.length}, contradicted ${e.contradictedBy.length}`;
+var todayUtc = () => nowIso().slice(0, 10);
+function validDay(value) {
+  const match = value === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match)
+    return null;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? { y, m, d } : null;
 }
-function entryText(e) {
+function windowEnd(day, months) {
+  const total = day.y * 12 + (day.m - 1) + months;
+  const y = Math.floor(total / 12);
+  const m = total % 12 + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${y}-${pad(m)}-${pad(Math.min(day.d, last))}`;
+}
+function oldness(e, today = todayUtc()) {
+  const research = e.research;
+  if (!research || research.windowMonths === null)
+    return null;
+  const day = validDay(research.accessed);
+  if (!day)
+    return { old: true, accessed: null, windowMonths: research.windowMonths };
+  return {
+    old: today > windowEnd(day, research.windowMonths),
+    accessed: research.accessed,
+    windowMonths: research.windowMonths
+  };
+}
+function entryLine(e, today = todayUtc()) {
+  const age = oldness(e, today);
+  const old = !age?.old ? "" : age.accessed === null ? " · old (accessed unknown)" : ` · old (accessed ${age.accessed}, window ${age.windowMonths} months)`;
+  return `${e.id} · ${e.kind} · "${e.title}" · ${e.workspace ?? "alone"} · ${e.confidential === false ? "unmarked" : "marked"} · confirmed ${e.confirmedBy.length}, contradicted ${e.contradictedBy.length}${old}`;
+}
+function researchLine(e, today) {
+  const research = e.research;
+  if (!research)
+    return null;
+  const age = oldness(e, today);
+  const accessed = age ? age.accessed ?? "unknown" : research.accessed ?? "unknown";
+  const window = research.windowMonths === null ? "window none" : `window ${research.windowMonths} months`;
+  return `research: ${research.kind} · accessed ${accessed} · ${window}${age?.old ? ", old" : ""}`;
+}
+function entryText(e, today = todayUtc()) {
   const refs = (list) => list.length ? list.map((r) => `${r.item ?? "no item"} (${r.project}, ${r.at.slice(0, 10)})${r.reason ? `: ${r.reason}` : ""}`).join("; ") : "none";
+  const research = researchLine(e, today);
   return [
-    entryLine(e),
+    entryLine(e, today),
+    ...research ? [research] : [],
     `project: ${e.project} (${e.projectRoot})`,
     `item: ${e.item ?? "-"} · commit: ${e.commit ?? "-"} · source: ${e.source ?? "-"}`,
     `stacks: ${e.stacks.join(", ") || "-"} · paths: ${e.paths.join(", ") || "-"} · words: ${e.words.join(", ") || "-"}`,
@@ -26278,7 +26332,7 @@ function jevWord(mark) {
     return mark.noul === null ? `unverified (${mark.reason ?? "no answer"})` : `unverified ${mark.noul}`;
   return `${mark.verdict} ${mark.noul}`;
 }
-function knowledgeText(id, hits, unreadable) {
+function knowledgeText(id, hits, unreadable, today = todayUtc()) {
   const lines = [`# Knowledge for ${id}`, ""];
   if (unreadable)
     lines.push(`- none (base unreadable: ${unreadable})`);
@@ -26286,7 +26340,7 @@ function knowledgeText(id, hits, unreadable) {
     lines.push("- none");
   else
     for (const h of hits)
-      lines.push(`- ${h.entry.id} · ${h.entry.kind} · "${h.entry.title}" · ${h.entry.workspace ?? "alone"} · ${h.reasons.join(", ")} · ${jevWord(h.jev)}`);
+      lines.push(`- ${h.entry.id} · ${h.entry.kind} · "${h.entry.title}" · ${h.entry.workspace ?? "alone"} · ${h.reasons.join(", ")} · ${jevWord(h.jev)}${oldness(h.entry, today)?.old ? " · old: research again before relying on it" : ""}`);
   return `${lines.join(`
 `)}
 `;
@@ -26325,7 +26379,7 @@ var SOURCE = {
   general: "general",
   "harness-lesson": "the improvement run's record"
 };
-function draftsOf(paths, work, profile, policy, scope) {
+function draftsOf(paths, work, profile, policy, scope, researchKind) {
   const dir = workDir(paths, work.id);
   const base = {
     workspace: scope.workspace,
@@ -26342,7 +26396,7 @@ function draftsOf(paths, work, profile, policy, scope) {
   const head = gitHead(paths.root);
   const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
   if (kindOfItem(work) === "research") {
-    const draft = researchDraft(dir, work, { ...base, commit }, skipped);
+    const draft = researchDraft(dir, work, { ...base, commit }, skipped, researchKind);
     return { drafts: [draft], skipped };
   }
   const problem = section(readText(join74(dir, "spec.md")), "Problem");
@@ -26436,7 +26490,7 @@ function draftsOf(paths, work, profile, policy, scope) {
   }
   return { drafts, skipped };
 }
-function researchDraft(dir, work, base, skipped) {
+function researchDraft(dir, work, base, skipped, researchKind) {
   const parsed = parseAnswer(readText(join74(dir, "answer.md")) ?? "");
   const bullets = bulletsOf(parsed, "Answer");
   const researcher = readText(join74(dir, "conclave", "researcher.md")) ?? "";
@@ -26480,7 +26534,14 @@ function researchDraft(dir, work, base, skipped) {
     title: work.title,
     confidential: true,
     words: words(`${work.title} ${text}`),
-    text
+    text,
+    ...researchKind ? {
+      research: {
+        kind: researchKind,
+        accessed: accessed === "unknown" ? null : accessed,
+        windowMonths: RESEARCH_WINDOWS[researchKind]
+      }
+    } : {}
   };
 }
 function commonWords(entries) {
@@ -26546,7 +26607,7 @@ function learnItem(paths, work, profile, policy, mail, proven, options = {}) {
 `) };
   const dir = workDir(paths, work.id);
   const scope = scopeOf(paths, mail.self);
-  const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope);
+  const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope, options.researchKind);
   const secret = scanDrafts(drafts, kindOfItem(work) === "research" ? { "validated-solution": "answer.md" } : {});
   if (secret)
     return { refused: secret };
@@ -32035,10 +32096,18 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
       if (isOutcome(opened))
         return opened;
       const confirm = typeof parsed.flags.confirm === "string" ? parsed.flags.confirm : undefined;
+      const kindFlag = parsed.flags["research-kind"];
+      let researchKind;
+      if (kindOfItem(opened.work) === "research") {
+        if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag))
+          return refuse(`usage: crew learn <id> --research-kind ${RESEARCH_KINDS.join("|")}`);
+        researchKind = kindFlag;
+      } else if (kindFlag !== undefined)
+        return refuse("--research-kind is for a research item");
       const current = assess(env.paths, opened.work, env.profile, env.policy, opened.tampered);
       const recorded = loadEvidence(env.paths, opened.work.id);
       const verdict = current.verdict === "proven" || recorded.tampered ? current.verdict : recorded.evidence.verdict;
-      const outcome = learnItem(env.paths, opened.work, env.profile, env.policy, env.mail, verdict === "proven", { confirm, unproven: current.unproven });
+      const outcome = learnItem(env.paths, opened.work, env.profile, env.policy, env.mail, verdict === "proven", { confirm, unproven: current.unproven, ...researchKind ? { researchKind } : {} });
       if ("refused" in outcome)
         return refuse(outcome.refused);
       saveWork(env.paths, opened.work);
@@ -32786,7 +32855,7 @@ test-first not credited: ${out.uncredited}` : "";
         if (kindFlag !== undefined && !KNOWLEDGE_KINDS.includes(kindFlag))
           return refuse(`unknown kind ${String(kindFlag)}: one of ${KNOWLEDGE_KINDS.join(", ")}`);
         const entries = (read.base?.entries ?? []).filter((e) => visibleTo(e, scope) && (kindFlag === undefined ? e.kind !== HARNESS_LESSON : e.kind === kindFlag));
-        const text = entries.length ? entries.map(entryLine).join(`
+        const text = entries.length ? entries.map((e) => entryLine(e)).join(`
 `) : unreadable ? `none (the knowledge base cannot be read: ${unreadable})` : "none";
         return ok(text, { entries, ...unreadable ? { unreadable } : {} });
       }
@@ -33623,7 +33692,7 @@ var HELP = `crew ${VERSION}
   knowledge add --kind general|documentation --title "<t>" --file <path> [--source <url>]   a person's material, from the project's own tree, marked
   knowledge lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low   the improvement loop's lesson about the crew, its run's record as evidence; read in this repository alone (ADR 0013)
   knowledge contradict K-n --reason "<why>" [--item <id>]   dispute an entry (recorded); knowledge unmark K-n   a person removes a mark (asks the user; never with --mode or --validator)
-  learn <id> [--confirm K-n]           the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed
+  learn <id> [--confirm K-n] [--research-kind <kind>]   the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed; a research item names its kind (code, documentation, news, practice, market, flows, voice, academic), which sets its entry's freshness window
   pack add <path> | remove <name> | list | show <name> | files checklists <kind> [--item <id>] | files checklists none --reason "<why>" | files knowledge <key> | files knowledge --item <id> | sync   the packs the engine serves; the gap round's checklists read and recorded (references/packs.md)
   runtime list | install <name> [--scope project|user] | remove <name> [--scope project|user] | check <name> [--scope project|user]   the runtime adapters: the table, a runtime's hook configuration merged in with the skill and the agents, crew's entries and files taken out again, and the configuration read back with the guarantee table (references/runtimes.md)
   skip <id> <step> --reason "<text>"    record a skip of a tdd step, a gate or a judgement gate (asks the user; --mode as for approve)

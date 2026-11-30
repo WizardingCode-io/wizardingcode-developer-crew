@@ -501,6 +501,8 @@ import {
   PHASE_ORDER,
   partyLabel,
   type QuestionRecord,
+  RESEARCH_KINDS,
+  type ResearchKind,
   VALIDATOR_RULES,
   validBudget,
 } from "./types.ts";
@@ -6028,6 +6030,14 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const opened = openForChange(env, args[0]);
       if (isOutcome(opened)) return opened;
       const confirm = typeof parsed.flags.confirm === "string" ? parsed.flags.confirm : undefined;
+      // A research entry's kind (item 2026-11-30-008): required on a research item, refused elsewhere.
+      const kindFlag = parsed.flags["research-kind"];
+      let researchKind: ResearchKind | undefined;
+      if (kindOfItem(opened.work) === "research") {
+        if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag as ResearchKind))
+          return refuse(`usage: crew learn <id> --research-kind ${RESEARCH_KINDS.join("|")}`);
+        researchKind = kindFlag as ResearchKind;
+      } else if (kindFlag !== undefined) return refuse("--research-kind is for a research item");
       const current = assess(env.paths, opened.work, env.profile, env.policy, opened.tampered);
       const recorded = loadEvidence(env.paths, opened.work.id);
       const verdict =
@@ -6041,7 +6051,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         env.policy,
         env.mail,
         verdict === "proven",
-        { confirm, unproven: current.unproven },
+        { confirm, unproven: current.unproven, ...(researchKind ? { researchKind } : {}) },
       );
       if ("refused" in outcome) return refuse(outcome.refused);
       saveWork(env.paths, opened.work);
@@ -7083,7 +7093,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
             (kindFlag === undefined ? e.kind !== HARNESS_LESSON : e.kind === kindFlag),
         );
         const text = entries.length
-          ? entries.map(entryLine).join("\n")
+          ? entries.map((e) => entryLine(e)).join("\n")
           : unreadable
             ? `none (the knowledge base cannot be read: ${unreadable})`
             : "none";
@@ -8052,7 +8062,7 @@ const HELP = `crew ${VERSION}
   knowledge add --kind general|documentation --title "<t>" --file <path> [--source <url>]   a person's material, from the project's own tree, marked
   knowledge lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low   the improvement loop's lesson about the crew, its run's record as evidence; read in this repository alone (ADR 0013)
   knowledge contradict K-n --reason "<why>" [--item <id>]   dispute an entry (recorded); knowledge unmark K-n   a person removes a mark (asks the user; never with --mode or --validator)
-  learn <id> [--confirm K-n]           the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed
+  learn <id> [--confirm K-n] [--research-kind <kind>]   the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed; a research item names its kind (code, documentation, news, practice, market, flows, voice, academic), which sets its entry's freshness window
   pack add <path> | remove <name> | list | show <name> | files checklists <kind> [--item <id>] | files checklists none --reason "<why>" | files knowledge <key> | files knowledge --item <id> | sync   the packs the engine serves; the gap round's checklists read and recorded (references/packs.md)
   runtime list | install <name> [--scope project|user] | remove <name> [--scope project|user] | check <name> [--scope project|user]   the runtime adapters: the table, a runtime's hook configuration merged in with the skill and the agents, crew's entries and files taken out again, and the configuration read back with the guarantee table (references/runtimes.md)
   skip <id> <step> --reason "<text>"    record a skip of a tdd step, a gate or a judgement gate (asks the user; --mode as for approve)

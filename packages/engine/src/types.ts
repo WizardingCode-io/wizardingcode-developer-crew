@@ -1234,6 +1234,8 @@ export interface KnowledgeEntry {
   contradictedBy: KnowledgeRef[];
   /** A `harness-lesson`'s proposal and confidence; absent on every other kind. */
   harness?: HarnessLessonMark;
+  /** A research item's entry (item 2026-11-30-008): its kind, its access date (`YYYY-MM-DD`, null when unknown) and its kind's window. */
+  research?: { kind: ResearchKind; accessed: string | null; windowMonths: number | null };
 }
 
 export interface KnowledgeBase {
@@ -1241,6 +1243,32 @@ export interface KnowledgeBase {
   next: number;
   entries: KnowledgeEntry[];
 }
+
+/** The eight kinds of research (the researchers' definition, section 2). */
+export type ResearchKind =
+  | "code"
+  | "documentation"
+  | "news"
+  | "practice"
+  | "market"
+  | "flows"
+  | "voice"
+  | "academic";
+/**
+ * Each kind's freshness window in months, null for none (the user's D-1 of 2026-11-30, item
+ * 2026-11-30-008, mapped from BMad Deep Recon's type packs at e435a22): past it an entry is old.
+ */
+export const RESEARCH_WINDOWS: Readonly<Record<ResearchKind, number | null>> = {
+  code: null,
+  documentation: 1,
+  news: 1,
+  practice: 24,
+  market: 3,
+  flows: 3,
+  voice: 18,
+  academic: 12,
+};
+export const RESEARCH_KINDS = Object.keys(RESEARCH_WINDOWS) as ResearchKind[];
 
 /** What `addEntry` takes: an entry without what the base gives it. */
 export type KnowledgeDraft = Omit<

@@ -23,7 +23,16 @@ import { type CrewPaths, workDir } from "./paths.ts";
 import { factIdsByLine, parseFacts, urlRefusal } from "./research.ts";
 import { bulletsOf, parseAnswer, questionOf } from "./research-answer.ts";
 import { scanText } from "./secrets.ts";
-import type { KnowledgeDraft, KnowledgeEntry, Policy, Profile, Stack, WorkItem } from "./types.ts";
+import {
+  type KnowledgeDraft,
+  type KnowledgeEntry,
+  type Policy,
+  type Profile,
+  RESEARCH_WINDOWS,
+  type ResearchKind,
+  type Stack,
+  type WorkItem,
+} from "./types.ts";
 import { kindOfItem, notProvenLines } from "./work.ts";
 
 export interface LearnOutcome {
@@ -77,6 +86,8 @@ export function draftsOf(
   profile: Profile,
   policy: Policy,
   scope: KnowledgeScope,
+  /** A research item's kind (item 2026-11-30-008): its entry records it with its access date and window. */
+  researchKind?: ResearchKind,
 ): { drafts: KnowledgeDraft[]; skipped: string[] } {
   const dir = workDir(paths, work.id);
   const base = {
@@ -95,7 +106,7 @@ export function draftsOf(
   const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
   // A research item's one entry: its question, its answer and its sources with their access dates.
   if (kindOfItem(work) === "research") {
-    const draft = researchDraft(dir, work, { ...base, commit }, skipped);
+    const draft = researchDraft(dir, work, { ...base, commit }, skipped, researchKind);
     return { drafts: [draft], skipped };
   }
   // The validated solution: the spec's problem and the criteria, the files the item changed.
@@ -204,6 +215,7 @@ function researchDraft(
   work: WorkItem,
   base: Omit<KnowledgeDraft, "kind" | "title" | "confidential" | "words" | "text">,
   skipped: string[],
+  researchKind?: ResearchKind,
 ): KnowledgeDraft {
   const parsed = parseAnswer(readText(join(dir, "answer.md")) ?? "");
   const bullets = bulletsOf(parsed, "Answer");
@@ -249,6 +261,16 @@ function researchDraft(
     confidential: true,
     words: words(`${work.title} ${text}`),
     text,
+    // The field holds null where the text says "unknown": the verification gave no date.
+    ...(researchKind
+      ? {
+          research: {
+            kind: researchKind,
+            accessed: accessed === "unknown" ? null : accessed,
+            windowMonths: RESEARCH_WINDOWS[researchKind],
+          },
+        }
+      : {}),
   };
 }
 
@@ -339,7 +361,7 @@ export function learnItem(
   mail: MailContext,
   proven: boolean,
   /** `unproven`: the verdict's reasons when it is not proven, named in the refusal as the guard into Learn names them. */
-  options: { confirm?: string; unproven?: readonly string[] } = {},
+  options: { confirm?: string; unproven?: readonly string[]; researchKind?: ResearchKind } = {},
 ): LearnOutcome | { refused: string } {
   if (work.phase !== "learn")
     return { refused: `crew learn runs in the learn phase: crew phase ${work.id} next first` };
@@ -351,7 +373,7 @@ export function learnItem(
   if (!proven) return { refused: notProvenLines(work.id, options.unproven ?? []).join("\n") };
   const dir = workDir(paths, work.id);
   const scope = scopeOf(paths, mail.self);
-  const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope);
+  const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope, options.researchKind);
   // A research item's entry is built from its answer (item 2026-11-29-001), not from a spec.
   const secret = scanDrafts(
     drafts,

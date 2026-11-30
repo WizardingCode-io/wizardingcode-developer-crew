@@ -504,13 +504,75 @@ export function latestPlan(
   return last ? { path: join(dir, last), date: last.slice(0, 10) } : null;
 }
 
-/** One entry on one line, as `crew knowledge list` prints it. */
-export function entryLine(e: KnowledgeEntry): string {
-  return `${e.id} · ${e.kind} · "${e.title}" · ${e.workspace ?? "alone"} · ${e.confidential === false ? "unmarked" : "marked"} · confirmed ${e.confirmedBy.length}, contradicted ${e.contradictedBy.length}`;
+/** Today as `YYYY-MM-DD` in UTC: the day a freshness window is read against. */
+const todayUtc = (): string => nowIso().slice(0, 10);
+
+/** A `YYYY-MM-DD` date that names a real day; anything else (a base edited by hand) is null, read as unknown. */
+function validDay(value: string | null): { y: number; m: number; d: number } | null {
+  const match = value === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  // Built back and compared, so a day the month lacks (2026-02-30) is refused, not rolled over.
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
+    ? { y, m, d }
+    : null;
+}
+
+/** The day a window ends: the access day plus the window's months, clamped to the target month's last day. */
+function windowEnd(day: { y: number; m: number; d: number }, months: number): string {
+  const total = day.y * 12 + (day.m - 1) + months;
+  const y = Math.floor(total / 12);
+  const m = (total % 12) + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${y}-${pad(m)}-${pad(Math.min(day.d, last))}`;
+}
+
+/**
+ * Whether a research entry is past its kind's window (item 2026-11-30-008): null where the entry
+ * has no research record or its kind no window; old where its access date is unknown or not a real
+ * day, or where `today` is after the window's end.
+ */
+export function oldness(
+  e: KnowledgeEntry,
+  today: string = todayUtc(),
+): { old: boolean; accessed: string | null; windowMonths: number } | null {
+  const research = e.research;
+  if (!research || research.windowMonths === null) return null;
+  const day = validDay(research.accessed);
+  if (!day) return { old: true, accessed: null, windowMonths: research.windowMonths };
+  return {
+    old: today > windowEnd(day, research.windowMonths),
+    accessed: research.accessed,
+    windowMonths: research.windowMonths,
+  };
+}
+
+/** One entry on one line, as `crew knowledge list` prints it, an old research entry marked. */
+export function entryLine(e: KnowledgeEntry, today: string = todayUtc()): string {
+  const age = oldness(e, today);
+  const old = !age?.old
+    ? ""
+    : age.accessed === null
+      ? " · old (accessed unknown)"
+      : ` · old (accessed ${age.accessed}, window ${age.windowMonths} months)`;
+  return `${e.id} · ${e.kind} · "${e.title}" · ${e.workspace ?? "alone"} · ${e.confidential === false ? "unmarked" : "marked"} · confirmed ${e.confirmedBy.length}, contradicted ${e.contradictedBy.length}${old}`;
+}
+
+/** A research entry's line in `crew knowledge show`: its kind, its access date and its window. */
+function researchLine(e: KnowledgeEntry, today: string): string | null {
+  const research = e.research;
+  if (!research) return null;
+  const age = oldness(e, today);
+  const accessed = age ? (age.accessed ?? "unknown") : (research.accessed ?? "unknown");
+  const window =
+    research.windowMonths === null ? "window none" : `window ${research.windowMonths} months`;
+  return `research: ${research.kind} · accessed ${accessed} · ${window}${age?.old ? ", old" : ""}`;
 }
 
 /** One entry in full, every field then the text, as `crew knowledge show` prints it. */
-export function entryText(e: KnowledgeEntry): string {
+export function entryText(e: KnowledgeEntry, today: string = todayUtc()): string {
   const refs = (list: KnowledgeEntry["confirmedBy"]) =>
     list.length
       ? list
@@ -520,8 +582,10 @@ export function entryText(e: KnowledgeEntry): string {
           )
           .join("; ")
       : "none";
+  const research = researchLine(e, today);
   return [
-    entryLine(e),
+    entryLine(e, today),
+    ...(research ? [research] : []),
     `project: ${e.project} (${e.projectRoot})`,
     `item: ${e.item ?? "-"} · commit: ${e.commit ?? "-"} · source: ${e.source ?? "-"}`,
     `stacks: ${e.stacks.join(", ") || "-"} · paths: ${e.paths.join(", ") || "-"} · words: ${e.words.join(", ") || "-"}`,
@@ -645,6 +709,7 @@ export function knowledgeText(
   id: string,
   hits: readonly RankedHit[],
   unreadable: string | null,
+  today: string = todayUtc(),
 ): string {
   const lines = [`# Knowledge for ${id}`, ""];
   if (unreadable) lines.push(`- none (base unreadable: ${unreadable})`);
@@ -652,7 +717,7 @@ export function knowledgeText(
   else
     for (const h of hits)
       lines.push(
-        `- ${h.entry.id} · ${h.entry.kind} · "${h.entry.title}" · ${h.entry.workspace ?? "alone"} · ${h.reasons.join(", ")} · ${jevWord(h.jev)}`,
+        `- ${h.entry.id} · ${h.entry.kind} · "${h.entry.title}" · ${h.entry.workspace ?? "alone"} · ${h.reasons.join(", ")} · ${jevWord(h.jev)}${oldness(h.entry, today)?.old ? " · old: research again before relying on it" : ""}`,
       );
   return `${lines.join("\n")}\n`;
 }
