@@ -73,6 +73,8 @@ const DATA_ACTING: [string, string][] = [
   ["mariadb x", "mariadb"],
   ["sqlite3 x", "sqlite3"],
   ["duckdb -f x", "duckdb -f"],
+  ["mongosh -f x", "mongosh -f"],
+  ["redis-cli flushall", "redis-cli"],
 ];
 
 /** Every acting form of every row: the command line and the text it gives. */
@@ -312,6 +314,10 @@ test("AC-10: every valued option of every row takes its value with it", () => {
     sqlx: "--database-url",
     pgroll: "--postgres-url",
     sqlite3: "-escape -heap -maxsize -mmap -newline -nonce -nullvalue -separator -vfs",
+    mongosh:
+      "--host --port --apiVersion --tlsCertificateKeyFile --tlsCertificateKeyFilePassword --tlsCAFile --tlsCRLFile --tlsCertificateSelector --tlsDisabledProtocols --authenticationDatabase --authenticationMechanism --gssapiServiceName --sspiHostnameCanonicalization --sspiRealmOverride --oidcFlows --oidcRedirectUri --oidcRedirectUrl --browser --password -p --username -u --cryptSharedLibPath --csfleLibraryPath --awsAccessKeyId --awsSecretAccessKey --awsSessionToken --awsIamSessionToken --keyVaultNamespace --kmsURL --locale --db --jsContext",
+    "redis-cli":
+      "-h -p -t -s -a --user --pass -u -r -i -n -d -D -X --sni --cacert --cacertdir --cert --key --tls-ciphers --tls-ciphersuites --show-pushes --pipe-timeout --memkeys-samples --keystats-samples --cursor --top --pattern --count --quoted-pattern --intrinsic-latency --rdb --functions-rdb --eval --cluster --lru-test",
     duckdb: "-newline -nullvalue -separator -storage-version",
   };
   expect(m.ACTING_TOOLS.filter((row) => row.valued.length).map((row) => row.names[0])).toEqual(
@@ -394,7 +400,7 @@ test("AC-10: the table's rows are well formed, and each name has an acting line"
       expect([name, ACTING.some(([line]) => words(line)[0] === name)]).toEqual([name, true]);
     }
   }
-  expect(m.ACTING_TOOLS).toHaveLength(68);
+  expect(m.ACTING_TOOLS).toHaveLength(70);
 });
 
 test("AC-14: a verb that cannot be read, at a position the row reads", () => {
@@ -726,6 +732,7 @@ test("AC-21: the ADR says the rule and its twelve limits, and rule 2 names the k
     "## Amendment of 2026-11-27 (item 2026-11-27-002)",
     "## Amendment of 2026-11-27 (item 2026-11-27-003)",
     "## Amendment of 2026-11-27 (item 2026-11-27-004)",
+    "## Amendment of 2026-11-30 (item 2026-11-30-006)",
   ]);
   const section = (heading: string) => (adr.split(`${heading}\n`)[1] ?? "").split("\n## ")[0] ?? "";
   expect(section("## Decision")).toContain("not read on a page");

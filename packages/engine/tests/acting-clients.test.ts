@@ -369,7 +369,8 @@ test(`${ITEM} AC-13: ADR 0026 ends with this item's amendment, and the table's c
     "utf8",
   );
   const heading = "## Amendment of 2026-11-27 (item 2026-11-27-004)";
-  expect(adr.match(/^## .*$/gm)?.at(-1)).toBe(heading);
+  // Found by its heading: a later amendment (item 2026-11-30-006) follows it.
+  expect(adr.match(/^## .*$/gm)).toContain(heading);
   const part = adr.slice(adr.indexOf(heading));
   for (const said of [
     // the four rows and every option of the table
@@ -529,4 +530,288 @@ test(`${ITEM} AC-13: ADR 0026 ends with this item's amendment, and the table's c
   );
   const comment = source.slice(0, source.indexOf("export interface ActingTool"));
   expect(comment).toContain("`client` is a database client's row");
+});
+
+// Item 2026-11-30-006: mongosh and redis-cli, read as their own parsers read them.
+const ITEM6 = "2026-11-30-006";
+const MONGO_READ = '"db.orders.find({status: 1}).limit(5)"';
+
+test(`${ITEM6} AC-6: mongosh acts unless the line shows a read`, () => {
+  acts([
+    ["mongosh", "mongosh"],
+    ["mongosh shop", "mongosh"],
+    ["mongosh mongodb://h/shop", "mongosh"],
+    ["mongosh --host h --port 27017", "mongosh"],
+    ["mongosh --file seed.js", "mongosh --file"],
+    ["mongosh shop -f seed.js", "mongosh -f"],
+    [`mongosh shop --eval ${MONGO_READ} --shell`, "mongosh --shell"],
+    ["mongosh seed.js", "mongosh"],
+    ["mongosh shop seed.js", "mongosh"],
+    ["mongosh mongodb://h/shop seed.mongodb", "mongosh"],
+    ["mongosh --nodb seed", "mongosh"],
+    ['mongosh shop --eval "db.orders.deleteMany({})"', "mongosh --eval"],
+    [`mongosh shop --eval ${MONGO_READ} --eval "db.orders.drop()"`, "mongosh --eval"],
+    // option words the row does not know as written
+    [`mongosh -f=cleanup --eval ${MONGO_READ}`, "mongosh"],
+    [`mongosh -pf cleanup --eval ${MONGO_READ}`, "mongosh"],
+    [`mongosh -f./cleanup --eval ${MONGO_READ}`, "mongosh"],
+    [`mongosh shop --eval ${MONGO_READ} -- cleanup`, "mongosh"],
+    [`mongosh --unknownOption --eval ${MONGO_READ}`, "mongosh"],
+    // an option that shows and leaves, or --nodb, written with a value
+    ['mongosh shop --version=false --eval "db.orders.deleteMany({})"', "mongosh"],
+    ['mongosh shop --help=false --eval "db.orders.drop()"', "mongosh"],
+    [`mongosh --nodb=true cleanup --eval ${MONGO_READ}`, "mongosh"],
+    ["mongosh --nodb=false shop seed.js", "mongosh"],
+    // a valued option followed by a dash word takes no value
+    [`mongosh -p -f cleanup --eval ${MONGO_READ}`, "mongosh -f"],
+  ]);
+  passes([
+    `mongosh shop --eval ${MONGO_READ}`,
+    `mongosh mongodb://h/shop --quiet --json=relaxed --eval ${MONGO_READ}`,
+    `mongosh --host h -u ana -p secret --authenticationDatabase admin --eval ${MONGO_READ}`,
+    `mongosh --port=27017 --eval "show collections" --eval "db.orders.countDocuments()"`,
+    "mongosh --help",
+    "mongosh -h",
+    "mongosh --version",
+    "mongosh --build-info",
+  ]);
+  expect(actingOf(words(`mongosh shop --eval ${MONGO_READ}`), true)).toBe(
+    "mongosh with a verb the guard cannot read",
+  );
+});
+
+test(`${ITEM6} AC-7: a mongosh statement is a read only in the closed grammar`, () => {
+  const line = (s: string) => `mongosh shop --eval "${s}"`;
+  passes(
+    [
+      "show dbs",
+      "show collections",
+      "use shop",
+      "db.orders.find()",
+      "db.orders.find({status: 'paid'}).sort({at: -1}).limit(10).toArray()",
+      "db.orders.findOne({id: 3})",
+      "db.orders.countDocuments({})",
+      "db.orders.estimatedDocumentCount()",
+      "db.orders.distinct('status')",
+      "db.orders.getIndexes()",
+      "db.getCollectionNames()",
+      "db.getCollection('orders').find().pretty()",
+      "db.getSiblingDB('shop').orders.count()",
+      "db.stats(); db.version(); db.serverStatus()",
+      "db.hello()",
+    ].map(line),
+  );
+  acts(
+    [
+      "db.orders.insertOne({a: 1})",
+      "db.orders.updateMany({}, {})",
+      "db.orders.find().forEach(printjson)",
+      "db.orders.find().map(d => d)",
+      "db.orders.find(function () {})",
+      "db.orders.find(new Date)",
+      "db.orders.aggregate([])",
+      "db.orders.find({a: '\\\\x24gt'})",
+      "db.orders.find({a: {$gt: 1}})",
+      "db.orders.find(); db.orders.drop()",
+      "db.dropDatabase()",
+      "db.orders.find(g(1))",
+      "printjson(db.orders.find())",
+      "show dbs; db.orders.remove({})",
+    ].map((s) => [line(s), "mongosh --eval"] as [string, string]),
+  );
+});
+
+const REDIS_READS = [
+  "redis-cli get k",
+  "redis-cli GET k",
+  "redis-cli -n 2 hgetall h",
+  "redis-cli -h host -p 6380 -a secret --user ana mget a b",
+  "redis-cli -x get k",
+  "redis-cli -a -x get k",
+  "redis-cli -a -X get del key get",
+  "redis-cli -r 3 -i 1 info",
+  "redis-cli config get maxmemory",
+  "redis-cli CLIENT LIST",
+  "redis-cli object encoding k",
+  "redis-cli memory usage k",
+  "redis-cli ping",
+  "redis-cli --raw keys 'a*'",
+  "redis-cli --scan --pattern 'a*' --count 100",
+  "redis-cli --bigkeys",
+  "redis-cli --stat -i 2",
+  "redis-cli --latency-history",
+  "redis-cli --replica",
+  "redis-cli --rdb dump.rdb",
+  "redis-cli --functions-rdb f.rdb",
+  "redis-cli --intrinsic-latency 5",
+  "redis-cli --help",
+  "redis-cli --version",
+];
+
+test(`${ITEM6} AC-8: redis-cli acts unless the line shows a read`, () => {
+  acts([
+    ["redis-cli", "redis-cli"],
+    ["redis-cli -n 2", "redis-cli"],
+    ["redis-cli set k v", "redis-cli"],
+    ["redis-cli FLUSHALL", "redis-cli"],
+    ["redis-cli -x set k", "redis-cli"],
+    ["redis-cli --eval script.lua k , a", "redis-cli --eval"],
+    ["redis-cli --pipe", "redis-cli --pipe"],
+    ["redis-cli --cluster fix h:7000", "redis-cli --cluster"],
+    ["redis-cli --lru-test 1000", "redis-cli --lru-test"],
+    // an option the row does not know, and -X's tag
+    ["redis-cli --test_hint get del k", "redis-cli"],
+    ["redis-cli -v", "redis-cli"],
+    ["redis-cli -X get del key get", "redis-cli"],
+    // options after the command are its arguments
+    ["redis-cli del k --help", "redis-cli"],
+    // a valued option takes the next word whatever it is, as redis-cli does (the judge's defect)
+    ["redis-cli -a --help flushall", "redis-cli"],
+    ["redis-cli --user --version flushall", "redis-cli"],
+    ["redis-cli -h --help flushall", "redis-cli"],
+    ["redis-cli --pass --version set k v", "redis-cli"],
+    ["redis-cli -a --scan flushall", "redis-cli"],
+    ["redis-cli --version=false flushall", "redis-cli"],
+  ]);
+  passes(REDIS_READS);
+  expect(actingOf(words("redis-cli get k"), true)).toBe(
+    "redis-cli with a verb the guard cannot read",
+  );
+  expect(actingOf(words("redis-cli --scan"), true)).toBe(
+    "redis-cli with a verb the guard cannot read",
+  );
+});
+
+test(`${ITEM6} AC-9: a redis-cli command is a read by Redis 7.4.8's readonly flag or the named server reads`, () => {
+  const readonly = readFileSync(
+    // The names Redis 7.4.8's COMMAND table flags readonly (the item's probe, copied).
+    join(import.meta.dir, "fixtures", "redis", "readonly-7.4.8.txt"),
+    "utf8",
+  )
+    .trim()
+    .split("\n");
+  expect(readonly).toHaveLength(94);
+  for (const name of readonly) passes([`redis-cli ${name.split("|").join(" ")} k`]);
+  passes(
+    [
+      "ping",
+      "echo hi",
+      "info memory",
+      "time",
+      "lastsave",
+      "role",
+      "command count",
+      "config get '*'",
+      "client info",
+      "cluster nodes",
+      "memory stats",
+      "latency latest",
+      "slowlog get 10",
+      "function list",
+      "script exists abc",
+      "module list",
+      "pubsub channels",
+      "acl whoami",
+    ].map((c) => `redis-cli ${c}`),
+  );
+  acts(
+    [
+      "del k",
+      "config set maxmemory 1",
+      "client kill id 3",
+      "flushdb",
+      "object",
+      "eval 'return 1' 0",
+      "acl setuser ana",
+      "script flush",
+      "function delete lib",
+      "\\$CMD k",
+      "unknowncommand",
+    ].map((c) => [`redis-cli ${c}`, "redis-cli"] as [string, string]),
+  );
+});
+
+test(`${ITEM6} AC-10: the two clients are data rows: asked with a person, denied in an opened session where the key is on`, () => {
+  for (const [line, text] of [
+    ['mongosh shop --eval "db.orders.drop()"', "mongosh --eval"],
+    ["redis-cli flushall", "redis-cli"],
+  ] as [string, string][]) {
+    expect([line, bash(project().ctx, line)]).toEqual([line, {}]);
+    const on = project();
+    turnOn(on.ctx);
+    expect([line, decision(bash(on.ctx, line))]).toEqual([line, "ask"]);
+    expect(reason(bash(on.ctx, line))).toContain(actingAsk(text));
+    for (const kind of ["mail", "journey"] as const) {
+      expect([kind, line, bash(opened(kind, false), line, "dontAsk")]).toEqual([kind, line, {}]);
+      const answer = bash(opened(kind, true), line, "dontAsk");
+      expect([kind, line, decision(answer)]).toEqual([kind, line, "deny"]);
+      expect((reason(answer) ?? "").includes(`: ${text} is denied; `)).toBe(true);
+    }
+  }
+  for (const line of [`mongosh shop --eval ${MONGO_READ}`, "redis-cli get k"]) {
+    const on = project();
+    turnOn(on.ctx);
+    expect([line, bash(on.ctx, line)]).toEqual([line, {}]);
+  }
+});
+
+test(`${ITEM6} AC-10: ADR 0026 ends with this item's amendment, which names the two rows and withdraws both earlier sentences`, () => {
+  const adr = readFileSync(
+    join(REPO, "docs", "adr", "0026-an-acting-command-is-asked-where-a-project-says-so.md"),
+    "utf8",
+  );
+  const heading = "## Amendment of 2026-11-30 (item 2026-11-30-006)";
+  expect(adr.match(/^## .*$/gm)?.at(-1)).toBe(heading);
+  const part = adr.slice(adr.indexOf(heading));
+  for (const said of [
+    "`mongosh`",
+    "`redis-cli`",
+    "`--eval`",
+    "`--file`",
+    "`--shell`",
+    "`--nodb`",
+    "`.js`",
+    "`.mongodb`",
+    "`-X`",
+    "`-x`",
+    "`--pipe`",
+    "`--cluster`",
+    "`--lru-test`",
+    "`--rdb`",
+    "`readonly`",
+    "Redis 7.4.8",
+    "redis-cli 7.4.8",
+    "`cli-options.ts`",
+    "The table goes from 68 rows to 70",
+    "option word the row does not know",
+    "`aggregate`",
+    "a backslash",
+    "`new`",
+    "neither holds any longer",
+    "for `mongosh` and `redis-cli` alone",
+    "What is not read",
+  ])
+    expect([said, part.includes(said)]).toEqual([said, true]);
+});
+
+test(`${ITEM6} AC-13: the judge's defect stays closed: a redis-cli valued option takes the next word whatever it is, and a mongosh shows option or --nodb written with a value acts`, () => {
+  acts([
+    ["redis-cli -a --help flushall", "redis-cli"],
+    ["redis-cli --user --version flushall", "redis-cli"],
+    ["redis-cli -a --scan flushall", "redis-cli"],
+    ["redis-cli --rdb --help flushall", "redis-cli"],
+    ["redis-cli --version=false flushall", "redis-cli"],
+    // an option that acts takes its value too: --eval's file, --cluster's command, --lru-test's keys
+    ["redis-cli --eval --help k", "redis-cli --eval"],
+    ["redis-cli --cluster --version", "redis-cli --cluster"],
+    ["redis-cli --lru-test --help", "redis-cli --lru-test"],
+    ['mongosh --help=false shop --eval "db.c.drop()"', "mongosh"],
+    ['mongosh shop --version=false --eval "db.orders.deleteMany({})"', "mongosh"],
+    ['mongosh --build-info=x shop --eval "db.c.drop()"', "mongosh"],
+    ["mongosh --nodb=false shop seed.js", "mongosh"],
+    [`mongosh --nodb=true cleanup --eval ${MONGO_READ}`, "mongosh"],
+  ]);
+  // The dash rule is mongosh's alone: there a valued option followed by a dash word takes no value.
+  acts([[`mongosh -p -f cleanup --eval ${MONGO_READ}`, "mongosh -f"]]);
+  passes(["redis-cli -a -X get del key get", "redis-cli --rdb - "]);
 });

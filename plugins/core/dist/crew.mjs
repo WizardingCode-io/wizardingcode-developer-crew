@@ -21191,6 +21191,160 @@ var ACTING_TOOLS = [
       ends: true
     }
   }, {
+    names: ["mongosh"],
+    valued: [
+      "--host",
+      "--port",
+      "--apiVersion",
+      "--tlsCertificateKeyFile",
+      "--tlsCertificateKeyFilePassword",
+      "--tlsCAFile",
+      "--tlsCRLFile",
+      "--tlsCertificateSelector",
+      "--tlsDisabledProtocols",
+      "--authenticationDatabase",
+      "--authenticationMechanism",
+      "--gssapiServiceName",
+      "--sspiHostnameCanonicalization",
+      "--sspiRealmOverride",
+      "--oidcFlows",
+      "--oidcRedirectUri",
+      "--oidcRedirectUrl",
+      "--browser",
+      "--password",
+      "-p",
+      "--username",
+      "-u",
+      "--cryptSharedLibPath",
+      "--csfleLibraryPath",
+      "--awsAccessKeyId",
+      "--awsSecretAccessKey",
+      "--awsSessionToken",
+      "--awsIamSessionToken",
+      "--keyVaultNamespace",
+      "--kmsURL",
+      "--locale",
+      "--db",
+      "--jsContext"
+    ],
+    client: {
+      statement: ["--eval"],
+      acts: ["--file", "-f", "--shell"],
+      shows: ["--help", "-h", "--version", "--build-info"],
+      strict: true,
+      dashEndsValue: true,
+      known: [
+        "--nodb",
+        "--norc",
+        "--quiet",
+        "--no-quiet",
+        "--skipStartupWarnings",
+        "--verbose",
+        "--apiStrict",
+        "--apiDeprecationErrors",
+        "--tls",
+        "--tlsAllowInvalidHostnames",
+        "--tlsAllowInvalidCertificates",
+        "--tlsUseSystemCA",
+        "--tlsFIPSMode",
+        "--oidcTrustedEndpoint",
+        "--oidcIdTokenAsAccessToken",
+        "--oidcIDTokenAsAccessToken",
+        "--oidcNoNonce",
+        "--oidcDumpTokens",
+        "--retryWrites",
+        "--ipv6",
+        "--json",
+        "--no-browser"
+      ],
+      scripts: { nodb: "--nodb" },
+      read: isMongoRead
+    }
+  }, {
+    names: ["redis-cli"],
+    valued: [
+      "-h",
+      "-p",
+      "-t",
+      "-s",
+      "-a",
+      "--user",
+      "--pass",
+      "-u",
+      "-r",
+      "-i",
+      "-n",
+      "-d",
+      "-D",
+      "-X",
+      "--sni",
+      "--cacert",
+      "--cacertdir",
+      "--cert",
+      "--key",
+      "--tls-ciphers",
+      "--tls-ciphersuites",
+      "--show-pushes",
+      "--pipe-timeout",
+      "--memkeys-samples",
+      "--keystats-samples",
+      "--cursor",
+      "--top",
+      "--pattern",
+      "--count",
+      "--quoted-pattern",
+      "--intrinsic-latency",
+      "--rdb",
+      "--functions-rdb",
+      "--eval",
+      "--cluster",
+      "--lru-test"
+    ],
+    client: {
+      statement: [],
+      acts: ["--eval", "--pipe", "--cluster", "--lru-test"],
+      shows: ["--help", "--version"],
+      strict: true,
+      known: [
+        "-2",
+        "-3",
+        "-x",
+        "-c",
+        "-e",
+        "-4",
+        "-6",
+        "--tls",
+        "--insecure",
+        "--raw",
+        "--no-raw",
+        "--quoted-input",
+        "--csv",
+        "--json",
+        "--quoted-json",
+        "--askpass",
+        "--verbose",
+        "--no-auth-warning",
+        "--ldb",
+        "--ldb-sync-mode"
+      ],
+      command: true,
+      modes: [
+        "--scan",
+        "--bigkeys",
+        "--memkeys",
+        "--keystats",
+        "--hotkeys",
+        "--stat",
+        "--latency",
+        "--latency-history",
+        "--latency-dist",
+        "--replica",
+        "--intrinsic-latency",
+        "--rdb",
+        "--functions-rdb"
+      ]
+    }
+  }, {
     names: ["duckdb"],
     valued: ["-newline", "-nullvalue", "-separator", "-storage-version"],
     client: {
@@ -21500,16 +21654,49 @@ function isRead(statement, listing) {
   const parts = statement.toLowerCase().split(";").map((part) => part.trim()).filter(Boolean);
   return parts.length > 0 && parts.every((part) => (READ_START.test(part) || listing?.test(part) === true) && !HELD_WORD.test(part) && !part.slice(1).includes("\\"));
 }
+var MONGO_ARG = "\\([^()]*\\)";
+var MONGO_READS = "find|findOne|countDocuments|estimatedDocumentCount|count|distinct|getIndexes|stats|getCollectionNames|getCollectionInfos|getName|version|serverStatus|hostInfo|hello|isMaster";
+var MONGO_CURSOR = "limit|skip|sort|project|hint|toArray|pretty|explain|size|itcount|batchSize|maxTimeMS|comment|collation";
+var MONGO_PART = new RegExp(`^(?:show\\s+\\w+|use\\s+[\\w-]+|db(?:\\.getSiblingDB${MONGO_ARG})?(?:\\.getCollection${MONGO_ARG}|\\.[A-Za-z_]\\w*)?\\.(?:${MONGO_READS})${MONGO_ARG}(?:\\.(?:${MONGO_CURSOR})${MONGO_ARG})*)$`);
+var MONGO_HELD = /(?<![\w$])(?:function|new)(?![\w$])/;
+function isMongoRead(statement) {
+  if (EXPANDS.test(statement) || statement.includes("\\") || statement.includes("=>"))
+    return false;
+  if (MONGO_HELD.test(statement))
+    return false;
+  const parts = statement.split(";").map((part) => part.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => MONGO_PART.test(part));
+}
+var REDIS_READS = new Set([
+  ..."bitcount bitfield_ro bitpos dbsize dump eval_ro evalsha_ro exists expiretime fcall_ro geodist geohash geopos georadius_ro georadiusbymember_ro geosearch get getbit getrange hexists hexpiretime hget hgetall hkeys hlen hmget hpexpiretime hpttl hrandfield hscan hstrlen httl hvals keys lcs lindex llen lolwut lpos lrange memory|usage mget object|encoding object|freq object|idletime object|refcount pexpiretime pfcount pttl randomkey scan scard sdiff sinter sintercard sismember smembers smismember sort_ro srandmember sscan strlen substr sunion touch ttl type xinfo|consumers xinfo|groups xinfo|stream xlen xpending xrange xread xrevrange zcard zcount zdiff zinter zintercard zlexcount zmscore zrandmember zrange zrangebylex zrangebyscore zrank zrevrange zrevrangebylex zrevrangebyscore zrevrank zscan zscore zunion".split(" "),
+  ..."ping echo info time lastsave role command command|count command|docs command|info command|list command|getkeys command|getkeysandflags config|get client|list client|info client|getname client|id cluster|info cluster|nodes cluster|slots cluster|shards cluster|keyslot cluster|countkeysinslot cluster|myid cluster|myshardid memory|stats memory|doctor latency|latest latency|history latency|doctor slowlog|get slowlog|len function|list function|stats script|exists module|list pubsub|channels pubsub|numsub pubsub|numpat acl|whoami acl|list acl|users acl|cat".split(" ")
+]);
+function isRedisRead(command) {
+  const [name, sub] = command;
+  if (name === undefined || EXPANDS.test(name))
+    return false;
+  if (REDIS_READS.has(name.toLowerCase()))
+    return true;
+  if (sub === undefined || EXPANDS.test(sub))
+    return false;
+  return REDIS_READS.has(`${name.toLowerCase()}|${sub.toLowerCase()}`);
+}
 function readClient(program, row, client, words, viaXargs) {
   const statements = [];
   const others = [];
   let acts;
   let shows = false;
   let ended = false;
+  let unknown = false;
+  let mode = false;
+  let nodb = false;
+  const next = (i) => !(client.dashEndsValue && words[i + 1]?.startsWith("-"));
   for (let i = 1;i < words.length; i++) {
     const word = words[i] ?? "";
     if (ended || !word.startsWith("-")) {
       others.push(word);
+      if (client.command)
+        ended = true;
       continue;
     }
     if (client.ends && word === "--") {
@@ -21529,18 +21716,31 @@ function readClient(program, row, client, words, viaXargs) {
       value = word.slice(name.length);
     }
     const input = client.statement.includes(name);
-    if (client.shows.includes(name))
+    if (client.strict && value !== undefined && (client.shows.includes(name) || name === client.scripts?.nodb))
+      unknown = true;
+    else if (client.shows.includes(name))
       shows = true;
-    else if (client.acts.includes(name))
+    else if (name === client.scripts?.nodb)
+      nodb = true;
+    else if (client.acts.includes(name)) {
       acts ??= name;
-    else if (input || client.before?.includes(name)) {
-      const text = value ?? words[++i];
+      if (client.strict && value === undefined && row.valued.includes(name) && next(i))
+        i++;
+    } else if (input || client.before?.includes(name)) {
+      const text = value ?? (next(i) ? words[++i] : undefined);
       if (text !== undefined)
         statements.push({ option: name, text, input });
     } else if (client.two?.includes(name))
       i += 2;
-    else if (row.valued.includes(name))
-      i++;
+    else if (client.modes?.includes(name)) {
+      mode = true;
+      if (value === undefined && row.valued.includes(name) && next(i))
+        i++;
+    } else if (row.valued.includes(name)) {
+      if (value === undefined && next(i))
+        i++;
+    } else if (client.strict && !client.known?.includes(name))
+      unknown = true;
   }
   if (client.positional)
     for (const text of others.slice(1))
@@ -21550,7 +21750,24 @@ function readClient(program, row, client, words, viaXargs) {
     return passes;
   if (acts !== undefined)
     return `${program} ${acts}`;
-  const written = statements.find(({ text }) => !isRead(text, client.listing));
+  if (unknown)
+    return program;
+  if (client.scripts) {
+    const positionals = [...others];
+    const first = positionals[0];
+    const connection = first !== undefined && !nodb && (first.startsWith("mongodb://") || first.startsWith("mongodb+srv://") || !(first.endsWith(".js") || first.endsWith(".mongodb")));
+    if (connection)
+      positionals.shift();
+    if (positionals.length > 0)
+      return program;
+  }
+  if (client.command) {
+    if (others.length > 0)
+      return isRedisRead(others) ? passes : program;
+    return mode ? passes : program;
+  }
+  const reads = client.read ?? ((text) => isRead(text, client.listing));
+  const written = statements.find(({ text }) => !reads(text));
   if (written)
     return written.option === null ? program : `${program} ${written.option}`;
   return statements.some(({ input }) => input) ? passes : program;

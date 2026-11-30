@@ -422,6 +422,7 @@ test(`${ITEM} AC-13: ADR 0026 ends with this item's amendment`, () => {
     heading,
     "## Amendment of 2026-11-27 (item 2026-11-27-003)",
     "## Amendment of 2026-11-27 (item 2026-11-27-004)",
+    "## Amendment of 2026-11-30 (item 2026-11-30-006)",
   ]);
   const part = adr.slice(adr.indexOf(heading));
   for (const said of [

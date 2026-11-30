@@ -45,6 +45,22 @@ interface Client {
   dashes?: true;
   ends?: true;
   attached?: string;
+  /**
+   * Strict reading (item 2026-11-30-006): an option word the row does not know exactly as written
+   * makes the use act. `known` are the options that take no value.
+   */
+  strict?: true;
+  /** mongosh's, as its parser reads: a valued option followed by a word that starts with `-` takes no value. redis-cli takes the next word whatever it is. */
+  dashEndsValue?: true;
+  known?: string[];
+  /** mongosh's positionals: the first is the connection unless it names a script or `nodb` is given; every other one is a script it runs. */
+  scripts?: { nodb: string };
+  /** redis-cli's: the first positional starts the command, and no later word is an option. */
+  command?: true;
+  /** redis-cli's read modes, which pass with no command. */
+  modes?: string[];
+  /** How a statement is read, where it is not SQL. */
+  read?: (statement: string) => boolean;
 }
 
 const PSQL_LISTING = /^\\(?:d\S*|l|z|conninfo)(?: |$)/;
@@ -565,6 +581,164 @@ export const ACTING_TOOLS: readonly ActingTool[] = [
         ends: true,
       },
     },
+    // mongosh and redis-cli (item 2026-11-30-006): mongosh's options page and argument parser
+    // (cli-options.ts), redis-cli 7.4.8's --help and Redis 7.4.8's COMMAND table, read on 2026-11-30.
+    {
+      names: ["mongosh"],
+      valued: [
+        "--host",
+        "--port",
+        "--apiVersion",
+        "--tlsCertificateKeyFile",
+        "--tlsCertificateKeyFilePassword",
+        "--tlsCAFile",
+        "--tlsCRLFile",
+        "--tlsCertificateSelector",
+        "--tlsDisabledProtocols",
+        "--authenticationDatabase",
+        "--authenticationMechanism",
+        "--gssapiServiceName",
+        "--sspiHostnameCanonicalization",
+        "--sspiRealmOverride",
+        "--oidcFlows",
+        "--oidcRedirectUri",
+        "--oidcRedirectUrl",
+        "--browser",
+        "--password",
+        "-p",
+        "--username",
+        "-u",
+        "--cryptSharedLibPath",
+        "--csfleLibraryPath",
+        "--awsAccessKeyId",
+        "--awsSecretAccessKey",
+        "--awsSessionToken",
+        "--awsIamSessionToken",
+        "--keyVaultNamespace",
+        "--kmsURL",
+        "--locale",
+        "--db",
+        "--jsContext",
+      ],
+      client: {
+        statement: ["--eval"],
+        acts: ["--file", "-f", "--shell"],
+        shows: ["--help", "-h", "--version", "--build-info"],
+        strict: true,
+        dashEndsValue: true,
+        known: [
+          "--nodb",
+          "--norc",
+          "--quiet",
+          "--no-quiet",
+          "--skipStartupWarnings",
+          "--verbose",
+          "--apiStrict",
+          "--apiDeprecationErrors",
+          "--tls",
+          "--tlsAllowInvalidHostnames",
+          "--tlsAllowInvalidCertificates",
+          "--tlsUseSystemCA",
+          "--tlsFIPSMode",
+          "--oidcTrustedEndpoint",
+          "--oidcIdTokenAsAccessToken",
+          "--oidcIDTokenAsAccessToken",
+          "--oidcNoNonce",
+          "--oidcDumpTokens",
+          "--retryWrites",
+          "--ipv6",
+          "--json",
+          "--no-browser",
+        ],
+        scripts: { nodb: "--nodb" },
+        read: isMongoRead,
+      },
+    },
+    {
+      names: ["redis-cli"],
+      valued: [
+        "-h",
+        "-p",
+        "-t",
+        "-s",
+        "-a",
+        "--user",
+        "--pass",
+        "-u",
+        "-r",
+        "-i",
+        "-n",
+        "-d",
+        "-D",
+        "-X",
+        "--sni",
+        "--cacert",
+        "--cacertdir",
+        "--cert",
+        "--key",
+        "--tls-ciphers",
+        "--tls-ciphersuites",
+        "--show-pushes",
+        "--pipe-timeout",
+        "--memkeys-samples",
+        "--keystats-samples",
+        "--cursor",
+        "--top",
+        "--pattern",
+        "--count",
+        "--quoted-pattern",
+        "--intrinsic-latency",
+        "--rdb",
+        "--functions-rdb",
+        "--eval",
+        "--cluster",
+        "--lru-test",
+      ],
+      client: {
+        statement: [],
+        acts: ["--eval", "--pipe", "--cluster", "--lru-test"],
+        shows: ["--help", "--version"],
+        strict: true,
+        known: [
+          "-2",
+          "-3",
+          "-x",
+          "-c",
+          "-e",
+          "-4",
+          "-6",
+          "--tls",
+          "--insecure",
+          "--raw",
+          "--no-raw",
+          "--quoted-input",
+          "--csv",
+          "--json",
+          "--quoted-json",
+          "--askpass",
+          "--verbose",
+          "--no-auth-warning",
+          "--ldb",
+          "--ldb-sync-mode",
+        ],
+        command: true,
+        modes: [
+          "--scan",
+          "--bigkeys",
+          "--memkeys",
+          "--keystats",
+          "--hotkeys",
+          "--stat",
+          "--latency",
+          "--latency-history",
+          "--latency-dist",
+          "--replica",
+          "--intrinsic-latency",
+          "--rdb",
+          "--functions-rdb",
+        ],
+      },
+    },
     {
       names: ["duckdb"],
       valued: ["-newline", "-nullvalue", "-separator", "-storage-version"],
@@ -950,6 +1124,50 @@ function isRead(statement: string, listing: RegExp | undefined): boolean {
   );
 }
 
+const MONGO_ARG = "\\([^()]*\\)";
+const MONGO_READS =
+  "find|findOne|countDocuments|estimatedDocumentCount|count|distinct|getIndexes|stats|getCollectionNames|getCollectionInfos|getName|version|serverStatus|hostInfo|hello|isMaster";
+const MONGO_CURSOR =
+  "limit|skip|sort|project|hint|toArray|pretty|explain|size|itcount|batchSize|maxTimeMS|comment|collation";
+/** One part of a mongosh statement that reads: `show`, `use`, or a read call on `db` with cursor methods. */
+const MONGO_PART = new RegExp(
+  `^(?:show\\s+\\w+|use\\s+[\\w-]+|db(?:\\.getSiblingDB${MONGO_ARG})?(?:\\.getCollection${MONGO_ARG}|\\.[A-Za-z_]\\w*)?\\.(?:${MONGO_READS})${MONGO_ARG}(?:\\.(?:${MONGO_CURSOR})${MONGO_ARG})*)$`,
+);
+const MONGO_HELD = /(?<![\w$])(?:function|new)(?![\w$])/;
+
+/** Whether a mongosh statement is a read: every part in the closed grammar, and nothing that can call or spell another thing. */
+function isMongoRead(statement: string): boolean {
+  if (EXPANDS.test(statement) || statement.includes("\\") || statement.includes("=>")) return false;
+  if (MONGO_HELD.test(statement)) return false;
+  const parts = statement
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((part) => MONGO_PART.test(part));
+}
+
+/**
+ * The commands Redis 7.4.8 flags `readonly` in its COMMAND table (94, the item's probe), and the
+ * server reads that carry neither `readonly` nor `write`; `name|sub` for a subcommand.
+ */
+const REDIS_READS = new Set([
+  ..."bitcount bitfield_ro bitpos dbsize dump eval_ro evalsha_ro exists expiretime fcall_ro geodist geohash geopos georadius_ro georadiusbymember_ro geosearch get getbit getrange hexists hexpiretime hget hgetall hkeys hlen hmget hpexpiretime hpttl hrandfield hscan hstrlen httl hvals keys lcs lindex llen lolwut lpos lrange memory|usage mget object|encoding object|freq object|idletime object|refcount pexpiretime pfcount pttl randomkey scan scard sdiff sinter sintercard sismember smembers smismember sort_ro srandmember sscan strlen substr sunion touch ttl type xinfo|consumers xinfo|groups xinfo|stream xlen xpending xrange xread xrevrange zcard zcount zdiff zinter zintercard zlexcount zmscore zrandmember zrange zrangebylex zrangebyscore zrank zrevrange zrevrangebylex zrevrangebyscore zrevrank zscan zscore zunion".split(
+    " ",
+  ),
+  ..."ping echo info time lastsave role command command|count command|docs command|info command|list command|getkeys command|getkeysandflags config|get client|list client|info client|getname client|id cluster|info cluster|nodes cluster|slots cluster|shards cluster|keyslot cluster|countkeysinslot cluster|myid cluster|myshardid memory|stats memory|doctor latency|latest latency|history latency|doctor slowlog|get slowlog|len function|list function|stats script|exists module|list pubsub|channels pubsub|numsub pubsub|numpat acl|whoami acl|list acl|users acl|cat".split(
+    " ",
+  ),
+]);
+
+/** Whether a redis-cli command is a read: its name, or its name and subcommand, among the reads, matched without case. */
+function isRedisRead(command: readonly string[]): boolean {
+  const [name, sub] = command;
+  if (name === undefined || EXPANDS.test(name)) return false;
+  if (REDIS_READS.has(name.toLowerCase())) return true;
+  if (sub === undefined || EXPANDS.test(sub)) return false;
+  return REDIS_READS.has(`${name.toLowerCase()}|${sub.toLowerCase()}`);
+}
+
 /** A database client's row read against a line: what acts, or null where the line shows a read. */
 function readClient(
   program: string,
@@ -963,10 +1181,16 @@ function readClient(
   let acts: string | undefined;
   let shows = false;
   let ended = false;
+  let unknown = false;
+  let mode = false;
+  let nodb = false;
+  // Whether a valued option takes the next word: always, unless the row's parser stops at a dash word.
+  const next = (i: number): boolean => !(client.dashEndsValue && words[i + 1]?.startsWith("-"));
   for (let i = 1; i < words.length; i++) {
     const word = words[i] ?? "";
     if (ended || !word.startsWith("-")) {
       others.push(word);
+      if (client.command) ended = true;
       continue;
     }
     if (client.ends && word === "--") {
@@ -985,20 +1209,55 @@ function readClient(
       value = word.slice(name.length);
     }
     const input = client.statement.includes(name);
-    if (client.shows.includes(name)) shows = true;
-    else if (client.acts.includes(name)) acts ??= name;
-    else if (input || client.before?.includes(name)) {
-      const text = value ?? words[++i];
+    // On a strict row, an option that shows and leaves, or the one that drops the connection, counts
+    // only as written alone: with `=value` it may be switched off (`--version=false`), so the use acts.
+    if (
+      client.strict &&
+      value !== undefined &&
+      (client.shows.includes(name) || name === client.scripts?.nodb)
+    )
+      unknown = true;
+    else if (client.shows.includes(name)) shows = true;
+    else if (name === client.scripts?.nodb) nodb = true;
+    else if (client.acts.includes(name)) {
+      acts ??= name;
+      // An option that acts and takes a value (redis-cli's --eval, --cluster, --lru-test): its value is never read as an option.
+      if (client.strict && value === undefined && row.valued.includes(name) && next(i)) i++;
+    } else if (input || client.before?.includes(name)) {
+      const text = value ?? (next(i) ? words[++i] : undefined);
       if (text !== undefined) statements.push({ option: name, text, input });
     } else if (client.two?.includes(name)) i += 2;
-    else if (row.valued.includes(name)) i++;
+    else if (client.modes?.includes(name)) {
+      mode = true;
+      if (value === undefined && row.valued.includes(name) && next(i)) i++;
+    } else if (row.valued.includes(name)) {
+      if (value === undefined && next(i)) i++;
+    } else if (client.strict && !client.known?.includes(name)) unknown = true;
   }
   if (client.positional)
     for (const text of others.slice(1)) statements.push({ option: null, text, input: true });
   const passes = viaXargs ? `${program} with a verb the guard cannot read` : null;
   if (shows) return passes;
   if (acts !== undefined) return `${program} ${acts}`;
-  const written = statements.find(({ text }) => !isRead(text, client.listing));
+  if (unknown) return program;
+  if (client.scripts) {
+    const positionals = [...others];
+    const first = positionals[0];
+    const connection =
+      first !== undefined &&
+      !nodb &&
+      (first.startsWith("mongodb://") ||
+        first.startsWith("mongodb+srv://") ||
+        !(first.endsWith(".js") || first.endsWith(".mongodb")));
+    if (connection) positionals.shift();
+    if (positionals.length > 0) return program;
+  }
+  if (client.command) {
+    if (others.length > 0) return isRedisRead(others) ? passes : program;
+    return mode ? passes : program;
+  }
+  const reads = client.read ?? ((text: string) => isRead(text, client.listing));
+  const written = statements.find(({ text }) => !reads(text));
   if (written) return written.option === null ? program : `${program} ${written.option}`;
   // With no statement in the place of standard input, the statements come from outside the line.
   return statements.some(({ input }) => input) ? passes : program;
