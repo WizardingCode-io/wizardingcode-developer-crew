@@ -26,7 +26,9 @@ export interface DecisionEntry {
     | "accept"
     | "task"
     | "screens"
-    | "adapters";
+    | "adapters"
+    // A research depth other than the route's proposal (item 2026-11-30-009).
+    | "research";
   id?: string;
   text: string;
   answer?: string;

@@ -10,6 +10,8 @@ The proof is the answer, checked by the engine and ruled by the judge as verifie
 
 ## 2. The research
 
+First `crew research <id> plan --kind <kind> [--depth quick|normal|deep]`: the run's kind (code, documentation, news, practice, market, flows, voice, academic) and its depth, proposed by the route (fast quick, standard normal, full deep). Its line says the run's size: quick 2 researchers, 5 sources a round, 1 round; normal 3, 8, 2; deep 6, 12, 3. A depth the user asks for in words is passed as `--depth` and asked by the hook; a later plan with no `--depth` keeps the depth. The check waits for the plan.
+
 Launch the researcher (`wizardingcode-developer-crew:researcher`) with the id, the question, and the paths of `brief.md` and `knowledge.md`, saying it is a research item. The hook files its answer as `conclave/researcher.md`, with its content's hash on the role record: the check refuses a file the session wrote or edited, so a missing fact is asked of the researcher again (resumed with `SendMessage`), never added by hand.
 
 Then `crew research <id> verify`: each documentation fact's source is fetched and its quote looked for; Jev, when configured and asked, says whether the source supports the claim. It writes `conclave/researcher.verification.json` with its time (the access date of every source it fetched), the file's hash, and for each fact its status and Jev's state (`not-configured`, `not-asked`, `unavailable`, `answered`).
@@ -43,4 +45,4 @@ Every `Answer` bullet ends with `[R<n>]`, `n` the line of `conclave/researcher.m
 
 ## 5. Deliver and learn
 
-`crew evidence <id>`: say what is proven and what not. Then `crew phase <id> next` and `crew learn <id>`: one entry enters the base with the question, the answer's bullets and each documentation source it cites with its access date, through the learn's secrets scan (a secret refuses and writes nothing, naming `answer.md`) and its URL refusal (a source with userinfo is left out and named); the `[K:<id>]` entries the answer cites are confirmed. Personal data in a quote is not handled by this release.
+`crew evidence <id>`: say what is proven and what not. Then `crew phase <id> next` and `crew learn <id>`: one entry enters the base with the plan's kind, its access date and the kind's freshness window (an entry past its window shows as old), the question, the answer's bullets and each documentation source it cites with its access date, through the learn's secrets scan (a secret refuses and writes nothing, naming `answer.md`) and its URL refusal (a source with userinfo is left out and named); the `[K:<id>]` entries the answer cites are confirmed. Personal data in a quote is not handled by this release.

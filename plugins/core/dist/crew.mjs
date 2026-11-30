@@ -1543,6 +1543,16 @@ var RESEARCH_WINDOWS = {
   academic: 12
 };
 var RESEARCH_KINDS = Object.keys(RESEARCH_WINDOWS);
+var RESEARCH_DEPTHS = {
+  quick: { researchers: 2, sources: 5, rounds: 1 },
+  normal: { researchers: 3, sources: 8, rounds: 2 },
+  deep: { researchers: 6, sources: 12, rounds: 3 }
+};
+var DEPTH_BY_ROUTE = {
+  fast: "quick",
+  standard: "normal",
+  full: "deep"
+};
 
 // packages/engine/src/classify.ts
 var WORK_TYPES = {
@@ -23139,7 +23149,7 @@ function userOnlyCommand(args) {
   const presence = verb === "question" && third === "add";
   const unreadable = (word) => word !== undefined && UNREADABLE_VERB.test(word);
   const bulkPolicy = verb === "projects" && (parsed.positional.slice(1).some(unreadable) || (second === "standingE2eSkip" || second === "update") && parsed.flags["dry-run"] !== true);
-  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
+  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined) || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
   if (!userOnly && !presence)
     return null;
   return {
@@ -28188,7 +28198,7 @@ var KNOWN_FLAGS = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file"],
+  research: ["file", "kind", "depth", "mode"],
   mail: [
     "to",
     "type",
@@ -30195,6 +30205,9 @@ function statusView(env, active) {
   const knowledge = knowledgeLine2(env, work);
   if (knowledge)
     extra.push(knowledge);
+  const plan = work.researchPlan;
+  if (plan)
+    extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
   const specReview = result.evidence.specReview;
   if (specReview?.rounds.length)
     extra.push(`  spec review: ${specReviewLine(specReview)}`);
@@ -30314,12 +30327,14 @@ ${notes.join(`
   });
 }
 async function researchCommand(env, parsed, args, io) {
-  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check";
+  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep]";
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened))
     return opened;
   if (args[1] === "check")
     return researchCheck(env, opened.work);
+  if (args[1] === "plan")
+    return researchPlan(env, opened.work, parsed);
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
@@ -30413,6 +30428,53 @@ async function researchCommand(env, parsed, args, io) {
   const n = facts.length;
   return ok(`${n} fact${n === 1 ? "" : "s"}: ${counts.join(", ")}${reasons.length ? ` (${reasons.join("; ")})` : ""}`, { facts: ordered, file: "conclave/researcher.verification.json" });
 }
+var PLAN_USAGE = `usage: crew research <id> plan --kind ${RESEARCH_KINDS.join("|")} [--depth quick|normal|deep]`;
+var DEPTHS = Object.keys(RESEARCH_DEPTHS);
+function planSize(depth) {
+  const size = RESEARCH_DEPTHS[depth];
+  return `${size.researchers} researchers, ${size.sources} sources a round, ${size.rounds} rounds`;
+}
+function researchPlan(env, work, parsed) {
+  if (kindOfItem(work) !== "research")
+    return refuse(`${work.id} is not a research item: a research plan is a research item's (work_type research)`);
+  if (work.phase !== "research")
+    return refuse(`the research plan is recorded in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`);
+  const kind = parsed.flags.kind;
+  const depthFlag = parsed.flags.depth;
+  if (typeof kind !== "string" || !RESEARCH_KINDS.includes(kind))
+    return refuse(PLAN_USAGE);
+  if (depthFlag !== undefined && (typeof depthFlag !== "string" || !DEPTHS.includes(depthFlag)))
+    return refuse(PLAN_USAGE);
+  const proposed = DEPTH_BY_ROUTE[work.route];
+  const kept = work.researchPlan;
+  let depth;
+  let by;
+  let suffix = "";
+  if (depthFlag === undefined) {
+    depth = kept?.depth ?? proposed;
+    by = kept?.by ?? "proposed";
+  } else if (depthFlag === proposed) {
+    depth = proposed;
+    by = "proposed";
+  } else {
+    const decided = decisionFlag(parsed, env.policy);
+    if (isOutcome(decided))
+      return decided;
+    depth = depthFlag;
+    by = "the user";
+    decide(env, work.id, {
+      kind: "research",
+      text: `research depth ${depth} (proposed ${proposed}) for ${work.id}`,
+      by: whoDecides(decided)
+    });
+    suffix = ` ${decisionText(env.policy, decided)}`;
+  }
+  work.researchPlan = { kind, depth, by };
+  saveWork(env.paths, work);
+  return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
+    researchPlan: work.researchPlan
+  });
+}
 function researchStateOf(env, work, evidence) {
   return readResearchState(env.paths, work, evidence ?? loadEvidence(env.paths, work.id).evidence);
 }
@@ -30421,6 +30483,8 @@ function researchCheck(env, work) {
     return refuse(`${work.id} is not a research item: the research check reads a research item's answer (work_type research)`);
   if (work.phase !== "research")
     return refuse(`the research check runs in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`);
+  if (!work.researchPlan)
+    return refuse(`no research plan: crew research ${work.id} plan --kind <kind> [--depth quick|normal|deep] first`);
   const dir = workDir(env.paths, work.id);
   const researcher = readText(join81(dir, "conclave", "researcher.md"));
   if (researcher === null)
@@ -32099,9 +32163,15 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
       const kindFlag = parsed.flags["research-kind"];
       let researchKind;
       if (kindOfItem(opened.work) === "research") {
-        if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag))
+        const planned = opened.work.researchPlan?.kind;
+        if (planned && kindFlag !== undefined && kindFlag !== planned)
+          return refuse(`--research-kind ${kindFlag} differs from the research plan's kind ${planned}`);
+        if (planned)
+          researchKind = planned;
+        else if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag))
           return refuse(`usage: crew learn <id> --research-kind ${RESEARCH_KINDS.join("|")}`);
-        researchKind = kindFlag;
+        else
+          researchKind = kindFlag;
       } else if (kindFlag !== undefined)
         return refuse("--research-kind is for a research item");
       const current = assess(env.paths, opened.work, env.profile, env.policy, opened.tampered);

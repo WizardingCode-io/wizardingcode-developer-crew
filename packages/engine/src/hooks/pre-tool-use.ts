@@ -638,6 +638,10 @@ function userOnlyCommand(
     (verb === "journey" && (second === "start" || unreadable(second))) ||
     // A person's answer to a reviewer, and their acceptance of a review that stopped (ADR 0019).
     (verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third))) ||
+    // A research depth other than the route's is the user's (item 2026-11-30-009): the hook does not
+    // read the route, so any --depth is asked, and an unreadable word after the id takes that form.
+    (verb === "research" &&
+      (unreadable(third) || (third === "plan" && parsed.flags.depth !== undefined))) ||
     (verb === "profile" && (second === "confirm" || second === "set" || second === "unset")) ||
     (verb === "policy" && (second === "accept" || second === "set")) ||
     // The business priorities are signed by the user once (SP7 §10.2).

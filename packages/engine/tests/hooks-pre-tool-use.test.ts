@@ -4987,3 +4987,28 @@ test("2026-11-08-002 AC-15: crew projects update is asked, its dry run free", ()
   expect(bash("crew projects update --dry-run", "default")).toEqual({});
   expect(bash("crew projects update --dry-run --json", "default")).toEqual({});
 });
+
+test("2026-11-30-009 AC-8: crew research <id> plan with --depth, and an unreadable word after research <id>, are the user's: asked with a person, run under relay, denied without --mode where nobody watches; plan with no --depth, check and verify stay free", () => {
+  const prompt = setup();
+  const relay = setup({ attendedDecisions: "relay" });
+  const bash = (ctx: typeof prompt.ctx, command: string, permission_mode?: string) =>
+    onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
+  for (const command of [
+    "crew research w1 plan --kind market --depth deep",
+    "crew research w1 plan --depth $D --kind market",
+    "crew research $ID plan --kind market --depth quick",
+    "crew research w1 $SUB --kind market",
+  ]) {
+    expect(decision(bash(prompt.ctx, command)), command).toBe("ask");
+    expect(bash(relay.ctx, command), command).toEqual({});
+    const bare = bash(prompt.ctx, command, "dontAsk");
+    expect(decision(bare), command).toBe("deny");
+    expect(reason(bare), command).toContain("--mode dontAsk");
+  }
+  for (const command of [
+    "crew research w1 plan --kind market",
+    "crew research w1 check",
+    "crew research w1 verify",
+  ])
+    expect(bash(prompt.ctx, command), command).toEqual({});
+});

@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CliIo, main } from "../src/cli.ts";
+import { listDecisions } from "../src/decisions.ts";
 import { loadEvidence } from "../src/evidence.ts";
 import { writeJson } from "../src/fs.ts";
 import { buildContext } from "../src/hooks/context.ts";
@@ -18,7 +19,13 @@ import { knowledgePath } from "../src/paths.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { loadProfile } from "../src/profile.ts";
 import { factJev } from "../src/research-answer.ts";
-import type { Phase, Route, WorkItem } from "../src/types.ts";
+import {
+  DEPTH_BY_ROUTE,
+  type Phase,
+  RESEARCH_DEPTHS,
+  type Route,
+  type WorkItem,
+} from "../src/types.ts";
 import { createWork, loadWork, saveWork } from "../src/work.ts";
 import { PLANTED_KEY } from "./audit-run.test.ts";
 import {
@@ -162,6 +169,8 @@ const researchRuling = (verdict: "proven" | "not-proven" = "proven", reviewer = 
 async function researchReady(c: Io, root: string, route: Route = "fast"): Promise<string> {
   const id = await startResearch(c, route);
   expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  // The run's kind and depth (item 2026-11-30-009): the check waits for them.
+  expect((await c.run("research", id, "plan", "--kind", "documentation")).code).toBe(0);
   fileResearcher(c, root, id);
   expect((await c.run("research", id, "verify")).code).toBe(0);
   write(root, `.crew/work/${id}/answer.md`, ANSWER);
@@ -321,6 +330,7 @@ test("research AC-20: crew research check refuses outside its phase and kind, wi
     `the research check runs in the research phase; ${id} is in recognize (crew phase ${id} next)`,
   );
   expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "documentation")).code).toBe(0);
   // No researcher's file.
   const none = await c.run("research", id, "check");
   expect(none.code).toBe(1);
@@ -843,6 +853,7 @@ test("research AC-15: the research answer's draft leaves out a refused source, a
   item.knowledge = { readAt: "2026-11-29T00:00:00.000Z", listed: ["K-1"] };
   saveWork(paths, item);
   await c.run("phase", cited, "next");
+  expect((await c.run("research", cited, "plan", "--kind", "documentation")).code).toBe(0);
   fileResearcher(c, root, cited);
   expect((await c.run("research", cited, "verify")).code).toBe(0);
   write(root, `.crew/work/${cited}/answer.md`, ANSWER.replace("[R3]", "[R3] [K:K-1]"));
@@ -932,6 +943,10 @@ test("2026-11-30-008 AC-2: crew learn on a research item takes --research-kind, 
     "usage: crew learn <id> --research-kind code|documentation|news|practice|market|flows|voice|academic";
   const entries = () =>
     (readBase(repoPaths(root, c.env).userDir).base?.entries ?? []).filter((e) => e.item === id);
+  // An item with no plan (one opened before item 2026-11-30-009): learn asks for the kind.
+  const unplanned = loadWork(repoPaths(root, c.env), id).work as WorkItem;
+  delete unplanned.researchPlan;
+  saveWork(repoPaths(root, c.env), unplanned);
   for (const argv of [
     ["learn", id],
     ["learn", id, "--research-kind", "podcasts"],
@@ -969,4 +984,107 @@ test("2026-11-30-008 AC-2: crew learn on a research item takes --research-kind, 
   const wrong = await c.run("learn", otherId, "--research-kind", "market");
   expect(wrong.code).toBe(1);
   expect(wrong.err).toContain("--research-kind is for a research item");
+});
+
+// Item 2026-11-30-009: a research run's kind and depth, given at its start.
+const ITEM9 = "2026-11-30-009";
+
+test(`${ITEM9} AC-1: the three depths with the user's numbers, and the route's proposal`, () => {
+  expect(RESEARCH_DEPTHS).toEqual({
+    quick: { researchers: 2, sources: 5, rounds: 1 },
+    normal: { researchers: 3, sources: 8, rounds: 2 },
+    deep: { researchers: 6, sources: 12, rounds: 3 },
+  });
+  expect(DEPTH_BY_ROUTE).toEqual({ fast: "quick", standard: "normal", full: "deep" });
+});
+
+test(`${ITEM9} AC-7: crew research <id> plan records the kind, the depth and who set it, keeps a user's depth, and refuses writing nothing`, async () => {
+  const root = repo();
+  const c = io(root);
+  const paths = repoPaths(root, c.env);
+  const planOf = (id: string) => (loadWork(paths, id).work as WorkItem).researchPlan;
+  const decisions = () => listDecisions(paths).filter((d) => d.kind === "research");
+  const id = await startResearch(c, "standard");
+  const early = await c.run("research", id, "plan", "--kind", "market");
+  expect(early.code).toBe(1);
+  expect(early.err).toContain("the research plan is recorded in the research phase");
+  expect(planOf(id)).toBeUndefined();
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  const usage =
+    "usage: crew research <id> plan --kind code|documentation|news|practice|market|flows|voice|academic [--depth quick|normal|deep]";
+  for (const argv of [
+    ["research", id, "plan"],
+    ["research", id, "plan", "--kind", "podcasts"],
+    ["research", id, "plan", "--kind", "market", "--depth", "huge"],
+  ]) {
+    const refused = await c.run(...argv);
+    expect([argv.join(" "), refused.code]).toEqual([argv.join(" "), 1]);
+    expect(refused.err).toContain(usage);
+    expect(planOf(id)).toBeUndefined();
+  }
+  const first = await c.run("research", id, "plan", "--kind", "market");
+  expect(first.out.trim()).toBe("market, depth normal: 3 researchers, 8 sources a round, 2 rounds");
+  expect(planOf(id)).toEqual({ kind: "market", depth: "normal", by: "proposed" });
+  expect((await c.run("research", id, "plan", "--kind", "market", "--depth", "normal")).code).toBe(
+    0,
+  );
+  expect(planOf(id)?.by).toBe("proposed");
+  expect(decisions()).toHaveLength(0);
+  const deep = await c.run("research", id, "plan", "--kind", "market", "--depth", "deep");
+  expect(deep.out).toStartWith("market, depth deep: 6 researchers, 12 sources a round, 3 rounds");
+  expect(planOf(id)).toEqual({ kind: "market", depth: "deep", by: "the user" });
+  expect(decisions()).toHaveLength(1);
+  expect((await c.run("research", id, "plan", "--kind", "flows")).code).toBe(0);
+  expect(planOf(id)).toEqual({ kind: "flows", depth: "deep", by: "the user" });
+  const feature = (
+    await c.json(
+      "start",
+      "A feature",
+      "--answers",
+      answersFor({ work_type: "feature" }),
+      "--criterion",
+      "a",
+    )
+  ).data.id as string;
+  const wrong = await c.run("research", feature, "plan", "--kind", "market");
+  expect(wrong.code).toBe(1);
+  expect(wrong.err).toContain(`${feature} is not a research item`);
+});
+
+test(`${ITEM9} AC-6: the check waits for the plan, and status prints the plan's line`, async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await startResearch(c);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("status", id)).out).not.toContain("research plan:");
+  const refused = await c.run("research", id, "check");
+  expect(refused.code).toBe(1);
+  expect(refused.err.trim()).toBe(
+    `no research plan: crew research ${id} plan --kind <kind> [--depth quick|normal|deep] first`,
+  );
+  expect((await c.run("research", id, "plan", "--kind", "news")).code).toBe(0);
+  expect((await c.run("status", id)).out).toContain(
+    "  research plan: news, depth quick (proposed): 2 researchers, 5 sources a round, 1 rounds\n",
+  );
+});
+
+test(`${ITEM9} AC-4: crew learn takes the plan's kind, and refuses another`, async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await researchReady(c, root);
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  expect((await ruled(c, root, id)).code).toBe(0);
+  await c.run("phase", id, "next");
+  await c.run("phase", id, "next");
+  const other = await c.run("learn", id, "--research-kind", "market");
+  expect(other.code).toBe(1);
+  expect(other.err).toContain(
+    "--research-kind market differs from the research plan's kind documentation",
+  );
+  const learned = await c.run("learn", id);
+  expect(learned.code, learned.err).toBe(0);
+  const entry = (readBase(repoPaths(root, c.env).userDir).base?.entries ?? []).find(
+    (e) => e.item === id,
+  );
+  expect(entry?.research?.kind).toBe("documentation");
 });

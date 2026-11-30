@@ -793,6 +793,8 @@ export interface ChecklistRecord {
 }
 
 export interface WorkItem {
+  /** A research item's run (item 2026-11-30-009): its kind, its depth and who set the depth. */
+  researchPlan?: { kind: ResearchKind; depth: ResearchDepth; by: "proposed" | "the user" };
   id: string;
   title: string;
   input: string;
@@ -1269,6 +1271,26 @@ export const RESEARCH_WINDOWS: Readonly<Record<ResearchKind, number | null>> = {
   academic: 12,
 };
 export const RESEARCH_KINDS = Object.keys(RESEARCH_WINDOWS) as ResearchKind[];
+
+/** The three depths of a research run (the researchers' definition, section 4). */
+export type ResearchDepth = "quick" | "normal" | "deep";
+/**
+ * Each depth's size (the user's D-1 of 2026-11-30, item 2026-11-30-009, BMad Deep Recon's presets):
+ * the researchers, the sources a round and the rounds the session runs.
+ */
+export const RESEARCH_DEPTHS: Readonly<
+  Record<ResearchDepth, { researchers: number; sources: number; rounds: number }>
+> = {
+  quick: { researchers: 2, sources: 5, rounds: 1 },
+  normal: { researchers: 3, sources: 8, rounds: 2 },
+  deep: { researchers: 6, sources: 12, rounds: 3 },
+};
+/** The depth the engine proposes for a route; another is the user's to ask for. */
+export const DEPTH_BY_ROUTE: Readonly<Record<Route, ResearchDepth>> = {
+  fast: "quick",
+  standard: "normal",
+  full: "deep",
+};
 
 /** What `addEntry` takes: an entry without what the base gives it. */
 export type KnowledgeDraft = Omit<

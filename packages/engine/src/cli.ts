@@ -488,6 +488,7 @@ import {
   type Budgets,
   type BudgetType,
   CORE_STACKS,
+  DEPTH_BY_ROUTE,
   e2eTarget,
   GATE_NAMES,
   isBuiltInGate,
@@ -501,7 +502,9 @@ import {
   PHASE_ORDER,
   partyLabel,
   type QuestionRecord,
+  RESEARCH_DEPTHS,
   RESEARCH_KINDS,
+  type ResearchDepth,
   type ResearchKind,
   VALIDATOR_RULES,
   validBudget,
@@ -663,7 +666,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file"],
+  research: ["file", "kind", "depth", "mode"],
   mail: [
     "to",
     "type",
@@ -3645,6 +3648,12 @@ function statusView(env: Env, active: Opened): Outcome {
   // What the base listed at classification (SP4 Task 3), and what is left to learn (Task 4).
   const knowledge = knowledgeLine(env, work);
   if (knowledge) extra.push(knowledge);
+  // A research run's kind and size (item 2026-11-30-009).
+  const plan = work.researchPlan;
+  if (plan)
+    extra.push(
+      `  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`,
+    );
   // The document's review before the code (ADR 0019), once it has begun.
   const specReview = result.evidence.specReview;
   if (specReview?.rounds.length) extra.push(`  spec review: ${specReviewLine(specReview)}`);
@@ -3804,10 +3813,12 @@ async function researchCommand(
   args: string[],
   io: CliIo,
 ): Promise<Outcome> {
-  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check";
+  const usage =
+    "usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep]";
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened)) return opened;
   if (args[1] === "check") return researchCheck(env, opened.work);
+  if (args[1] === "plan") return researchPlan(env, opened.work, parsed);
   if (args[1] !== "verify") return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
   const file =
@@ -3926,6 +3937,70 @@ async function researchCommand(
 }
 
 /** A research item's records as they stand (item 2026-11-29-001): the check run on the files, the last check's hash, the ruling. */
+const PLAN_USAGE = `usage: crew research <id> plan --kind ${RESEARCH_KINDS.join("|")} [--depth quick|normal|deep]`;
+const DEPTHS = Object.keys(RESEARCH_DEPTHS) as ResearchDepth[];
+
+/** A plan's size in words: what the session runs. */
+function planSize(depth: ResearchDepth): string {
+  const size = RESEARCH_DEPTHS[depth];
+  return `${size.researchers} researchers, ${size.sources} sources a round, ${size.rounds} rounds`;
+}
+
+/**
+ * `crew research <id> plan` (item 2026-11-30-009): in a research item's research phase, the run's
+ * kind and depth. With no --depth, the depth recorded before, else the route's proposal; a depth
+ * other than the proposal is the user's decision, recorded as `crew profile unset` records one (the
+ * hook asks for it: `userOnlyCommand`). Nothing is written on a refusal.
+ */
+function researchPlan(env: Env, work: WorkItem, parsed: Parsed): Outcome {
+  if (kindOfItem(work) !== "research")
+    return refuse(
+      `${work.id} is not a research item: a research plan is a research item's (work_type research)`,
+    );
+  if (work.phase !== "research")
+    return refuse(
+      `the research plan is recorded in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`,
+    );
+  const kind = parsed.flags.kind;
+  const depthFlag = parsed.flags.depth;
+  if (typeof kind !== "string" || !RESEARCH_KINDS.includes(kind as ResearchKind))
+    return refuse(PLAN_USAGE);
+  if (
+    depthFlag !== undefined &&
+    (typeof depthFlag !== "string" || !DEPTHS.includes(depthFlag as ResearchDepth))
+  )
+    return refuse(PLAN_USAGE);
+  const proposed = DEPTH_BY_ROUTE[work.route];
+  const kept = work.researchPlan;
+  let depth: ResearchDepth;
+  let by: "proposed" | "the user";
+  let suffix = "";
+  if (depthFlag === undefined) {
+    // A later plan keeps the depth recorded and who set it: a user's depth is never undone without them.
+    depth = kept?.depth ?? proposed;
+    by = kept?.by ?? "proposed";
+  } else if (depthFlag === proposed) {
+    depth = proposed;
+    by = "proposed";
+  } else {
+    const decided = decisionFlag(parsed, env.policy);
+    if (isOutcome(decided)) return decided;
+    depth = depthFlag as ResearchDepth;
+    by = "the user";
+    decide(env, work.id, {
+      kind: "research",
+      text: `research depth ${depth} (proposed ${proposed}) for ${work.id}`,
+      by: whoDecides(decided),
+    });
+    suffix = ` ${decisionText(env.policy, decided)}`;
+  }
+  work.researchPlan = { kind: kind as ResearchKind, depth, by };
+  saveWork(env.paths, work);
+  return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
+    researchPlan: work.researchPlan,
+  });
+}
+
 function researchStateOf(env: Env, work: WorkItem, evidence?: Evidence): ResearchState {
   return readResearchState(env.paths, work, evidence ?? loadEvidence(env.paths, work.id).evidence);
 }
@@ -3944,6 +4019,11 @@ function researchCheck(env: Env, work: WorkItem): Outcome {
   if (work.phase !== "research")
     return refuse(
       `the research check runs in the research phase; ${work.id} is in ${work.phase} (crew phase ${work.id} next)`,
+    );
+  // The run's kind and size come first (item 2026-11-30-009): no answer is checked without them.
+  if (!work.researchPlan)
+    return refuse(
+      `no research plan: crew research ${work.id} plan --kind <kind> [--depth quick|normal|deep] first`,
     );
   const dir = workDir(env.paths, work.id);
   const researcher = readText(join(dir, "conclave", "researcher.md"));
@@ -6034,9 +6114,16 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const kindFlag = parsed.flags["research-kind"];
       let researchKind: ResearchKind | undefined;
       if (kindOfItem(opened.work) === "research") {
-        if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag as ResearchKind))
+        const planned = opened.work.researchPlan?.kind;
+        // The plan's kind (item 2026-11-30-009); a different flag is refused naming both.
+        if (planned && kindFlag !== undefined && kindFlag !== planned)
+          return refuse(
+            `--research-kind ${kindFlag} differs from the research plan's kind ${planned}`,
+          );
+        if (planned) researchKind = planned;
+        else if (typeof kindFlag !== "string" || !RESEARCH_KINDS.includes(kindFlag as ResearchKind))
           return refuse(`usage: crew learn <id> --research-kind ${RESEARCH_KINDS.join("|")}`);
-        researchKind = kindFlag as ResearchKind;
+        else researchKind = kindFlag as ResearchKind;
       } else if (kindFlag !== undefined) return refuse("--research-kind is for a research item");
       const current = assess(env.paths, opened.work, env.profile, env.policy, opened.tampered);
       const recorded = loadEvidence(env.paths, opened.work.id);
