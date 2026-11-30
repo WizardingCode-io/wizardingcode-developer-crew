@@ -119,10 +119,10 @@ export function auditPages(
   return pages;
 }
 
-type Quoted = { ok: true; text: string } | { ok: false };
+export type Quoted = { ok: true; text: string } | { ok: false };
 
 /** The argument quoted for the platform's shell, or refused where no quoting protects it. */
-function quoteFor(platform: NodeJS.Platform, word: string): Quoted {
+export function quoteFor(platform: NodeJS.Platform, word: string): Quoted {
   if (platform === "win32")
     return WIN32_UNSAFE.test(word) ? { ok: false } : { ok: true, text: `"${word}"` };
   return word.includes("'") || /[\r\n]/.test(word)
@@ -131,7 +131,7 @@ function quoteFor(platform: NodeJS.Platform, word: string): Quoted {
 }
 
 /** The url as the CLI gets it: parsed, http(s) only, bounded. */
-function validUrl(raw: string): { href: string } | { reason: string } {
+export function validUrl(raw: string): { href: string } | { reason: string } {
   let url: URL;
   try {
     url = new URL(raw);
@@ -296,7 +296,7 @@ function stripControl(text: string): string {
   return kept;
 }
 
-function unlinkIfLink(path: string): void {
+export function unlinkIfLink(path: string): void {
   try {
     if (lstatSync(path).isSymbolicLink()) unlinkSync(path);
   } catch {
@@ -304,7 +304,7 @@ function unlinkIfLink(path: string): void {
   }
 }
 
-function failure(
+export function failure(
   tool: string,
   url: string,
   result: { exit: number | null; timedOut: boolean },
@@ -337,7 +337,7 @@ export async function runDevtoolsAudit(options: DevtoolsOptions): Promise<Devtoo
       writeNotCaptured(
         options.paths,
         options.work.id,
-        options.profile.browser?.devtools.command ?? null,
+        options.profile.browser?.devtools?.command ?? null,
         reason,
       );
     } catch {
@@ -385,7 +385,7 @@ async function auditRun(options: DevtoolsOptions): Promise<DevtoolsAudit> {
     writeNotCaptured(paths, work.id, command || null, reason);
     return notCapturedResult(reason);
   };
-  sweepEngineFiles(dir);
+  sweepFiles(dir, ENGINE_FILES);
   if (!block) return notCaptured(NO_DEVTOOLS_REASON);
   if (block.source !== "confirmed" || !command) return notCaptured(PROPOSED_REASON);
   if (!profile.environment?.url) return notCaptured(NO_URL_REASON);
@@ -596,8 +596,12 @@ function gradeAudit(
   return { offences, advisories };
 }
 
-/** An earlier run's files under the engine's names removed, so a stale report is never beside this run's record; a folder that is not there, or not a folder, is left as it is. */
-function sweepEngineFiles(dir: string): void {
+/**
+ * An earlier run's files under the names `pattern` matches removed, so a stale report is never
+ * beside this run's record; a folder that is not there, or not a folder, is left as it is. Shared by
+ * the audit and the Lighthouse step (item 2026-11-30-004).
+ */
+export function sweepFiles(dir: string, pattern: RegExp): void {
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -605,11 +609,11 @@ function sweepEngineFiles(dir: string): void {
     return;
   }
   for (const name of names) {
-    if (!ENGINE_FILES.test(name)) continue;
+    if (!pattern.test(name)) continue;
     try {
       unlinkSync(join(dir, name));
     } catch {
-      // a folder under the name stays: it is never read as a report (`takeReport` reads files that appeared after the command)
+      // a folder under the name stays: each step reads only a regular file it named for this run
     }
   }
 }

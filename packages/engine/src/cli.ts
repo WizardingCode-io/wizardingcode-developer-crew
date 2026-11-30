@@ -1122,7 +1122,10 @@ function profileView(env: Env, profile: Profile): Outcome {
     }${t.tags?.length ? `\n    tags: ${t.tags.join(", ")}` : ""}${frameworksLine(t)}${toolsLine(t)}`;
   });
   if (profile.ui) lines.push(`  ${uiLine(profile.ui)}`);
-  if (profile.browser) lines.push(`  ${shown("browser: devtools", profile.browser.devtools)}`);
+  if (profile.browser?.devtools)
+    lines.push(`  ${shown("browser: devtools", profile.browser.devtools)}`);
+  if (profile.browser?.lighthouse)
+    lines.push(`  ${shown("browser: lighthouse", profile.browser.lighthouse)}`);
   if (missing.length)
     lines.push(
       `No test command for: ${missing.map((m) => m.target).join(", ")}. Propose one: crew profile set test "<cmd>" [--target <path>]`,
@@ -4893,21 +4896,33 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         });
       }
       if (sub === "set" && gate?.startsWith("browser.")) {
-        // The deep audit's command (SP9 Task 7): the person's, confirmed as it is set, as the
-        // environment's commands are.
-        if (gate !== "browser.devtools" || !cmd)
-          return refuse('usage: crew profile set browser.devtools "<cmd>"');
-        env.profile.browser = { devtools: { command: cmd, source: "confirmed" } };
+        // The deep audit's commands (SP9 Task 7, item 2026-11-30-004): the person's, confirmed as
+        // they are set, as the environment's commands are; the other key is kept.
+        const key = gate.slice("browser.".length);
+        if ((key !== "devtools" && key !== "lighthouse") || !cmd)
+          return refuse('usage: crew profile set browser.devtools|browser.lighthouse "<cmd>"');
+        env.profile.browser = {
+          ...env.profile.browser,
+          [key]: { command: cmd, source: "confirmed" },
+        };
         saveProfile(env.paths, env.profile);
-        return ok(`browser.devtools set and confirmed: ${cmd}`, { browser: env.profile.browser });
+        return ok(`browser.${key} set and confirmed: ${cmd}`, { browser: env.profile.browser });
       }
       if (sub === "confirm" && gate === "browser") {
         const block = env.profile.browser;
-        if (block?.devtools.source !== "proposed")
-          return refuse('no browser.devtools proposed (crew profile set browser.devtools "<cmd>")');
-        block.devtools.source = "confirmed";
+        const confirmedLines: string[] = [];
+        for (const key of ["devtools", "lighthouse"] as const) {
+          const entry = block?.[key];
+          if (entry?.source !== "proposed") continue;
+          entry.source = "confirmed";
+          confirmedLines.push(`confirmed browser.${key}: ${entry.command}`);
+        }
+        if (!block || confirmedLines.length === 0)
+          return refuse(
+            'no browser command proposed (crew profile set browser.devtools|browser.lighthouse "<cmd>")',
+          );
         saveProfile(env.paths, env.profile);
-        return ok(`confirmed browser.devtools: ${block.devtools.command}`, { browser: block });
+        return ok(confirmedLines.join("\n"), { browser: block });
       }
       if (sub === "set" && gate?.startsWith("ui.")) {
         // The UI evidence's viewports and dark scheme (SP9 Task 3): the person's, taken as given; the

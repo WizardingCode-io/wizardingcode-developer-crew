@@ -1407,13 +1407,15 @@ test("SP7b-T4 AC-2: the run starts the environment unless the user's is up, wait
   expect(readFileSync(join(e2eDir, "console.json"), "utf8")).toBe("[]");
   const lines = started.tail.split("\n");
   // SP9-T7 AC-8 edits this line: the tail gains the audit's not-captured line after the logs'.
-  expect(lines.slice(-3)).toEqual([
+  // Item 2026-11-30-004 AC-20 edits it again: the Lighthouse step's line follows the audit's.
+  expect(lines.slice(-4)).toEqual([
     "console: clean",
     "logs: none",
     'audit: not captured (no chrome-devtools in the profile: npm i -g chrome-devtools-mcp, then crew detect, or crew profile set browser.devtools "<cmd>")',
+    'performance: not captured (no lighthouse in the profile: npm i -g lighthouse@13.6.0, then crew detect, or crew profile set browser.lighthouse "<cmd>")',
   ]);
   const pid = Number(
-    /^environment: started by the engine \(pid (\d+)\)$/.exec(lines.at(-4) ?? "")?.[1],
+    /^environment: started by the engine \(pid (\d+)\)$/.exec(lines.at(-5) ?? "")?.[1],
   );
   expect(pid).toBeGreaterThan(0);
   expect(existsSync(join(root, "up.flag"))).toBe(false);

@@ -430,8 +430,9 @@ test("SP9-T7 AC-1: crew profile set browser.devtools sets and confirms the audit
   const c = io(root);
   const refused = await c.run("profile", "confirm", "browser");
   expect(refused.code).toBe(1);
+  // The refusal names both keys since the command confirms two (item 2026-11-30-004, AC-17).
   expect(refused.err).toContain(
-    'no browser.devtools proposed (crew profile set browser.devtools "<cmd>")',
+    'no browser command proposed (crew profile set browser.devtools|browser.lighthouse "<cmd>")',
   );
   const set = await c.json("profile", "set", "browser.devtools", "chrome-devtools");
   expect(set.code).toBe(0);
@@ -473,6 +474,68 @@ test("SP9-T7 AC-1 (a proposed block): crew profile prints it with [proposed], cr
   expect(view).toContain("browser: devtools=chrome-devtools");
   expect(view).not.toContain("[proposed]");
   expect((await c.run("profile", "confirm", "browser")).code).toBe(1);
+});
+
+test("2026-11-30-004 AC-17: crew profile set browser.lighthouse sets it confirmed and keeps browser.devtools; confirm browser confirms every proposed key, one line each, and refuses with none proposed", async () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const c = io(root);
+  expect((await c.run("detect")).code).toBe(0);
+  const paths = repoPaths(root, c.env);
+  const detected = loadProfile(paths).profile;
+  if (!detected) throw new Error("no profile after crew detect");
+  saveProfile(paths, {
+    ...detected,
+    browser: {
+      devtools: { command: "chrome-devtools", source: "proposed" },
+      lighthouse: { command: "lighthouse", source: "proposed" },
+    },
+  });
+  expect((await c.run("profile")).out).toContain("browser: lighthouse=lighthouse [proposed]");
+  const confirmedBoth = await c.run("profile", "confirm", "browser");
+  expect(confirmedBoth.code).toBe(0);
+  expect(confirmedBoth.out).toContain("confirmed browser.devtools: chrome-devtools\n");
+  expect(confirmedBoth.out).toContain("confirmed browser.lighthouse: lighthouse");
+  expect(loadProfile(paths).profile?.browser).toEqual({
+    devtools: { command: "chrome-devtools", source: "confirmed" },
+    lighthouse: { command: "lighthouse", source: "confirmed" },
+  });
+  const again = await c.run("profile", "confirm", "browser");
+  expect(again.code).toBe(1);
+  expect(again.err).toContain(
+    'no browser command proposed (crew profile set browser.devtools|browser.lighthouse "<cmd>")',
+  );
+  const set = await c.json("profile", "set", "browser.lighthouse", "npx lighthouse@13.6.0");
+  expect(set.code).toBe(0);
+  expect(set.data.browser).toEqual({
+    devtools: { command: "chrome-devtools", source: "confirmed" },
+    lighthouse: { command: "npx lighthouse@13.6.0", source: "confirmed" },
+  });
+  const view = (await c.run("profile")).out;
+  expect(view).toContain("browser: devtools=chrome-devtools");
+  expect(view).toContain("browser: lighthouse=npx lighthouse@13.6.0");
+  const devtools = await c.json("profile", "set", "browser.devtools", "npx chrome-devtools-mcp");
+  expect(devtools.data.browser).toEqual({
+    devtools: { command: "npx chrome-devtools-mcp", source: "confirmed" },
+    lighthouse: { command: "npx lighthouse@13.6.0", source: "confirmed" },
+  });
+  // A confirmed key beside a proposed one: confirm takes the proposed one alone.
+  saveProfile(paths, {
+    ...detected,
+    browser: {
+      devtools: { command: "chrome-devtools", source: "confirmed" },
+      lighthouse: { command: "lighthouse", source: "proposed" },
+    },
+  });
+  const second = await c.run("profile", "confirm", "browser");
+  expect(second.code).toBe(0);
+  expect(second.out).toContain("confirmed browser.lighthouse: lighthouse");
+  expect(second.out).not.toContain("confirmed browser.devtools");
+  expect(loadProfile(paths).profile?.browser?.lighthouse?.source).toBe("confirmed");
+  const usage = await c.run("profile", "set", "browser.other", "x");
+  expect(usage.code).toBe(1);
+  expect(usage.err).toContain(
+    'usage: crew profile set browser.devtools|browser.lighthouse "<cmd>"',
+  );
 });
 
 test("SP9-T6 AC-1: design-lint has no command to set or unset, and its skip is refused until allowSkips lists it", async () => {

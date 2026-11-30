@@ -14,6 +14,7 @@ import { gradeDesign, recordDesignHistory } from "./design-grade.ts";
 import { auditPages, type DevtoolsAudit, runDevtoolsAudit } from "./devtools.ts";
 import { startEnvironment, stopEnvironment } from "./environment.ts";
 import { readTextQuietly, writeText } from "./fs.ts";
+import { type PerformanceStep, runLighthouse } from "./lighthouse.ts";
 import { insidePath } from "./mail-status.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
 import { runCommand } from "./run.ts";
@@ -175,6 +176,7 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
   let result: Awaited<ReturnType<typeof runCommand>>;
   let logsText: string | null = null;
   let audit: DevtoolsAudit | null = null;
+  let performance: PerformanceStep | null = null;
   try {
     result = await runCommand(command.command, {
       cwd: join(paths.root, target.path),
@@ -203,6 +205,17 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
       log,
       e2eFailed: result.exit !== 0 || result.timedOut,
     });
+    // Lighthouse for performance (item 2026-11-30-004): after the audit, on the same pages, while
+    // the environment is still up; it answers `not captured` for its own failures and never throws.
+    performance = await runLighthouse({
+      paths,
+      work,
+      profile,
+      pages: auditPages(environment.url, captureUrls(metadata)),
+      env: process.env,
+      log,
+      e2eFailed: result.exit !== 0 || result.timedOut,
+    });
   } finally {
     // What the engine started is stopped whatever the run did (the user's environment is never).
     if (started.managed) await stopEnvironment(paths, environment);
@@ -218,6 +231,12 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
       status: audit.status,
       reason: audit.reason,
       pages: audit.pages.map((p) => p.url),
+    };
+  if (performance)
+    uiGrade.manifest.performance = {
+      status: performance.status,
+      reason: performance.reason,
+      pages: performance.pages.map((p) => p.url),
     };
   writeUiEvidence(paths, work.id, uiGrade.manifest);
   // Each line says what its measurement found; the gate's reason is the first offence of the two.
@@ -236,6 +255,7 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
     uiGrade.offence ??
     designGrade.offences[0] ??
     audit?.offence ??
+    performance?.offence ??
     null;
   const consoleLine =
     consoleOffence ?? (consoleGrade.status === "none" ? "console: not captured" : "console: clean");
@@ -264,6 +284,7 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
       ...designGrade.offences,
       historyNote ?? "",
       ...(audit?.lines ?? []),
+      ...(performance?.lines ?? []),
       planLine(plan.plan) ?? "",
       sweepLine(sweep.skipped) ?? "",
     ]

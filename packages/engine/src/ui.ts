@@ -510,6 +510,8 @@ export interface UiEvidence {
   unreadable: string[];
   /** The deep audit's status, reason and pages (SP9 Task 7), set by the e2e run when it ran the audit. */
   audit?: { status: "captured" | "not captured"; reason: string | null; pages: string[] };
+  /** The Lighthouse step's status (item 2026-11-30-004), beside the audit's. */
+  performance?: { status: "captured" | "not captured"; reason: string | null; pages: string[] };
   summary: {
     captures: number;
     captured: number;

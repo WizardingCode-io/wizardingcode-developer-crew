@@ -207,8 +207,11 @@ export interface Profile {
   environment?: Environment;
   /** The UI evidence's viewports and dark scheme a person set (SP9 Task 3); the defaults otherwise. */
   ui?: { viewports: Viewport[]; dark?: boolean };
-  /** The deep audit's command (SP9 Task 7): the chrome-devtools CLI, proposed by detection or set by a person, run only once confirmed. */
-  browser?: { devtools: GateCommand };
+  /**
+   * The deep audit's commands, each proposed by detection or set by a person and run only once
+   * confirmed: the chrome-devtools CLI (SP9 Task 7) and Lighthouse for performance (item 2026-11-30-004).
+   */
+  browser?: { devtools?: GateCommand; lighthouse?: GateCommand };
 }
 
 export type Route = "fast" | "standard" | "full";

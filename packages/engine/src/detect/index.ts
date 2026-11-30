@@ -246,8 +246,7 @@ export function mergeProfile(
     previous?.environment && confirmedEnvironment(previous.environment)
       ? previous.environment
       : (environment ?? undefined);
-  const keptBrowser =
-    previous?.browser?.devtools.source === "confirmed" ? previous.browser : (browser ?? undefined);
+  const keptBrowser = mergeBrowser(previous?.browser, browser ?? undefined);
   return {
     version: 1,
     detectedAt: nowIso(),
@@ -280,17 +279,37 @@ export function detectProfile(
 }
 
 /**
- * The chrome-devtools CLI proposed (SP9 Task 7) when it is on the environment's PATH and a Chrome
- * is there: the one `WIZARDINGCODE_CREW_BROWSER` names, which must exist, else the PDF's candidates.
+ * The browser commands proposed when a Chrome is there (the one `WIZARDINGCODE_CREW_BROWSER` names,
+ * which must exist, else the PDF's candidates), each when it is on the environment's PATH: the
+ * chrome-devtools CLI (SP9 Task 7) and Lighthouse (item 2026-11-30-004).
  */
 export function detectBrowser(
   env: NodeJS.ProcessEnv,
   candidates?: readonly string[],
 ): Profile["browser"] | null {
-  if (!onPath("chrome-devtools", env)) return null;
+  const devtools = onPath("chrome-devtools", env);
+  const lighthouse = onPath("lighthouse", env);
+  if (!devtools && !lighthouse) return null;
   const named = env.WIZARDINGCODE_CREW_BROWSER?.trim();
   const chrome = named ? (existsSync(named) ? named : null) : findBrowser(env, candidates);
-  return chrome ? { devtools: { command: "chrome-devtools", source: "proposed" } } : null;
+  if (!chrome) return null;
+  return {
+    ...(devtools ? { devtools: { command: "chrome-devtools", source: "proposed" as const } } : {}),
+    ...(lighthouse ? { lighthouse: { command: "lighthouse", source: "proposed" as const } } : {}),
+  };
+}
+
+/** A refresh's browser block: each key a person confirmed kept whole, the fresh detection's for the others. */
+function mergeBrowser(
+  previous: Profile["browser"],
+  fresh: Profile["browser"],
+): Profile["browser"] | undefined {
+  const block: NonNullable<Profile["browser"]> = {};
+  for (const key of ["devtools", "lighthouse"] as const) {
+    const kept = previous?.[key]?.source === "confirmed" ? previous[key] : fresh?.[key];
+    if (kept) block[key] = kept;
+  }
+  return block.devtools || block.lighthouse ? block : undefined;
 }
 
 /** A command as the profile's views print it: the text, `[proposed]` until a person confirms it. */
@@ -350,10 +369,12 @@ export function profileChanges(previous: Profile, next: Profile): string[] {
     if (!next.targets.some((t) => same(t, old)))
       lines.push(`target (${old.path}, ${old.stack}): removed`);
   lines.push(...environmentChanges(previous.environment, next.environment));
-  const before = previous.browser?.devtools;
-  const after = next.browser?.devtools;
-  if (before?.command !== after?.command || before?.source !== after?.source)
-    lines.push(`browser.devtools: ${after ? commandText(after) : "removed"}`);
+  for (const key of ["devtools", "lighthouse"] as const) {
+    const before = previous.browser?.[key];
+    const after = next.browser?.[key];
+    if (before?.command !== after?.command || before?.source !== after?.source)
+      lines.push(`browser.${key}: ${after ? commandText(after) : "removed"}`);
+  }
   return lines;
 }
 
