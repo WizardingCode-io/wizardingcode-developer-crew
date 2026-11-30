@@ -2047,3 +2047,21 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Evidence: `review/ruling.json` of item `2026-11-21-003` (code-quality, F-1); the security lead's delivery validation of that item.
 - Outcome: open. One guard for every field `profileChanges` reads of a saved target, in the item that bounds the detectors' reads (finding 250).
 
+
+### 252. A resumed researcher's answer is filed where the research check never reads it
+
+- Date: 2026-11-30. Project: this repository, the research item `2026-11-30-002`. Category: `defect`. Severity: medium.
+- What happened: `crew research verify` found 9 of the researcher's 16 quotes not found. `references/research.md` says a missing fact is asked of the researcher again, resumed with `SendMessage`. The resumed researcher's corrected answer was filed as `conclave/researcher-reply.md`. `crew research verify` and `crew research check` read only `conclave/researcher.md` (`packages/engine/src/research-answer.ts:96-100`, `packages/engine/src/cli.ts:1614`), so the corrected answer could not be used. A second researcher, launched fresh, was filed as `researcher.md` and the item went on; that run cost about 56k tokens more. A resumed judge's ruling, by contrast, was filed as `review/ruling.json`, the earlier one kept as `review/ruling.round2.json`.
+- Cause: the stop hook files a second stop of a known agent id as the role's reply (`replyFile`, `packages/engine/src/validation.ts:97`), the leads' convention, and the research path has no reader of a reply.
+- Expected: the reference and the engine agree. Either a resumed researcher's answer becomes `conclave/researcher.md`, the earlier one kept as a round as the judge's is, or the reference says to launch a new researcher.
+- Evidence: `.crew/work/2026-11-30-002-lighthouse-in-the-frontends-e2e-gate-how/conclave/` (`researcher.round2.md`, `researcher-reply.md`, `researcher.md`) and the role records in its `evidence.json`.
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
+
+### 253. The research verifier looks for a quote in a web page's raw HTML
+
+- Date: 2026-11-30. Project: this repository, the research item `2026-11-30-002`. Category: `defect`. Severity: medium.
+- What happened: `crew research verify` gave `not-found` for 10 of 41 quotes, every one from an HTML page (developer.chrome.com, web.dev, infrequently.org), while the quotes from raw Markdown and JSON sources were found. The answer could not cite those facts and lists them under "What is not known": among them the bands of the performance score and the accessibility score as a weighted average of pass-or-fail audits.
+- Cause: `fetchSource` returns the response's text as it comes, and `findQuote` (`packages/engine/src/research.ts:153-176`) normalises only whitespace, quotes and dashes. A quote is matched against the HTML source: an apostrophe written `&#39;`, or a sentence broken by a tag such as `<code>` or `<a>`, does not match the text a reader sees. The cause of each of the 10 misses was not traced one by one.
+- Expected: a quote taken from a page's visible text is found when the page holds it: the verifier compares against the page's text, its tags removed and its entities decoded.
+- Evidence: `.crew/work/2026-11-30-002-lighthouse-in-the-frontends-e2e-gate-how/conclave/researcher.verification.json` (F-19, F-21, F-22, F-25, F-26, F-34, F-35, F-37, F-38, F-39).
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
