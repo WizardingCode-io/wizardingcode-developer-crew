@@ -169,6 +169,9 @@ export function onSessionStart(ctx: HookContext, payload: HookPayload = {}): Hoo
     "Every text you write, your ending too, follows the skill's references/writing.md: no filler or inflation, every fact and scope limit kept, a missing source marked [source?], never invented or dropped.",
     // The engine that runs, so a stale plugin shows at the start, not in the cache (finding 66).
     `Engine: crew ${VERSION}.`,
+    // Which text wins where another plugin's method skill speaks of a crew step (item 2026-11-30-007,
+    // the QA definition's open point on superpowers): done is the engine's word.
+    "Where another plugin's skill of method, superpowers' among them, speaks of a step the crew's method holds (understanding the request, planning, the test first, review, finishing), the crew skill and its commands win: such a skill may inform the work, never stand in for a crew command, phase or file, and its own artefacts (a brainstorm's design file, a plan file) are not written inside a crew item.",
     // What the refresh of the runtime adapters did, when it did or held back anything (item 2026-11-08-002).
     ...(adaptersText ? [adaptersText] : []),
   ];

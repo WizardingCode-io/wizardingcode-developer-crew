@@ -139,8 +139,8 @@ test("2026-11-08-002 AC-17: the recorded version reads nothing; any other versio
 test("2026-11-08-002 AC-4: a new version refreshes before the baseline", () => {
   const f = fixture([RUNTIMES.copilot], { staleConfig: true });
   const text = context(start(f));
-  const engineLine = `Engine: crew ${VERSION}.`;
-  const after = text.slice(text.indexOf(engineLine) + engineLine.length);
+  // The adapters text follows the fixed lines, the method sentence last (item 2026-11-30-007).
+  const after = text.slice(text.indexOf(FIXED_END) + FIXED_END.length);
   expect(after.trimStart().startsWith("adapters: copilot updated (")).toBe(true);
   expect(text).toContain("Commit: git add -A -- ");
   expect(text).toContain(`git commit -m 'adapters refreshed by crew ${VERSION}'`);
@@ -295,10 +295,10 @@ test("2026-11-08-002 timing: the adapter step with the five runtimes installed",
 // Item 2026-11-09-001, Task 2: SessionStart reminds from the not-committed mark (AC-2, AC-3, AC-5, AC-6, AC-10, AC-13, AC-14).
 
 const SKILL_PAGE = ".agents/skills/crew-method/SKILL.md";
-/** The context after the engine's line: where the adapters text stands when there is one. */
+/** The context after the fixed lines (the engine's line, then the method sentence): where the adapters text stands when there is one. */
 const afterEngine = (text: string) => {
-  const engineLine = `Engine: crew ${VERSION}.`;
-  return text.slice(text.indexOf(engineLine) + engineLine.length).trimStart();
+  expect(text).toContain(`Engine: crew ${VERSION}. Where another plugin's skill of method`);
+  return text.slice(text.indexOf(FIXED_END) + FIXED_END.length).trimStart();
 };
 const reminderOf = (version: string, pathspecs: string) =>
   `adapters: copilot updated by crew ${version} and not committed. Commit: git add -A -- ${pathspecs} && git commit -m 'adapters refreshed by crew ${version}'.`;
@@ -601,6 +601,9 @@ refreshAdapters(paths, {
 }
 const unfinishedElsewhere = (version: string) =>
   `copilot left unfinished by crew ${version} (an install cut short or failed): run crew runtime install copilot again with the crew of its root, such as ~/.local/share/wizardingcode-developer-crew/bin/crew, then commit`;
+
+/** The end of the start context's fixed lines: the method sentence (item 2026-11-30-007). */
+const FIXED_END = "are not written inside a crew item.";
 
 test("2026-11-09-003 AC-2: a refresh killed inside an install leaves the runtime unfinished, and another root says what to run", () => {
   const k = killedInside();

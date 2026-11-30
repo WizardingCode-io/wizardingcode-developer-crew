@@ -141,6 +141,9 @@ test("LANE-AC-1: every hook records its session at most once a minute, SessionEn
   expect(hooks.hooks.SessionEnd?.[0]?.hooks[0]?.args.slice(1)).toEqual(["hook", "session-end"]);
 });
 
+// Item 2026-11-30-007: the method sentence follows the Engine line in every start context.
+const METHOD_PRECEDENCE =
+  "Where another plugin's skill of method, superpowers' among them, speaks of a step the crew's method holds (understanding the request, planning, the test first, review, finishing), the crew skill and its commands win: such a skill may inform the work, never stand in for a crew command, phase or file, and its own artefacts (a brainstorm's design file, a plan file) are not written inside a crew item.";
 const SESSION_START_HEAD = `WizardingCode Developer Crew is active in this repository. Work is proven by the \`crew\` command and the crew skill, and a turn cannot end while watched source files have unproven changes. You run every crew command; the user never types one: a decision that is theirs (crew approve, skip, decide, accept, profile confirm) is relayed by you from the conversation under this repository's policy (attendedDecisions: relay), so run the command once the user has said yes, with no prompt; the record says relayed by the agent. Every text you write, your ending too, follows the skill's references/writing.md: no filler or inflation, every fact and scope limit kept, a missing source marked [source?], never invented or dropped. Engine: crew ${VERSION}.`;
 
 test("LANE-AC-7-alone: a session alone gets today's PreToolUse answers and today's SessionStart and prompt context texts", () => {
@@ -160,7 +163,7 @@ test("LANE-AC-7-alone: a session alone gets today's PreToolUse answers and today
   expect(handleHook("session-start", { ...p, source: "startup" }, env)).toEqual({
     hookSpecificOutput: {
       hookEventName: "SessionStart",
-      additionalContext: `${SESSION_START_HEAD} No work item is active. A code change starts by answering the crew skill's nine typed questions, then crew start "<request>" --answers '<json>'.`,
+      additionalContext: `${SESSION_START_HEAD} ${METHOD_PRECEDENCE} No work item is active. A code change starts by answering the crew skill's nine typed questions, then crew start "<request>" --answers '<json>'.`,
     },
   });
   expect(handleHook("prompt", { ...p, prompt: "hi" }, env)).toEqual({});
@@ -174,7 +177,7 @@ test("LANE-AC-7-alone: a session alone gets today's PreToolUse answers and today
   expect(handleHook("session-start", { ...p, source: "startup" }, env)).toEqual({
     hookSpecificOutput: {
       hookEventName: "SessionStart",
-      additionalContext: `${SESSION_START_HEAD} Work in progress: ${id} "Add a total", phase receive, route standard, not proven (gates have not run).`,
+      additionalContext: `${SESSION_START_HEAD} ${METHOD_PRECEDENCE} Work in progress: ${id} "Add a total", phase receive, route standard, not proven (gates have not run).`,
     },
   });
   expect(handleHook("prompt", { ...p, prompt: "hi" }, env)).toEqual({

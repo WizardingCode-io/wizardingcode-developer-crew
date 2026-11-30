@@ -57,9 +57,10 @@ test("2026-10-29-001 AC-21: the session context carries the writing standard's l
   const prompt = (onSessionStart(context(root)).hookSpecificOutput as { additionalContext: string })
     .additionalContext;
   expect(prompt).toContain(line);
-  // The budget the default-policy row holds, here under the longer permission-prompt sentence.
-  expect(relay.length).toBeLessThan(900);
-  expect(prompt.length).toBeLessThan(900);
+  // The budget the default-policy row holds, here under the longer permission-prompt sentence;
+  // 1300 since the method sentence (item 2026-11-30-007, the user's D-1 of 2026-11-30).
+  expect(relay.length).toBeLessThan(1300);
+  expect(prompt.length).toBeLessThan(1300);
 });
 
 test("0.3.0: a session start follows the manifests and says what the profile picked up", () => {
@@ -127,7 +128,7 @@ test("session start detects the profile, records the baseline and describes the 
   expect(text).toContain(
     "No work item is active. A code change starts by answering the crew skill's nine typed questions, then crew start \"<request>\" --answers '<json>'.",
   );
-  expect(text.length).toBeLessThan(900);
+  expect(text.length).toBeLessThan(1300); // the method sentence's budget, item 2026-11-30-007's D-1
 });
 
 test("session start reports a missing test command and the work in progress", () => {
@@ -602,5 +603,21 @@ test("LANE-AC-4: the start context and each prompt's context name the live neigh
   );
   expect(contextOf(handleHook("prompt", { ...solo, prompt: "go on" }, env))).not.toContain(
     "other live session",
+  );
+});
+
+test("2026-11-30-007 AC-3: every start context holds the method sentence directly after the Engine line", () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const start = handleHook(
+    "session-start",
+    { session_id: "s", cwd: root, source: "startup" },
+    testEnv(),
+  ) as { hookSpecificOutput?: { additionalContext: string } };
+  const text = start.hookSpecificOutput?.additionalContext ?? "";
+  expect(text).toContain(
+    `Engine: crew ${VERSION}. ${"Where another plugin's skill of method, superpowers' among them, speaks of a step the crew's method holds (understanding the request, planning, the test first, review, finishing), the crew skill and its commands win: such a skill may inform the work, never stand in for a crew command, phase or file, and its own artefacts (a brainstorm's design file, a plan file) are not written inside a crew item."} No work item is active.`,
   );
 });

@@ -14040,8 +14040,10 @@ function startText(root: string, env: NodeJS.ProcessEnv): string {
   const text =
     (response.hookSpecificOutput as { additionalContext?: string } | undefined)
       ?.additionalContext ?? "";
-  const engine = `Engine: crew ${VERSION}.`;
-  return text.slice(text.indexOf(engine) + engine.length).trimStart();
+  // The text after the fixed lines: the engine's line, then the method sentence (item 2026-11-30-007).
+  expect(text).toContain(`Engine: crew ${VERSION}. Where another plugin's skill of method`);
+  const end = "are not written inside a crew item.";
+  return text.slice(text.indexOf(end) + end.length).trimStart();
 }
 
 test("2026-11-09-003 AC-8: a hand install writes the mark and ends with the commit command, which runs as printed", async () => {
