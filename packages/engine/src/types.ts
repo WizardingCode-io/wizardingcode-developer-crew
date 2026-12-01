@@ -793,6 +793,8 @@ export interface ChecklistRecord {
 }
 
 export interface WorkItem {
+  /** The understand moment's research skipped by the session, with its reason (item 2026-12-01-004). */
+  understandResearch?: { skipped: { reason: string; at: string } };
   /** A research item's run (item 2026-11-30-009): its kind, its depth and who set the depth. */
   researchPlan?: { kind: ResearchKind; depth: ResearchDepth; by: "proposed" | "the user" };
   id: string;

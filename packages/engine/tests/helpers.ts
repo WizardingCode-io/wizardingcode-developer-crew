@@ -752,3 +752,18 @@ export function newRound(
     if (name.endsWith(".findings.md")) unlinkSync(join(dir, name));
   return fingerprint;
 }
+
+/**
+ * The understand research skipped as a session records it (item 2026-12-01-004, the user's decision
+ * of 2026-12-01): for a row that walks a standard or full item past understand and is about another
+ * step, as SP9 Task 13's rows record the checklist read.
+ */
+export function understandSkipped(root: string, env: NodeJS.ProcessEnv, id: string): void {
+  const paths = repoPaths(root, env);
+  const work = loadWork(paths, id).work;
+  if (!work) throw new Error(`no item ${id}`);
+  work.understandResearch = {
+    skipped: { reason: "the row is about another step", at: new Date().toISOString() },
+  };
+  saveWork(paths, work);
+}

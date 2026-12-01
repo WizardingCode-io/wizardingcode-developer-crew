@@ -84,6 +84,7 @@ import {
   spyMailReads,
   tempDir,
   testEnv,
+  understandSkipped,
   write,
 } from "./helpers.ts";
 import { writePack } from "./pack-fixtures.ts";
@@ -112,6 +113,7 @@ test("SP2b: debate open and close through the command; plan waits while the deba
   const standard = JSON.stringify({ ...JSON.parse(answers), scope: 1 });
   const id = (await c.json("start", "Delete accounts", "--answers", standard)).data.id as string;
   write(root, `.crew/work/${id}/spec.md`, "# Spec\n\n## Acceptance criteria\n- AC-1 x\n");
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 3; i++) await c.run("phase", id, "next");
   expect((await c.json("status")).data.phase).toBe("conclave");
   write(
@@ -1807,6 +1809,7 @@ test("SP2a: an item in specify moves to conclave, and plan asks for conclave.md 
   const id = (await c.json("start", "Templates open empty", "--answers", standard)).data
     .id as string;
   expect((await c.json("phase", id, "next")).data.phase).toBe("understand");
+  understandSkipped(c.cwd, c.env, id);
   expect((await c.json("phase", id, "next")).data.phase).toBe("specify");
   expect((await c.json("phase", id, "next")).data.phase).toBe("conclave");
   const refused = await c.run("phase", id, "next");
@@ -2028,6 +2031,7 @@ test("0.3.0: with a person present the spec is approved under the complete-gap-r
   });
   // It counts under the default policy, so the full route reaches its spec review with no question asked.
   await validateLeads(c, root, id);
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 5; i++) expect((await c.run("phase", id, "next")).code).toBe(0);
   expect(JSON.parse(readFileSync(workFile, "utf8")).phase).toBe("spec-review");
   // A pending decision keeps the rule from holding; the person answers it, in words, relayed.
@@ -2122,6 +2126,7 @@ test("SP2a: the validator's approval is refused until the rule holds, then count
   });
   // Under the default policy the guard still waits for a person.
   await validateLeads(c, root, id);
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 5; i++) await c.run("phase", id, "next");
   const waiting = await c.run("phase", id, "next");
   expect(waiting.err).toContain(
@@ -2976,6 +2981,7 @@ test("SP7a AC-3: crew validation record parses the lead's file, refuses a lead n
   );
   await readChecklist(c, id);
   await c.run("phase", id, "next"); // understand
+  understandSkipped(c.cwd, c.env, id);
   await c.run("phase", id, "next"); // specify
   await c.run("phase", id, "next"); // conclave
   await c.run("approve", id, "spec", "--validator", "complete-gap-round");
@@ -6105,6 +6111,7 @@ test("SP3-T6 AC-1, AC-2, AC-3, AC-5: crew approve --validator asks the rule of J
     "# Conclave\n\n## Assumed by good practice\n- x\n\n## Decisions only the user can make\n- none\n\n## Proposals\n- y\n\n## Warnings\n- none\n",
   );
   await readChecklist(c, id);
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 3; i++) await c.run("phase", id, "next");
   expect((await c.json("status")).data.phase).toBe("conclave");
   const plain = await c.run("approve", id, "spec", "--validator", "complete-gap-round");
@@ -6683,6 +6690,7 @@ test("SP8-T2 AC-2: crew kind raise moves a feature to a new project, back to str
   const id = (await c.json("start", "A feature", "--answers", standard, "--criterion", "a")).data
     .id as string;
   write(root, `.crew/work/${id}/spec.md`, "# Spec\n\n## Acceptance criteria\n- AC-1 x\n");
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 3; i++) await c.run("phase", id, "next");
   expect((await c.json("status")).data.phase).toBe("conclave");
   expect((await c.run("kind", id, "raise")).code).toBe(1);
@@ -6805,6 +6813,7 @@ async function strategyItem(
     id = (await c.json("start", "A new product", "--answers", newProduct(), "--criterion", "a"))
       .data.id as string;
     await recordBrief(c, root, id);
+    understandSkipped(c.cwd, c.env, id);
     for (let i = 0; i < 2; i++) await c.run("phase", id, "next");
   } else {
     const standard = JSON.stringify({ ...JSON.parse(answers), work_type: "feature", scope: 1 });
@@ -6818,6 +6827,7 @@ async function strategyItem(
         "a",
       )
     ).data.id as string;
+    understandSkipped(c.cwd, c.env, id);
     await c.run("phase", id, "next");
     expect((await c.run("kind", id, "raise", "--reason", "a product of its own")).code).toBe(0);
     await c.run("phase", id, "next");
@@ -6895,6 +6905,7 @@ test("SP8-T3 AC-1, AC-4: crew strategy check refuses the faults naming them, nee
     `.crew/work/${id}/strategy.md`,
     STRATEGY.replace("- One service serves the need [R3]", "- One service serves the need"),
   );
+  understandSkipped(c.cwd, c.env, id);
   const blocked = await c.run("phase", id, "next");
   expect(blocked.code).toBe(1);
   expect(blocked.err).toContain(
@@ -6971,6 +6982,7 @@ test("SP8-T3 AC-2: a strategy ruling is recorded on its own path (stamped with t
   ).not.toContain("strategy");
   // Stale after an edit; restored, the item moves on.
   write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n`);
+  understandSkipped(c.cwd, c.env, id);
   const stale = await c.run("phase", id, "next");
   expect(stale.code).toBe(1);
   expect(stale.err).toContain("the strategy ruling is stale");
@@ -7092,6 +7104,7 @@ test("SP8-T3 AC-2, AC-3: on the full route the strategy ruling needs the CTO's r
   const recorded = await c.run("judgement", id, "record", "--ruling", judgeFiled(c, id, file));
   expect(recorded.code, recorded.err).toBe(0);
   expect(recorded.out.trim()).toBe("strategy: proven (0 findings, reviewer cto); strategy round 1");
+  understandSkipped(c.cwd, c.env, id);
   expect((await c.json("phase", id, "next")).data.phase).toBe("specify");
   // A standard item's ruling names the judge; the CTO's name is refused there.
   const standard = await strategyItem(c, root);
@@ -7959,6 +7972,7 @@ test("SP4-T3 AC-4: crew strategy check and the guard accept a [K:<id>] the engin
   );
   const ok = await c.run("strategy", id, "check");
   expect(ok.code, ok.err).toBe(0);
+  understandSkipped(c.cwd, c.env, id);
   expect((await c.run("phase", id, "next")).err).not.toContain("is not listed in knowledge.md");
   // The accepted check reaches the status line through strategyOf (finding 106).
   expect((await c.run("status")).out).toContain("strategy from the research and the base: ok");
@@ -13216,6 +13230,7 @@ test("SP9-T13 AC-17: on the standard route, Plan and the validator's complete-ga
     await c.json("start", "Screen", "--answers", standardScreenAnswers, "--criterion", "a")
   ).data.id as string;
   write(root, `.crew/work/${id}/spec.md`, "# Spec\n\n## Acceptance criteria\n- AC-1 a\n");
+  understandSkipped(c.cwd, c.env, id);
   for (let i = 0; i < 3; i++) await c.run("phase", id, "next");
   expect((await c.json("status")).data.phase).toBe("conclave");
   // No conclave.md and no record: both named at once, at Plan and at the validator's rule.
@@ -13244,6 +13259,7 @@ test("SP9-T13 AC-17: on the standard route, Plan and the validator's complete-ga
   ).data.id as string;
   write(root, `.crew/work/${second}/spec.md`, "# Spec\n\n## Acceptance criteria\n- AC-1 b\n");
   write(root, `.crew/work/${second}/conclave.md`, FOUR_SECTIONS);
+  understandSkipped(c.cwd, c.env, second);
   for (let i = 0; i < 3; i++) await c.run("phase", second, "next");
   expect((await c.run("phase", second, "next")).err).toContain(MISSING_READ);
   expect(

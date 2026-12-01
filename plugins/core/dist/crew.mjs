@@ -9083,6 +9083,16 @@ function validatorPreconditions(rule, work, ctx) {
   }
   return missing;
 }
+function asksUnderstandResearch(work) {
+  return (work.route === "standard" || work.route === "full") && kindOfItem(work) !== "research" && kindOfItem(work) !== "audit";
+}
+function understandAnswer(roles) {
+  const record = roles.find((r) => r.agent === "researcher" && typeof r.file === "string" && r.filedBy !== "session");
+  return record?.file ?? null;
+}
+function understandResearchOwed(work, roles) {
+  return asksUnderstandResearch(work) && !work.understandResearch?.skipped && understandAnswer(roles) === null;
+}
 function guardFor(work, next, ctx) {
   const missing = [];
   if (work.phase === "analyse") {
@@ -9115,6 +9125,8 @@ function guardFor(work, next, ctx) {
     missing.push(...researchGuard(work.id, ctx.research, work.researchPlan?.depth ?? null));
     return missing;
   }
+  if (work.phase === "understand" && understandResearchOwed(work, ctx.evidence?.roles ?? []))
+    missing.push(`the researcher's facts in understand (launch the researcher, references/understand.md), or crew research ${work.id} skip-understand --reason "<why>"`);
   if (kindOfItem(work) === "research") {
     if (next === "learn")
       missing.push(...ctx.unproven.map((reason) => `not proven: ${reason}`));
@@ -19049,6 +19061,8 @@ function renderReport(work, evidence, policy, options = {}) {
   const verdictLine = work.abandoned ? `Abandoned on ${work.abandoned.at.slice(0, 10)}: ${work.abandoned.reason}` : evidence.verdict === "proven" ? "Proven" : "Not proven";
   lines.push(`- Verdict: **${verdictLine}**${waivedNote}`, ...evidence.unwitnessed?.length ? [
     `- The verdict rests on answers with no runtime witness: ${evidence.unwitnessed.join(", ")}`
+  ] : [], ...work.understandResearch?.skipped ? [
+    `- Understand research skipped: ${work.understandResearch.skipped.reason.replace(/\s+/g, " ")}`
   ] : [], "");
   if (evidence.unproven.length) {
     lines.push("## Not proven", "");
@@ -28532,7 +28546,7 @@ var KNOWN_FLAGS = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file", "kind", "depth", "mode"],
+  research: ["file", "kind", "depth", "mode", "reason"],
   mail: [
     "to",
     "type",
@@ -30544,6 +30558,10 @@ function statusView(env, active) {
   const knowledge = knowledgeLine2(env, work);
   if (knowledge)
     extra.push(knowledge);
+  if (asksUnderstandResearch(work) && PHASE_ORDER.indexOf(work.phase) >= PHASE_ORDER.indexOf("understand")) {
+    const answered = understandAnswer(result.evidence.roles ?? []);
+    extra.push(work.understandResearch?.skipped ? `  understand research: skipped (${work.understandResearch.skipped.reason})` : answered ? `  understand research: answered (${answered})` : "  understand research: owed");
+  }
   const plan = work.researchPlan;
   if (plan)
     extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
@@ -30690,6 +30708,8 @@ async function researchCommand(env, parsed, args, io) {
     return researchCheck(env, opened.work);
   if (args[1] === "plan")
     return researchPlan(env, opened.work, parsed);
+  if (args[1] === "skip-understand")
+    return skipUnderstand(env, opened.work, parsed);
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
@@ -30828,6 +30848,29 @@ function researchPlan(env, work, parsed) {
   saveWork(env.paths, work);
   return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
     researchPlan: work.researchPlan
+  });
+}
+function skipUnderstand(env, work, parsed) {
+  const kind = kindOfItem(work);
+  if (kind === "research" || kind === "audit")
+    return refuse(`${work.id}: a research item or an audit has its own research, not the understand moment`);
+  if (!asksUnderstandResearch(work))
+    return refuse(`the understand research is asked on the standard and full routes; ${work.id} is on ${work.route}`);
+  if (work.phase !== "understand")
+    return refuse(`the understand research is skipped in the understand phase; ${work.id} is in ${work.phase}`);
+  const raw = parsed.flags.reason;
+  const reason = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (!reason)
+    return refuse('usage: crew research <id> skip-understand --reason "<why>"');
+  work.understandResearch = { skipped: { reason, at: nowIso() } };
+  saveWork(env.paths, work);
+  decide(env, work.id, {
+    kind: "research",
+    text: `understand research skipped: ${reason}`,
+    by: "the agent"
+  });
+  return ok(`${work.id}: understand research skipped (${reason})`, {
+    understandResearch: work.understandResearch
   });
 }
 function researchStateOf(env, work, evidence) {

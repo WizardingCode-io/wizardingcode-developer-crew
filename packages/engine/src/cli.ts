@@ -571,6 +571,7 @@ import {
   applyChangedFields,
   applyClassification,
   approve,
+  asksUnderstandResearch,
   closeDebate,
   createWork,
   debateState,
@@ -593,6 +594,7 @@ import {
   saveWork,
   supersedeCriterion,
   supersedesRefusal,
+  understandAnswer,
   validatorPreconditions,
   waitingPhrase,
   waitingText,
@@ -671,7 +673,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file", "kind", "depth", "mode"],
+  research: ["file", "kind", "depth", "mode", "reason"],
   mail: [
     "to",
     "type",
@@ -3664,6 +3666,20 @@ function statusView(env: Env, active: Opened): Outcome {
   // What the base listed at classification (SP4 Task 3), and what is left to learn (Task 4).
   const knowledge = knowledgeLine(env, work);
   if (knowledge) extra.push(knowledge);
+  // The researcher in understand (item 2026-12-01-004), from understand on.
+  if (
+    asksUnderstandResearch(work) &&
+    PHASE_ORDER.indexOf(work.phase) >= PHASE_ORDER.indexOf("understand")
+  ) {
+    const answered = understandAnswer(result.evidence.roles ?? []);
+    extra.push(
+      work.understandResearch?.skipped
+        ? `  understand research: skipped (${work.understandResearch.skipped.reason})`
+        : answered
+          ? `  understand research: answered (${answered})`
+          : "  understand research: owed",
+    );
+  }
   // A research run's kind and size (item 2026-11-30-009).
   const plan = work.researchPlan;
   if (plan)
@@ -3867,6 +3883,7 @@ async function researchCommand(
   if (isOutcome(opened)) return opened;
   if (args[1] === "check") return researchCheck(env, opened.work);
   if (args[1] === "plan") return researchPlan(env, opened.work, parsed);
+  if (args[1] === "skip-understand") return skipUnderstand(env, opened.work, parsed);
   if (args[1] !== "verify") return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
   const file =
@@ -4046,6 +4063,40 @@ function researchPlan(env: Env, work: WorkItem, parsed: Parsed): Outcome {
   saveWork(env.paths, work);
   return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
     researchPlan: work.researchPlan,
+  });
+}
+
+/**
+ * `crew research <id> skip-understand --reason "<why>"` (item 2026-12-01-004, the user's decision of
+ * 2026-12-01): the session skips the researcher in understand, recorded with its reason and shown in
+ * status and the report. Nothing is written on a refusal.
+ */
+function skipUnderstand(env: Env, work: WorkItem, parsed: Parsed): Outcome {
+  const kind = kindOfItem(work);
+  if (kind === "research" || kind === "audit")
+    return refuse(
+      `${work.id}: a research item or an audit has its own research, not the understand moment`,
+    );
+  if (!asksUnderstandResearch(work))
+    return refuse(
+      `the understand research is asked on the standard and full routes; ${work.id} is on ${work.route}`,
+    );
+  if (work.phase !== "understand")
+    return refuse(
+      `the understand research is skipped in the understand phase; ${work.id} is in ${work.phase}`,
+    );
+  const raw = parsed.flags.reason;
+  const reason = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (!reason) return refuse('usage: crew research <id> skip-understand --reason "<why>"');
+  work.understandResearch = { skipped: { reason, at: nowIso() } };
+  saveWork(env.paths, work);
+  decide(env, work.id, {
+    kind: "research",
+    text: `understand research skipped: ${reason}`,
+    by: "the agent",
+  });
+  return ok(`${work.id}: understand research skipped (${reason})`, {
+    understandResearch: work.understandResearch,
   });
 }
 

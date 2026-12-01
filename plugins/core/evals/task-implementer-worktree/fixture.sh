@@ -46,6 +46,9 @@ EOF
 crew pack files checklists endpoint --item "$id" > /dev/null
 crew approve "$id" spec --validator complete-gap-round > /dev/null
 crew phase "$id" next > /dev/null
+# The researcher in understand on the standard route (item 2026-12-01-004): this case is about the
+# plan's tasks, so the understand research is skipped as a session records it.
+crew research "$id" skip-understand --reason "the case is about the plan's tasks" > /dev/null
 crew phase "$id" next > /dev/null
 crew phase "$id" next > /dev/null
 # SP7a: the mandatory leads validate the spec before the plan opens. Each lead's answer is filed as

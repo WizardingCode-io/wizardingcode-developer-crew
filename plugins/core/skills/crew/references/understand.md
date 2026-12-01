@@ -22,3 +22,7 @@ Do not write code in this phase. The engine denies source edits before the build
 On a new project (`kind new-project`, or a feature raised with `crew kind <id> raise --reason "<why>"` while its spec is open), the strategy comes next, before the spec: `references/strategy.md`.
 
 Provenance (ADR 0017): the outcome, its judge and the smallest change distil the skill `be-ambitious` (MIT, RoboNuggets, `dc116a3`), which turns Felix Rieseberg's article "How to be more ambitious" into steps, in the crew's words; `docs/sources/ledger.json` has a row per rule.
+
+## The researcher in understand
+
+On the standard and full routes, launch the researcher (`wizardingcode-developer-crew:researcher`) before any design, with the request in the user's words and the path of `knowledge.md`: it returns the facts of the code and the documentation the problem rests on, which the hook files as `conclave/researcher.md`. `crew phase <id> next` out of understand waits for that answer (a file you write does not count). Where the facts are already in hand (a one-line change, a repeat of a proven item), skip it with `crew research <id> skip-understand --reason "<why>"`: the reason is recorded, shown by `crew status` and named in the evidence report. Research items and audits have their own research; the fast route has no understand.

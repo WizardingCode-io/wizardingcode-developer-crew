@@ -36,6 +36,7 @@ import type {
   Policy,
   Profile,
   RemovedCriterion,
+  RoleRecord,
   Route,
   Screen,
   Source,
@@ -919,6 +920,32 @@ export function validatorPreconditions(
   return missing;
 }
 
+/** Whether an item asks the researcher in understand: the standard and full routes, not a research item or an audit. */
+export function asksUnderstandResearch(work: WorkItem): boolean {
+  return (
+    (work.route === "standard" || work.route === "full") &&
+    kindOfItem(work) !== "research" &&
+    kindOfItem(work) !== "audit"
+  );
+}
+
+/** The researcher's answer the hook filed on this item, its file; null where there is none. */
+export function understandAnswer(roles: readonly RoleRecord[]): string | null {
+  const record = roles.find(
+    (r) => r.agent === "researcher" && typeof r.file === "string" && r.filedBy !== "session",
+  );
+  return record?.file ?? null;
+}
+
+/** Whether the understand research is still owed: asked, not answered by the hook, not skipped. */
+export function understandResearchOwed(work: WorkItem, roles: readonly RoleRecord[]): boolean {
+  return (
+    asksUnderstandResearch(work) &&
+    !work.understandResearch?.skipped &&
+    understandAnswer(roles) === null
+  );
+}
+
 export function guardFor(work: WorkItem, next: Phase, ctx: GuardContext): string[] {
   const missing: string[] = [];
   // Out of analyse (SP7 §7.4): the document with its three sections, and the origin the engine
@@ -972,6 +999,12 @@ export function guardFor(work: WorkItem, next: Phase, ctx: GuardContext): string
     missing.push(...researchGuard(work.id, ctx.research, work.researchPlan?.depth ?? null));
     return missing;
   }
+  // Out of understand on the standard and full routes (item 2026-12-01-004, the user's decision of
+  // 2026-12-01): the researcher's answer the hook filed, or a skip the session recorded with its reason.
+  if (work.phase === "understand" && understandResearchOwed(work, ctx.evidence?.roles ?? []))
+    missing.push(
+      `the researcher's facts in understand (launch the researcher, references/understand.md), or crew research ${work.id} skip-understand --reason "<why>"`,
+    );
   // Into learn, a research item is proven as a whole, as any item is (its verdict's reasons).
   if (kindOfItem(work) === "research") {
     if (next === "learn") missing.push(...ctx.unproven.map((reason) => `not proven: ${reason}`));

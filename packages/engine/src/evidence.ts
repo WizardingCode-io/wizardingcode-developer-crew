@@ -672,6 +672,12 @@ export function renderReport(
           `- The verdict rests on answers with no runtime witness: ${evidence.unwitnessed.join(", ")}`,
         ]
       : []),
+    // The researcher in understand skipped, with its reason on one line (item 2026-12-01-004).
+    ...(work.understandResearch?.skipped
+      ? [
+          `- Understand research skipped: ${work.understandResearch.skipped.reason.replace(/\s+/g, " ")}`,
+        ]
+      : []),
     "",
   );
   if (evidence.unproven.length) {
