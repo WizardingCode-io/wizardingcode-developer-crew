@@ -175,8 +175,22 @@ async function researchReady(c: Io, root: string, route: Route = "fast"): Promis
   fileResearcher(c, root, id);
   expect((await c.run("research", id, "verify")).code).toBe(0);
   write(root, `.crew/work/${id}/answer.md`, ANSWER);
+  // The evidence map a normal or deep depth asks (item 2026-12-01-003): a claim on the found fact.
+  write(root, `.crew/work/${id}/evidence-map.json`, EVIDENCE_MAP);
   return id;
 }
+
+const EVIDENCE_MAP = JSON.stringify({
+  nodes: [
+    { id: "P", kind: "position", text: "The cache lives one hour" },
+    { id: "C", kind: "claim", text: "The docs give one hour" },
+    { id: "E", kind: "evidence", text: "The cache lives one hour", fact: "F-1" },
+  ],
+  edges: [
+    { from: "C", to: "P", kind: "supports" },
+    { from: "E", to: "C", kind: "supports" },
+  ],
+});
 
 /** The judge's ruling filed as the hook files it, then recorded. */
 async function ruled(c: Io, root: string, id: string, verdict: "proven" | "not-proven" = "proven") {

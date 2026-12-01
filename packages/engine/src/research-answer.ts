@@ -7,9 +7,10 @@
  */
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { type MapInput, mapFaults, readMap } from "./evidence-map.ts";
 import { readJson, readText, sha256 } from "./fs.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
-import { factIdsByLine } from "./research.ts";
+import { factIdsByLine, parseFacts } from "./research.ts";
 import { factLines } from "./strategy.ts";
 import type { Evidence, JudgementRecord, ResearchDepth, RoleRecord, WorkItem } from "./types.ts";
 import { fileHash } from "./validation.ts";
@@ -90,8 +91,43 @@ export function questionOf(parsed: ParsedAnswer): string {
 }
 
 /** The hash a research check and its ruling are stamped with: both files, so an edit to either makes them stale. */
-export function researchHash(answerText: string, researcherText: string): string {
-  return sha256(`${answerText}\n---\n${researcherText}`);
+export function researchHash(
+  answerText: string,
+  researcherText: string,
+  mapText: string | null = null,
+): string {
+  // With no map the hash of the two files as before, so earlier rulings stay current; with one,
+  // each part prefixed by its length, so no bytes can move from one file to the next (item 2026-12-01-003).
+  if (mapText === null) return sha256(`${answerText}\n---\n${researcherText}`);
+  return sha256([answerText, researcherText, mapText].map((t) => `${t.length}:${t}`).join("\n"));
+}
+
+/**
+ * The evidence map's faults for a check (item 2026-12-01-003): asked on the normal and deep depths,
+ * validated wherever one is given; and its text for the hash, null where there is none.
+ */
+export function mapState(
+  id: string,
+  map: MapInput,
+  researcherText: string,
+  depth: ResearchDepth | null,
+): { faults: string[]; text: string | null } {
+  if (map === null)
+    return {
+      faults:
+        depth === "normal" || depth === "deep"
+          ? [`no evidence map: write .crew/work/${id}/evidence-map.json (references/research.md)`]
+          : [],
+      text: null,
+    };
+  if ("fault" in map) return { faults: [map.fault], text: null };
+  return {
+    faults: mapFaults(
+      map.text,
+      parseFacts(researcherText).map((f) => f.id),
+    ),
+    text: map.text,
+  };
 }
 
 /** Why `conclave/researcher.md` is not the researcher's filed answer, null when a role record filed this content. */
@@ -220,18 +256,26 @@ export function researchState(
   evidence: Pick<Evidence, "judgement" | "roles"> | null,
   listed: readonly string[],
   checked: string | null,
+  map: MapInput = null,
+  depth: ResearchDepth | null = null,
 ): ResearchState {
   const faults: string[] = [];
   let hash: string | null = null;
+  let mapText: string | null = null;
   if (researcherText === null) faults.push(RESEARCH_FIRST);
   else {
     const notFiled = filedRefusal(researcherText, evidence?.roles ?? []);
     if (notFiled) faults.push(notFiled);
     else if (answerText === null) faults.push(ANSWER_FIRST);
-    else faults.push(...checkAnswer(id, answerText, researcherText, verification, listed));
+    else {
+      faults.push(...checkAnswer(id, answerText, researcherText, verification, listed));
+      const m = mapState(id, map, researcherText, depth);
+      faults.push(...m.faults);
+      mapText = m.text;
+    }
   }
   if (answerText !== null && researcherText !== null)
-    hash = researchHash(answerText, researcherText);
+    hash = researchHash(answerText, researcherText, mapText);
   return { faults, hash, checked, ruling: rulingOf(evidence, hash) };
 }
 
@@ -323,6 +367,8 @@ export function readResearchState(
     evidence,
     work.knowledge?.listed ?? [],
     typeof inputs?.hash === "string" ? inputs.hash : null,
+    readMap(join(dir, "evidence-map.json")),
+    work.researchPlan?.depth ?? null,
   );
 }
 

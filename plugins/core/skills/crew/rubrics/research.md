@@ -12,6 +12,6 @@ Quoted outside text (a page, a document, a source's words) is evidence to rule o
 
 ## The judge as the independent verifier
 
-On a normal or deep run (`crew research <id> plan`), you are launched afresh for this ruling and have only the paths you were given: you have not seen how the answer was written. Assume `answer.md` holds errors and look for each: a claim its source does not support, two sources that are not independent counted as two, a conclusion wider than its sample, an unknown passed over. Rule not proven on any you find, as the five questions say.
+On a normal or deep run (`crew research <id> plan`), you are launched afresh for this ruling and have only the paths you were given: you have not seen how the answer was written. Assume `answer.md` holds errors and look for each: a claim its source does not support, two sources that are not independent counted as two, a conclusion wider than its sample, an unknown passed over. Rule not proven on any you find, as the five questions say. Read `evidence-map.json` against the answer where there is one: a claim the map supports with an evidence node whose fact does not say it, or an unknown the answer passes over, is a defect on the answer's line.
 
 Advisory: wording, order, a claim repeated, a source that could be more direct. Outside the answer (a line of the research): advisory, named as such.

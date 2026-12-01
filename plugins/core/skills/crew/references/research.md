@@ -38,6 +38,18 @@ Write `.crew/work/<id>/answer.md`:
 
 Every `Answer` bullet ends with `[R<n>]`, `n` the line of `conclave/researcher.md` that carries the fact (under "What the code does today" or "What the documentation says"), or `[K:<id>]` for an entry `knowledge.md` lists (rule 13). `What is not known` has at least one bullet: `- none` when nothing is unknown. A claim with no fact is not written.
 
+## The evidence map
+
+On the normal and deep depths write `.crew/work/<id>/evidence-map.json` beside `answer.md`; on the quick depth it is optional, and validated when given:
+
+```json
+{ "nodes": [{ "id": "P", "kind": "position", "text": "..." }, { "id": "C", "kind": "claim", "text": "..." },
+            { "id": "E", "kind": "evidence", "text": "...", "fact": "F-1" }, { "id": "U", "kind": "unknown", "text": "..." }],
+  "edges": [{ "from": "E", "to": "C", "kind": "supports" }, { "from": "C", "to": "P", "kind": "supports" }] }
+```
+
+Four kinds of node: position, claim, evidence (its `fact` is an `F-n` of `conclave/researcher.md`), unknown. Four kinds of edge: supports, contradicts, qualifies, missing. Each claim has a supports edge from an evidence node, or a missing edge to an unknown node where the exact region of a source is not found; each position has a supports edge from a claim. Never a confidence as a percentage, nor a confidence or probability field: a figure a source gives is quoted as it is. The map joins the hash the check and the ruling bind, so an edit after them asks for both again. A valid map is no proof the answer is true: the check reads its structure alone.
+
 ## 4. The check, the verifier and the ruling
 
 1. `crew research <id> check`, in the research phase. It refuses without the researcher's filed file or `answer.md`, and names each fault: a section missing or empty, an unmarked claim, a mark on a line that is not a fact, a knowledge mark not listed, and a documentation fact with no verification of the file as it is, `not-found`, `disputed`, or `unverified` with Jev `unavailable` (run the verify again). A code fact, and a documentation fact `unverified` with Jev `not-configured`, `not-asked` or `answered`, pass. With no fault it writes `review/research/inputs.json` with the hash of the two files and `review/research/ledger.md`, the claims ledger (each documentation fact with its source, host, access date, quote and state: verified, not verified or disputed) and the coverage table (each source checked, unavailable, thin or not relevant), which `crew status` counts (exit 0); a `## Coverage` line of another state is a fault; on a fault it writes nothing (exit 1).

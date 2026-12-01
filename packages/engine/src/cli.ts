@@ -127,6 +127,7 @@ import {
   updateEvidence,
   whoDecides,
 } from "./evidence.ts";
+import { mapCounts, mapLine, readMap } from "./evidence-map.ts";
 import { changedPaths, changedWatchedPaths, hashPaths, isGitRepo } from "./fingerprint.ts";
 import {
   createFreeFile,
@@ -339,6 +340,7 @@ import {
   type FactJev,
   factJev,
   filedRefusal,
+  mapState,
   RESEARCH_FIRST,
   type ResearchState,
   readResearchState,
@@ -1637,7 +1639,9 @@ function recordResearchJudgement(
   const research = readText(join(dir, "conclave", "researcher.md"));
   if (research === null) return refuse(RESEARCH_FIRST);
   if (answer === null) return refuse(ANSWER_FIRST);
-  const hash = researchHash(answer, research);
+  // The map joins the hash where there is one (item 2026-12-01-003), as the check computed it.
+  const mapRead = readMap(join(dir, "evidence-map.json"));
+  const hash = researchHash(answer, research, mapRead && "text" in mapRead ? mapRead.text : null);
   if (hash !== inputs.hash)
     return refuse(
       `answer.md or conclave/researcher.md changed after the check: run crew research ${work.id} check again, then the judge`,
@@ -3676,6 +3680,20 @@ function statusView(env: Env, active: Opened): Outcome {
     );
     if (counted) extra.push(ledgerLine(counted.counts));
   }
+  // The evidence map's counts (item 2026-12-01-003), where the check's state holds no fault and a map is there.
+  const mapRead = readMap(join(wdir, "evidence-map.json"));
+  const research = kindOfItem(work) === "research" ? researchStateOf(env, work) : null;
+  if (
+    mapRead &&
+    "text" in mapRead &&
+    research &&
+    research.faults.length === 0 &&
+    research.hash !== null &&
+    research.checked === research.hash
+  ) {
+    const counts = mapCounts(mapRead.text);
+    if (counts) extra.push(mapLine(counts));
+  }
   // Who filed the research ruling (item 2026-12-01-001).
   const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
   if (verifier)
@@ -4072,8 +4090,16 @@ function researchCheck(env: Env, work: WorkItem): Outcome {
     // The researcher's declared coverage (item 2026-12-01-002): a state the ledger does not know.
     ...coverageFaults(researcher).map((f) => `conclave/researcher.md: ${f}`),
   ];
+  // The evidence map (item 2026-12-01-003): asked on the normal and deep depths, validated where given.
+  const map = mapState(
+    work.id,
+    readMap(join(dir, "evidence-map.json")),
+    researcher,
+    work.researchPlan?.depth ?? null,
+  );
+  faults.push(...map.faults);
   if (faults.length) return refuse(faults.join("\n"), { faults });
-  const hash = researchHash(answer, researcher);
+  const hash = researchHash(answer, researcher, map.text);
   writeProtectedJson(env.paths, join(dir, "review", "research", "inputs.json"), {
     at: nowIso(),
     hash,

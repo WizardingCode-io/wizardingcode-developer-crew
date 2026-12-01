@@ -1,5 +1,5 @@
 // packages/engine/src/cli.ts
-import { existsSync as existsSync32, lstatSync as lstatSync15, readFileSync as readFileSync14, realpathSync as realpathSync15, rmSync as rmSync12, statSync as statSync14 } from "node:fs";
+import { existsSync as existsSync32, lstatSync as lstatSync16, readFileSync as readFileSync14, realpathSync as realpathSync15, rmSync as rmSync12, statSync as statSync14 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute17, join as join81, relative as relative16, resolve as resolve10, sep as sep10 } from "node:path";
 
@@ -5163,7 +5163,7 @@ function refreshAdapters(paths, o) {
 }
 
 // packages/engine/src/analysis.ts
-import { existsSync as existsSync23, lstatSync as lstatSync9, mkdirSync as mkdirSync11 } from "node:fs";
+import { existsSync as existsSync23, lstatSync as lstatSync10, mkdirSync as mkdirSync11 } from "node:fs";
 import { dirname as dirname12, isAbsolute as isAbsolute11, join as join58 } from "node:path";
 
 // packages/engine/src/evidence.ts
@@ -6055,7 +6055,7 @@ function readJsonQuiet(path) {
 // packages/engine/src/devtools.ts
 import {
   existsSync as existsSync12,
-  lstatSync as lstatSync5,
+  lstatSync as lstatSync6,
   mkdirSync as mkdirSync5,
   readdirSync as readdirSync11,
   renameSync as renameSync3,
@@ -6329,7 +6329,7 @@ function shellWord(path) {
 import {
   closeSync as closeSync2,
   existsSync as existsSync11,
-  lstatSync as lstatSync4,
+  lstatSync as lstatSync5,
   openSync as openSync2,
   readdirSync as readdirSync10,
   readFileSync as readFileSync8,
@@ -7309,6 +7309,116 @@ function blockingObjections(ledger, work, evidence, policy, statuses) {
 import { readdirSync as readdirSync7 } from "node:fs";
 import { join as join22 } from "node:path";
 
+// packages/engine/src/evidence-map.ts
+import { lstatSync as lstatSync4 } from "node:fs";
+var MAP_MAX_BYTES = 256 * 1024;
+var NODE_KINDS = ["position", "claim", "evidence", "unknown"];
+var EDGE_KINDS = ["supports", "contradicts", "qualifies", "missing"];
+var PREFIX = "evidence-map.json:";
+var CONFIDENCE = /\d+(?:\.\d+)?\s*%\s*(?:confident|confidence|likely|certain|sure)\b|\bconfidence\b[^.%\d]{0,20}\d+(?:\.\d+)?\s*%/i;
+function readMap(path) {
+  const bytes = readRegular(path, MAP_MAX_BYTES);
+  if (bytes === null) {
+    try {
+      lstatSync4(path);
+      return { fault: "evidence-map.json is not a regular file under 256 KiB" };
+    } catch {
+      return null;
+    }
+  }
+  if (bytes === "over cap")
+    return { fault: "evidence-map.json is not a regular file under 256 KiB" };
+  return { text: bytes.toString("utf8") };
+}
+var named = (id) => id.length > 60 ? `${id.slice(0, 60)}…` : id;
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var strings2 = (v, keys) => keys.every((k) => typeof v[k] === "string");
+function parse(text) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return `${PREFIX} not JSON`;
+  }
+  const shape = `${PREFIX} nodes and edges are arrays of objects with string fields`;
+  if (!isObject(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges))
+    return shape;
+  const nodesOk = raw.nodes.every((n) => isObject(n) && strings2(n, ["id", "kind", "text"]) && (n.fact === undefined || typeof n.fact === "string"));
+  const edgesOk = raw.edges.every((e) => isObject(e) && strings2(e, ["from", "to", "kind"]));
+  if (!nodesOk || !edgesOk)
+    return shape;
+  return { nodes: raw.nodes, edges: raw.edges };
+}
+function mapFaults(text, factIds) {
+  const parsed = parse(text);
+  if (typeof parsed === "string")
+    return [parsed];
+  const { nodes, edges } = parsed;
+  const faults = [];
+  const edgeName = (e) => `edge ${named(e.from)} -> ${named(e.to)}`;
+  for (const n of nodes)
+    if (!NODE_KINDS.includes(n.kind))
+      faults.push(`${PREFIX} node ${named(n.id)} has the kind ${named(n.kind)} (position, claim, evidence or unknown)`);
+  for (const e of edges)
+    if (!EDGE_KINDS.includes(e.kind))
+      faults.push(`${PREFIX} ${edgeName(e)} has the kind ${named(e.kind)} (supports, contradicts, qualifies or missing)`);
+  const seen = new Set;
+  for (const n of nodes) {
+    if (seen.has(n.id))
+      faults.push(`${PREFIX} node id ${named(n.id)} is used twice`);
+    seen.add(n.id);
+  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const e of edges)
+    for (const end of [e.from, e.to])
+      if (!byId.has(end))
+        faults.push(`${PREFIX} ${edgeName(e)} names no node ${named(end)}`);
+  for (const n of nodes)
+    if (n.kind === "evidence" && (n.fact === undefined || !factIds.includes(n.fact)))
+      faults.push(`${PREFIX} evidence node ${named(n.id)} has no fact of conclave/researcher.md`);
+  const kindOf = (id) => byId.get(id)?.kind;
+  for (const n of nodes) {
+    if (n.kind === "claim") {
+      const supported = edges.some((e) => e.to === n.id && e.kind === "supports" && kindOf(e.from) === "evidence");
+      const missing = edges.some((e) => e.from === n.id && e.kind === "missing" && kindOf(e.to) === "unknown");
+      if (!supported && !missing)
+        faults.push(`${PREFIX} claim ${named(n.id)} has no supports edge from an evidence node and no missing edge to an unknown node`);
+    }
+    if (n.kind === "position" && !edges.some((e) => e.to === n.id && e.kind === "supports" && kindOf(e.from) === "claim"))
+      faults.push(`${PREFIX} position ${named(n.id)} has no supports edge from a claim`);
+  }
+  for (const e of edges)
+    if (e.kind === "missing" && byId.has(e.to) && kindOf(e.to) !== "unknown")
+      faults.push(`${PREFIX} missing ${edgeName(e)} points at a node that is not unknown`);
+  const scored = (v) => ("confidence" in v) || ("probability" in v);
+  for (const n of nodes)
+    if (scored(n))
+      faults.push(`${PREFIX} node ${named(n.id)} carries a confidence or probability field`);
+  for (const e of edges)
+    if (scored(e))
+      faults.push(`${PREFIX} ${edgeName(e)} carries a confidence or probability field`);
+  for (const n of nodes)
+    if (CONFIDENCE.test(n.text))
+      faults.push(`${PREFIX} node ${named(n.id)} gives a confidence as a percentage`);
+  return faults;
+}
+function mapCounts(text) {
+  const parsed = parse(text);
+  if (typeof parsed === "string")
+    return null;
+  const count = (kind) => parsed.nodes.filter((n) => n.kind === kind).length;
+  return {
+    positions: count("position"),
+    claims: count("claim"),
+    evidence: count("evidence"),
+    unknowns: count("unknown"),
+    edges: parsed.edges.length
+  };
+}
+function mapLine(c) {
+  return `  evidence map: ${c.positions} positions, ${c.claims} claims, ${c.evidence} evidence, ${c.unknowns} unknowns, ${c.edges} edges; a valid structure, not proof the answer is true`;
+}
+
 // packages/engine/src/source.ts
 import { existsSync as existsSync8, realpathSync as realpathSync3, statSync as statSync4 } from "node:fs";
 import { isAbsolute as isAbsolute3, join as join21, relative as relative4 } from "node:path";
@@ -7784,10 +7894,26 @@ function bulletsOf(parsed, section) {
 function questionOf(parsed) {
   return (parsed.sections.Question ?? []).map((l) => l.trim()).join(" ");
 }
-function researchHash(answerText, researcherText) {
-  return sha256(`${answerText}
+function researchHash(answerText, researcherText, mapText = null) {
+  if (mapText === null)
+    return sha256(`${answerText}
 ---
 ${researcherText}`);
+  return sha256([answerText, researcherText, mapText].map((t) => `${t.length}:${t}`).join(`
+`));
+}
+function mapState(id, map, researcherText, depth) {
+  if (map === null)
+    return {
+      faults: depth === "normal" || depth === "deep" ? [`no evidence map: write .crew/work/${id}/evidence-map.json (references/research.md)`] : [],
+      text: null
+    };
+  if ("fault" in map)
+    return { faults: [map.fault], text: null };
+  return {
+    faults: mapFaults(map.text, parseFacts(researcherText).map((f) => f.id)),
+    text: map.text
+  };
 }
 function filedRefusal(researcherText, roles) {
   const hash = fileHash(researcherText);
@@ -7863,9 +7989,10 @@ function underDocumentation(text, n) {
 function claimsOf(answerText) {
   return bulletsOf(parseAnswer(answerText), "Answer").length;
 }
-function researchState(id, answerText, researcherText, verification, evidence, listed, checked) {
+function researchState(id, answerText, researcherText, verification, evidence, listed, checked, map = null, depth = null) {
   const faults = [];
   let hash = null;
+  let mapText = null;
   if (researcherText === null)
     faults.push(RESEARCH_FIRST);
   else {
@@ -7874,11 +8001,15 @@ function researchState(id, answerText, researcherText, verification, evidence, l
       faults.push(notFiled);
     else if (answerText === null)
       faults.push(ANSWER_FIRST);
-    else
+    else {
       faults.push(...checkAnswer(id, answerText, researcherText, verification, listed));
+      const m = mapState(id, map, researcherText, depth);
+      faults.push(...m.faults);
+      mapText = m.text;
+    }
   }
   if (answerText !== null && researcherText !== null)
-    hash = researchHash(answerText, researcherText);
+    hash = researchHash(answerText, researcherText, mapText);
   return { faults, hash, checked, ruling: rulingOf(evidence, hash) };
 }
 function rulingOf(evidence, hash) {
@@ -7932,7 +8063,7 @@ function verifierFault(ruling, depth) {
 function readResearchState(paths, work, evidence) {
   const dir = workDir(paths, work.id);
   const inputs = readJson(join22(dir, "review", "research", "inputs.json"));
-  return researchState(work.id, readText(join22(dir, "answer.md")), readText(join22(dir, "conclave", "researcher.md")), readJson(join22(dir, "conclave", "researcher.verification.json")), evidence, work.knowledge?.listed ?? [], typeof inputs?.hash === "string" ? inputs.hash : null);
+  return researchState(work.id, readText(join22(dir, "answer.md")), readText(join22(dir, "conclave", "researcher.md")), readJson(join22(dir, "conclave", "researcher.verification.json")), evidence, work.knowledge?.listed ?? [], typeof inputs?.hash === "string" ? inputs.hash : null, readMap(join22(dir, "evidence-map.json")), work.researchPlan?.depth ?? null);
 }
 function researchUnproven(id, state, changed, git, depth = null) {
   const unproven = state.faults.map((f) => `research check: ${f}`);
@@ -9629,7 +9760,7 @@ function contained(ui, name, shape) {
 }
 function removeFile(target) {
   try {
-    const stat = lstatSync4(target);
+    const stat = lstatSync5(target);
     if (stat.isDirectory())
       return false;
     unlinkSync2(target);
@@ -9640,10 +9771,10 @@ function removeFile(target) {
 }
 function removeFrames(target) {
   try {
-    const parent = lstatSync4(dirname7(target));
+    const parent = lstatSync5(dirname7(target));
     if (parent.isSymbolicLink() || !parent.isDirectory())
       return false;
-    const stat = lstatSync4(target);
+    const stat = lstatSync5(target);
     if (!stat.isDirectory())
       return false;
     const entries = readdirSync10(target, { withFileTypes: true });
@@ -9657,7 +9788,7 @@ function removeFrames(target) {
 }
 function isLink(target) {
   try {
-    return lstatSync4(target).isSymbolicLink();
+    return lstatSync5(target).isSymbolicLink();
   } catch {
     return false;
   }
@@ -9805,15 +9936,15 @@ function readBoundedJson(path) {
     return;
   }
 }
-var isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var isObject2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var finiteOrNull = (v) => v === null || typeof v === "number" && Number.isFinite(v);
-var strings2 = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+var strings3 = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
 function readBounded(path) {
   const body = readBoundedJson(path);
-  return isObject(body) ? body : null;
+  return isObject2(body) ? body : null;
 }
 function runningEntry(raw) {
-  if (!isObject(raw))
+  if (!isObject2(raw))
     return null;
   if (!finiteOrNull(raw.durationMs ?? null))
     return null;
@@ -9823,13 +9954,13 @@ function runningEntry(raw) {
     target: safeText(raw.target ?? ""),
     iterations: raw.iterations,
     durationMs: raw.durationMs ?? null,
-    properties: strings2(raw.properties)
+    properties: strings3(raw.properties)
   };
 }
 function readReduced(raw, key) {
   if (raw === undefined)
     return { status: "not captured", entries: [] };
-  if (!isObject(raw) || typeof raw.status !== "string")
+  if (!isObject2(raw) || typeof raw.status !== "string")
     return null;
   if (raw.status !== "clean" && raw.status !== "running")
     return { status: "not captured", entries: [] };
@@ -9864,7 +9995,7 @@ function readAxeFile(dir, name) {
     return "unreadable";
   const violations = [];
   for (const v of body.violations) {
-    if (!isObject(v) || typeof v.id !== "string")
+    if (!isObject2(v) || typeof v.id !== "string")
       return "unreadable";
     violations.push({
       id: safeText(v.id),
@@ -9882,7 +10013,7 @@ function readMeta(dir, meta, base) {
   let axe = { status: "not captured", reason: "not measured", violations: [] };
   let axeUnreadable = null;
   if (meta.axe !== undefined) {
-    if (!isObject(meta.axe) || typeof meta.axe.status !== "string")
+    if (!isObject2(meta.axe) || typeof meta.axe.status !== "string")
       return null;
     if (meta.axe.status === "clean" || meta.axe.status === "violations") {
       const name = typeof meta.axe.file === "string" ? meta.axe.file : `axe-${base}.json`;
@@ -9904,7 +10035,7 @@ function readMeta(dir, meta, base) {
   }
   let vitals = null;
   if (meta.vitals !== undefined && meta.vitals !== null) {
-    if (!isObject(meta.vitals))
+    if (!isObject2(meta.vitals))
       return null;
     const { cls, lcpMs, inpMs } = meta.vitals;
     const allNull = (cls ?? null) === null && (lcpMs ?? null) === null && (inpMs ?? null) === null;
@@ -9928,16 +10059,16 @@ function readMeta(dir, meta, base) {
 function readSample(dir, body) {
   if (typeof body.page !== "string" || typeof body.interaction !== "string")
     return null;
-  if (body.frames !== undefined && !isObject(body.frames))
+  if (body.frames !== undefined && !isObject2(body.frames))
     return null;
   if (body.animations !== undefined && !Array.isArray(body.animations))
     return null;
-  if (body.frameTimes !== undefined && !isObject(body.frameTimes))
+  if (body.frameTimes !== undefined && !isObject2(body.frameTimes))
     return null;
-  const frames = isObject(body.frames) ? body.frames : {};
+  const frames = isObject2(body.frames) ? body.frames : {};
   const stripName = typeof frames.strip === "string" ? frames.strip : null;
   const strip = stripName !== null && STRIP_NAME.test(stripName) && existsSync11(join25(dir, stripName));
-  const over = isObject(body.frameTimes) ? body.frameTimes.over50ms : 0;
+  const over = isObject2(body.frameTimes) ? body.frameTimes.over50ms : 0;
   const reducedMotion = readReduced(body.reducedMotion, "animations");
   if (!reducedMotion)
     return null;
@@ -9954,7 +10085,7 @@ function consoleStatus(path) {
   const entries = path ? readBoundedJson(path) : undefined;
   if (!Array.isArray(entries))
     return "not captured";
-  const failing = entries.some((e) => isObject(e) && (e.type === "error" || e.type === "warning" || e.type === "warn"));
+  const failing = entries.some((e) => isObject2(e) && (e.type === "error" || e.type === "warning" || e.type === "warn"));
   return failing ? "error" : "clean";
 }
 function imageWidths(capture, dark) {
@@ -10102,7 +10233,7 @@ function readPage(meta) {
     hidden: []
   };
   const viewports = Array.isArray(meta.viewports) ? meta.viewports : [];
-  const measured = viewports.filter((v) => isObject(v) && isObject(v.overflow));
+  const measured = viewports.filter((v) => isObject2(v) && isObject2(v.overflow));
   if (measured.length)
     page.measures.overflow = "clean";
   for (const v of measured) {
@@ -10125,9 +10256,9 @@ function readPage(meta) {
     page.measures.fonts = fonts.length ? "not loaded" : "loaded";
     page.fonts = fonts;
   }
-  const reduced = isObject(meta.reducedMotion) ? meta.reducedMotion : null;
+  const reduced = isObject2(meta.reducedMotion) ? meta.reducedMotion : null;
   if (reduced && Array.isArray(reduced.hidden)) {
-    const hidden = reduced.hidden.filter((h) => isObject(h) && typeof h.target === "string").slice(0, 10).map((h) => quotedText(h.target));
+    const hidden = reduced.hidden.filter((h) => isObject2(h) && typeof h.target === "string").slice(0, 10).map((h) => quotedText(h.target));
     page.measures.hiddenText = hidden.length ? "hidden" : "clean";
     page.hidden = hidden;
   }
@@ -10239,24 +10370,24 @@ function writeUiEvidence(paths, id, manifest) {
 var numbersOnly = (v) => Array.isArray(v) && v.every((n) => typeof n === "number");
 var stringsOnly = (v) => Array.isArray(v) && v.every((s) => typeof s === "string");
 function isScreenRow(raw) {
-  if (!isObject(raw))
+  if (!isObject2(raw))
     return false;
   if (typeof raw.page !== "string" || typeof raw.state !== "string" || !stringsOnly(raw.criteria))
     return false;
   if (typeof raw.declared !== "boolean")
     return false;
-  if (raw.captured !== null && !(isObject(raw.captured) && numbersOnly(raw.captured.light) && numbersOnly(raw.captured.dark)))
+  if (raw.captured !== null && !(isObject2(raw.captured) && numbersOnly(raw.captured.light) && numbersOnly(raw.captured.dark)))
     return false;
   if (typeof raw.console !== "string" || typeof raw.axe !== "string" || typeof raw.reducedMotion !== "string")
     return false;
-  if (raw.vitals !== null && !(isObject(raw.vitals) && finiteOrNull(raw.vitals.cls ?? null)))
+  if (raw.vitals !== null && !(isObject2(raw.vitals) && finiteOrNull(raw.vitals.cls ?? null)))
     return false;
   if (raw.measures !== undefined && !isPageMeasures(raw.measures))
     return false;
   return true;
 }
 function isPageMeasures(raw) {
-  if (!isObject(raw))
+  if (!isObject2(raw))
     return false;
   const statuses = [raw.overflow, raw.images, raw.fonts, raw.hiddenText];
   if (!statuses.every((s) => typeof s === "string"))
@@ -10264,7 +10395,7 @@ function isPageMeasures(raw) {
   return raw.app === undefined || appMeasuresOf(raw.app) !== null;
 }
 function isInteractionRow(raw) {
-  return isObject(raw) && typeof raw.page === "string" && typeof raw.interaction === "string" && typeof raw.strip === "boolean" && typeof raw.animations === "number" && typeof raw.over50ms === "number" && typeof raw.reducedMotion === "string";
+  return isObject2(raw) && typeof raw.page === "string" && typeof raw.interaction === "string" && typeof raw.strip === "boolean" && typeof raw.animations === "number" && typeof raw.over50ms === "number" && typeof raw.reducedMotion === "string";
 }
 function readUiEvidence(paths, id) {
   const body = readBounded(uiEvidencePath(paths, id));
@@ -10272,7 +10403,7 @@ function readUiEvidence(paths, id) {
     return null;
   if (!body.screens.every(isScreenRow) || !body.interactions.every(isInteractionRow))
     return null;
-  if (!stringsOnly(body.unreadable) || !isObject(body.summary))
+  if (!stringsOnly(body.unreadable) || !isObject2(body.summary))
     return null;
   const summary = body.summary;
   if (!stringsOnly(summary.missing) || !stringsOnly(summary.extra))
@@ -10281,7 +10412,7 @@ function readUiEvidence(paths, id) {
     return null;
   if (body.audit !== undefined) {
     const audit = body.audit;
-    if (!isObject(audit) || audit.status !== "captured" && audit.status !== "not captured" || audit.reason !== null && typeof audit.reason !== "string" || !stringsOnly(audit.pages))
+    if (!isObject2(audit) || audit.status !== "captured" && audit.status !== "not captured" || audit.reason !== null && typeof audit.reason !== "string" || !stringsOnly(audit.pages))
       return null;
   }
   return body;
@@ -10313,7 +10444,7 @@ function captureUrls(metadata) {
 }
 function capturesMeasuredCls(metadata) {
   return metadata.some((body) => {
-    const vitals = isObject(body.vitals) ? body.vitals : null;
+    const vitals = isObject2(body.vitals) ? body.vitals : null;
     return typeof vitals?.cls === "number" && Number.isFinite(vitals.cls);
   });
 }
@@ -10500,7 +10631,7 @@ function stripControl(text) {
 }
 function unlinkIfLink(path) {
   try {
-    if (lstatSync5(path).isSymbolicLink())
+    if (lstatSync6(path).isSymbolicLink())
       unlinkSync3(path);
   } catch {}
 }
@@ -12295,7 +12426,7 @@ var phpDetector = {
 
 // packages/engine/src/detect/python.ts
 import { join as join35 } from "node:path";
-var PREFIX = {
+var PREFIX2 = {
   uv: "uv run ",
   poetry: "poetry run ",
   pip: "python -m "
@@ -12307,7 +12438,7 @@ var pythonDetector = {
     if (pyproject === null && !exists(join35(dir, "requirements.txt")))
       return null;
     const manager = exists(join35(dir, "uv.lock")) ? "uv" : exists(join35(dir, "poetry.lock")) ? "poetry" : "pip";
-    const prefix = PREFIX[manager] ?? "";
+    const prefix = PREFIX2[manager] ?? "";
     const text = pyproject ?? "";
     const gates = {};
     const hasPytest = /\[tool\.pytest/.test(text) || exists(join35(dir, "pytest.ini")) || exists(join35(dir, "conftest.py")) || exists(join35(dir, "tests"));
@@ -14368,7 +14499,7 @@ async function envStatus(paths, environment) {
 }
 
 // packages/engine/src/lighthouse.ts
-import { existsSync as existsSync19, lstatSync as lstatSync6, mkdirSync as mkdirSync8 } from "node:fs";
+import { existsSync as existsSync19, lstatSync as lstatSync7, mkdirSync as mkdirSync8 } from "node:fs";
 import { join as join44 } from "node:path";
 var PERFORMANCE_FILE = `${AUDIT_DIR}/performance.json`;
 var LIGHTHOUSE_FLAGS = [
@@ -14594,7 +14725,7 @@ function readReport(file) {
 }
 function isLink2(path) {
   try {
-    return lstatSync6(path).isSymbolicLink();
+    return lstatSync7(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -14954,7 +15085,7 @@ function triageSummary(triage) {
 }
 
 // packages/engine/src/questions.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync22, lstatSync as lstatSync7, realpathSync as realpathSync6 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync22, lstatSync as lstatSync8, realpathSync as realpathSync6 } from "node:fs";
 import { dirname as dirname10, isAbsolute as isAbsolute6, join as join47, relative as relative7 } from "node:path";
 var KINDS = ["cli", "ticket", "document", "mail"];
 function isQuestionChannelKind(value) {
@@ -15008,7 +15139,7 @@ function postDocumentQuestion(root, documentPath, question) {
   if (rel.startsWith("..") || isAbsolute6(rel))
     return { refused: `${file} resolves outside the root; nothing written` };
   try {
-    if (lstatSync7(target).isSymbolicLink())
+    if (lstatSync8(target).isSymbolicLink())
       return { refused: `${file} is a symlink; nothing written` };
   } catch {}
   const quoted = question.text.split(`
@@ -15097,7 +15228,7 @@ import { basename as basename9, delimiter as delimiter2, join as join55 } from "
 
 // packages/engine/src/audit.ts
 var NAMED_ID = /\b(GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}|CVE-\d{4}-\d{4,}|PKSA-[0-9a-z]{4}(?:-[0-9a-z]{4}){1,2}|PYSEC-\d{4}-\d+)\b/i;
-function named(value) {
+function named2(value) {
   if (typeof value !== "string")
     return null;
   const id = NAMED_ID.exec(value)?.[1];
@@ -15106,11 +15237,11 @@ function named(value) {
   const dash = id.indexOf("-");
   return `${id.slice(0, dash).toUpperCase()}${id.slice(dash).toLowerCase()}`;
 }
-function isObject2(value) {
+function isObject3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function advisoryId(o) {
-  const byName = named(o.advisoryId) ?? named(o.github_advisory_id) ?? named(o.url) ?? named(o.id) ?? named(o.cve);
+  const byName = named2(o.advisoryId) ?? named2(o.github_advisory_id) ?? named2(o.url) ?? named2(o.id) ?? named2(o.cve);
   if (byName)
     return byName;
   const numeric = typeof o.source === "number" ? o.source : typeof o.id === "number" ? o.id : null;
@@ -15122,7 +15253,7 @@ function collect(value, into, skipKey) {
       collect(item, into);
     return;
   }
-  if (!isObject2(value))
+  if (!isObject3(value))
     return;
   const id = advisoryId(value);
   if (id) {
@@ -15136,12 +15267,12 @@ function collect(value, into, skipKey) {
   }
 }
 function abandonedOf(root) {
-  if (!isObject2(root))
+  if (!isObject3(root))
     return [];
   const list = root.abandoned;
   if (Array.isArray(list))
     return list.filter((v) => typeof v === "string");
-  if (isObject2(list))
+  if (isObject3(list))
     return Object.keys(list);
   return [];
 }
@@ -15461,7 +15592,7 @@ import { readFileSync as readFileSync10 } from "node:fs";
 import { join as join51 } from "node:path";
 
 // packages/engine/src/design-proof.ts
-import { lstatSync as lstatSync8, realpathSync as realpathSync8 } from "node:fs";
+import { lstatSync as lstatSync9, realpathSync as realpathSync8 } from "node:fs";
 import { dirname as dirname11, isAbsolute as isAbsolute8, join as join50, relative as relative9, resolve as resolve7, sep as sep7 } from "node:path";
 var KINDS2 = [
   "info-product",
@@ -15531,9 +15662,9 @@ function labelOf(value) {
 var NOT_A_LABEL = `--label is one of: ${LABELS.join(", ")}`;
 var isText = (value, cap) => typeof value === "string" && textRefusal("", value, cap) === null;
 var onlyKeys = (value, keys) => Object.keys(value).every((k) => keys.includes(k));
-var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function validKindEntry(value, keys) {
-  if (!isObject3(value) || !onlyKeys(value, keys))
+  if (!isObject4(value) || !onlyKeys(value, keys))
     return false;
   const other = value.kind === KIND_OTHER;
   if (!other && !KINDS2.includes(value.kind))
@@ -15618,7 +15749,7 @@ function evidencePath(root, given) {
   if (UNDER_ENGINE.test(rel))
     return refuse("is under .crew/ or .git/");
   try {
-    const stat = lstatSync8(abs);
+    const stat = lstatSync9(abs);
     if (stat.isSymbolicLink())
       return refuse("is a symbolic link");
     if (!stat.isFile())
@@ -15633,7 +15764,7 @@ function evidencePath(root, given) {
 var CHOICE_ID = /^DC-[1-9]\d{0,3}$/;
 var EARLIER_KEYS = ["label", "source", "replication", "evidence", "reason", "at"];
 function validEarlier(value, keys) {
-  if (!isObject3(value) || !onlyKeys(value, keys))
+  if (!isObject4(value) || !onlyKeys(value, keys))
     return false;
   if (!LABELS.includes(value.label))
     return false;
@@ -15652,7 +15783,7 @@ function validChoice(value) {
   return typeof choice.id === "string" && CHOICE_ID.test(choice.id) && isText(choice.text, CAPS.choice) && Array.isArray(choice.history) && choice.history.length <= HISTORY_MAX && choice.history.every((h) => validEarlier(h, EARLIER_KEYS));
 }
 function validChoices(value) {
-  return isObject3(value) && onlyKeys(value, ["choices"]) && Array.isArray(value.choices) && value.choices.length <= CHOICES_MAX && value.choices.every(validChoice);
+  return isObject4(value) && onlyKeys(value, ["choices"]) && Array.isArray(value.choices) && value.choices.length <= CHOICES_MAX && value.choices.every(validChoice);
 }
 function choicesFile(paths, id) {
   return join50(designDir(paths, id), "choices.json");
@@ -19201,7 +19332,7 @@ function itemSummary(paths, id) {
   };
   const dir = workDir(paths, id);
   try {
-    if (!lstatSync9(dir).isDirectory())
+    if (!lstatSync10(dir).isDirectory())
       return empty;
   } catch {
     return empty;
@@ -19301,7 +19432,7 @@ function commaList(value) {
     return [];
   return value.split(",").map((s) => s.trim()).filter(Boolean);
 }
-function parse(argv) {
+function parse2(argv) {
   const parsed = { positional: [], flags: {}, multi: {}, ordered: [], rest: [] };
   for (let i = 0;i < argv.length; i++) {
     const arg = argv[i] ?? "";
@@ -19965,7 +20096,7 @@ var PLUGIN_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/;
 var PLUGIN_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 var RECORD_MAX_BYTES = 1024 * 1024;
 var RECORD_VERSION = 2;
-var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isObject5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function claudeConfigFolder(env) {
   const config = env.CLAUDE_CONFIG_DIR;
   if (config !== undefined && config !== "")
@@ -19985,7 +20116,7 @@ function readInstalledPlugins(folder) {
   } catch {
     return "unread";
   }
-  if (!isObject4(data) || data.version !== RECORD_VERSION || !isObject4(data.plugins))
+  if (!isObject5(data) || data.version !== RECORD_VERSION || !isObject5(data.plugins))
     return "unread";
   return { plugins: data.plugins };
 }
@@ -20003,7 +20134,7 @@ function installedPlugin(record, plugin, scope, root) {
   if (!Array.isArray(entries))
     return "absent";
   const here = folderOf(root);
-  const entry = entries.find((candidate) => isObject4(candidate) && candidate.scope === scope && (scope === "user" || here !== null && folderOf(candidate.projectPath) === here));
+  const entry = entries.find((candidate) => isObject5(candidate) && candidate.scope === scope && (scope === "user" || here !== null && folderOf(candidate.projectPath) === here));
   if (entry === undefined)
     return "absent";
   const { version, gitCommitSha } = entry;
@@ -20153,7 +20284,7 @@ function groupText(group) {
 }
 
 // packages/engine/src/design-bar.ts
-import { lstatSync as lstatSync10, realpathSync as realpathSync12 } from "node:fs";
+import { lstatSync as lstatSync11, realpathSync as realpathSync12 } from "node:fs";
 import { join as join64, sep as sep9 } from "node:path";
 var LEVEL_FLOOR = 7.5;
 var SHOT_NAME = /^[a-z0-9-]+$/;
@@ -20210,7 +20341,7 @@ function parseBarLines(findings) {
   return { word, lines: { dimensions, shots, level } };
 }
 var barFile = (paths, id) => join64(designDir(paths, id), "bar.json");
-var named2 = (shot) => `${shot.shot}@${shot.width}`;
+var named3 = (shot) => `${shot.shot}@${shot.width}`;
 function barQuestion(shots) {
   return `May these references set the bar of this site's design review, each dimension held to the references' level in place of ${SCORE_BAR} overall: ${shots.join(", ")}? Answer yes or no.`;
 }
@@ -20225,11 +20356,11 @@ function barApproved(decisions, bar) {
   const decision = (decisions ?? []).find((d) => d.id === bar.decision);
   if (!decision)
     return false;
-  return decision.question === barQuestion(bar.shots.map(named2)) && decision.answer === "yes" && decision.by === "user";
+  return decision.question === barQuestion(bar.shots.map(named3)) && decision.answer === "yes" && decision.by === "user";
 }
 var isDir = (path) => {
   try {
-    return lstatSync10(path).isDirectory();
+    return lstatSync11(path).isDirectory();
   } catch {
     return false;
   }
@@ -20313,7 +20444,7 @@ function requestBar(paths, work, shotsFlag, at) {
       return no(`the reference of ${shot}@${width} is not a regular file of 20 MB at most in design/refs/`);
     shots.push({ shot, width, ref: row.ref, digest });
   }
-  const decision = addDecision(work, barQuestion(shots.map(named2)), BAR_DEFAULT);
+  const decision = addDecision(work, barQuestion(shots.map(named3)), BAR_DEFAULT);
   const record = { decision: decision.id, at, shots };
   ensureDir(designDir(paths, work.id));
   writeProtectedJson(paths, barFile(paths, work.id), record);
@@ -20342,7 +20473,7 @@ function evidenceSentence(ui, shots) {
     return BAR_SENTENCES.noPair;
   let unpaired = false;
   for (const shot of shots) {
-    const pair = `${named2(shot)}.pair.png`;
+    const pair = `${named3(shot)}.pair.png`;
     const entry = record.pairs.find((e) => typeof e === "object" && e !== null && e.shot === shot.shot && e.width === shot.width);
     if (!entry || entry.pair !== pair || !isPng(join64(ui, pair)))
       unpaired = true;
@@ -20409,7 +20540,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
 // packages/engine/src/design-pictures.ts
 import { createHash as createHash7 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { lstatSync as lstatSync11, renameSync as renameSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { lstatSync as lstatSync12, renameSync as renameSync4, writeFileSync as writeFileSync5 } from "node:fs";
 import { join as join65 } from "node:path";
 var API_HOSTS = new Set(["api.openverse.org", "commons.wikimedia.org"]);
 var FILE_HOSTS = new Set(["upload.wikimedia.org", "api.openverse.org"]);
@@ -20607,7 +20738,7 @@ async function downloadPicture(result, dir, options = {}) {
   const name = createHash7("sha256").update(`${result.archive}:${result.id}:${result.url}`).digest("hex").slice(0, 12);
   const file = `picture-${name}.${ext}`;
   ensureDir(dir);
-  if (lstatSync11(dir).isSymbolicLink())
+  if (lstatSync12(dir).isSymbolicLink())
     throw new Error("pictures: the folder is a link");
   const tmp = join65(dir, `.${file}.${process.pid}.tmp`);
   writeFileSync5(tmp, body, { flag: "wx" });
@@ -23189,7 +23320,7 @@ function splitFlagValue(word) {
 }
 var UNREADABLE_VERB = /[$\x60*?[{,\s]/;
 function userOnlyCommand(args) {
-  const parsed = parse(args);
+  const parsed = parse2(args);
   if (parsed.flags.help === true || parsed.positional.includes("-h"))
     return null;
   const [verb, second, third] = parsed.positional;
@@ -23206,7 +23337,7 @@ function userOnlyCommand(args) {
   };
 }
 function resumeDecision(ctx, args) {
-  const parsed = parse(args);
+  const parsed = parse2(args);
   const [verb, id] = parsed.positional;
   if (verb !== "resume")
     return null;
@@ -24200,10 +24331,10 @@ function startsItemAlone(command) {
     return false;
   const { found } = walk(rest);
   const [crew] = crewCommandsOf(found);
-  return found.length === 1 && !!crew && !crew.viaXargs && parse(crew.args).positional[0] === "start";
+  return found.length === 1 && !!crew && !crew.viaXargs && parse2(crew.args).positional[0] === "start";
 }
 function startsItem(command) {
-  return crewCommandsOf(walk(command).found).some((c) => parse(c.args).positional[0] === "start");
+  return crewCommandsOf(walk(command).found).some((c) => parse2(c.args).positional[0] === "start");
 }
 function laneDenial(ctx, kind) {
   let first;
@@ -24336,7 +24467,7 @@ function onPreToolUse(ctx, payload) {
         }
       }
       for (const { args } of crewCommands) {
-        const { positional } = parse(args);
+        const { positional } = parse2(args);
         const verb = positional[0];
         if (verb === "task" && positional.includes("merge"))
           return answer("deny", `${never}: crew task merge is denied; ${ending}`);
@@ -24373,7 +24504,7 @@ function onPreToolUse(ctx, payload) {
           const shape = readOnlyShapeDenial(current);
           if (shape)
             return answer("deny", `${runsNo}: ${shape} is denied; ${reads}`);
-          const [verb, second] = parse(args).positional;
+          const [verb, second] = parse2(args).positional;
           const allowed = !verb || READ_ONLY_VERBS.has(verb) || verb === "mail" && (!second || READ_ONLY_MAIL.has(second));
           if (!allowed)
             return answer("deny", `${readOnly} and may only read and reply: crew ${verb}${verb === "mail" && second ? ` ${second}` : ""} is denied; it ends with crew mail reply ${ctx.openedBy} "<text>"`);
@@ -24441,7 +24572,7 @@ function onPreToolUse(ctx, payload) {
       if (lane)
         return lane;
     }
-    if (crewCommands.some((c) => parse(c.args).positional[0] === "start")) {
+    if (crewCommands.some((c) => parse2(c.args).positional[0] === "start")) {
       const lane = laneDenial(ctx, "start");
       if (lane)
         return lane;
@@ -25933,7 +26064,7 @@ function realJourneyDeps(processEnv) {
 }
 
 // packages/engine/src/knowledge.ts
-import { existsSync as existsSync29, lstatSync as lstatSync12, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
+import { existsSync as existsSync29, lstatSync as lstatSync13, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
 import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join73, relative as relative14, resolve as resolve9 } from "node:path";
 var PROJECT_KINDS = [
   "stack-preference",
@@ -26229,7 +26360,7 @@ var INPUTS_FILE = /^\d{4}-\d{2}-\d{2}-inputs(?:-\d+)?\.json$/;
 function ctoInputsFile(dir, file) {
   try {
     const real = join73(realpathSync13(dirname15(file)), basename11(file));
-    const entry = lstatSync12(real);
+    const entry = lstatSync13(real);
     return dirname15(real) === realpathSync13(dir) && INPUTS_FILE.test(basename11(real)) && entry.isFile() && !entry.isSymbolicLink() ? real : null;
   } catch {
     return null;
@@ -27071,7 +27202,7 @@ function ledgerLine(c) {
 // packages/engine/src/spec-publish.ts
 import {
   existsSync as existsSync30,
-  lstatSync as lstatSync13,
+  lstatSync as lstatSync14,
   mkdirSync as mkdirSync15,
   readFileSync as readFileSync13,
   realpathSync as realpathSync14,
@@ -27080,7 +27211,7 @@ import {
 import { isAbsolute as isAbsolute16, join as join76, relative as relative15 } from "node:path";
 function isLink3(path) {
   try {
-    return lstatSync13(path).isSymbolicLink();
+    return lstatSync14(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -27290,7 +27421,7 @@ function rowProjectLine(page, root, targets) {
 }
 
 // packages/engine/src/sources-record.ts
-import { lstatSync as lstatSync14 } from "node:fs";
+import { lstatSync as lstatSync15 } from "node:fs";
 import { join as join78 } from "node:path";
 var DECISIONS = ["installed", "declined", "consented"];
 var SOURCES_RECORD_NAME = ".crew/local/sources.json";
@@ -27311,7 +27442,7 @@ function sourcesRecordFile(root) {
 }
 function standing(path) {
   try {
-    return lstatSync14(path).isDirectory() ? "folder" : "other";
+    return lstatSync15(path).isDirectory() ? "folder" : "other";
   } catch {
     return "absent";
   }
@@ -29009,7 +29140,8 @@ function recordResearchJudgement(env, opened, parsed, gateWord, usage) {
     return refuse(RESEARCH_FIRST);
   if (answer === null)
     return refuse(ANSWER_FIRST);
-  const hash = researchHash(answer, research);
+  const mapRead = readMap(join81(dir, "evidence-map.json"));
+  const hash = researchHash(answer, research, mapRead && "text" in mapRead ? mapRead.text : null);
   if (hash !== inputs.hash)
     return refuse(`answer.md or conclave/researcher.md changed after the check: run crew research ${work.id} check again, then the judge`);
   const input = rulingRecords(env, parsed, gateWord, ["research"], hash, ["answer.md", `.crew/work/${work.id}/answer.md`], work.id, "the research", usage, loadEvidence(env.paths, work.id).evidence.roles ?? []);
@@ -29557,7 +29689,7 @@ function setStandingE2eSkip(env, parsed) {
 }
 function isLink4(path) {
   try {
-    return lstatSync15(path).isSymbolicLink();
+    return lstatSync16(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -30421,6 +30553,13 @@ function statusView(env, active) {
     if (counted)
       extra.push(ledgerLine(counted.counts));
   }
+  const mapRead = readMap(join81(wdir, "evidence-map.json"));
+  const research = kindOfItem(work) === "research" ? researchStateOf(env, work) : null;
+  if (mapRead && "text" in mapRead && research && research.faults.length === 0 && research.hash !== null && research.checked === research.hash) {
+    const counts = mapCounts(mapRead.text);
+    if (counts)
+      extra.push(mapLine(counts));
+  }
   const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
   if (verifier)
     extra.push(verifier.fresh ? `  verifier: fresh (${verifier.agentId})` : `  verifier: not fresh (${verifier.reason})`);
@@ -30716,10 +30855,12 @@ function researchCheck(env, work) {
     ...checkAnswer(work.id, answer, researcher, verification, work.knowledge?.listed ?? []).map((f) => `answer.md: ${f}`),
     ...coverageFaults(researcher).map((f) => `conclave/researcher.md: ${f}`)
   ];
+  const map = mapState(work.id, readMap(join81(dir, "evidence-map.json")), researcher, work.researchPlan?.depth ?? null);
+  faults.push(...map.faults);
   if (faults.length)
     return refuse(faults.join(`
 `), { faults });
-  const hash = researchHash(answer, researcher);
+  const hash = researchHash(answer, researcher, map.text);
   writeProtectedJson(env.paths, join81(dir, "review", "research", "inputs.json"), {
     at: nowIso(),
     hash,
@@ -33999,7 +34140,7 @@ var HELP = `crew ${VERSION}
   --json on any command prints the machine form`;
 var LESSON_ARGS = 'lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low';
 async function main(argv, io) {
-  const parsed = parse(argv);
+  const parsed = parse2(argv);
   let outcome;
   try {
     const first = argv[0] ?? "";
