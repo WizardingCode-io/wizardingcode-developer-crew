@@ -12,13 +12,14 @@ import { loadEvidence } from "../src/evidence.ts";
 import { writeJson } from "../src/fs.ts";
 import { buildContext } from "../src/hooks/context.ts";
 import { onPreToolUse } from "../src/hooks/pre-tool-use.ts";
-import { fileAnswerBySession } from "../src/hooks/subagent-stop.ts";
+import { fileAnswer, fileAnswerBySession, type Progress } from "../src/hooks/subagent-stop.ts";
 import { readBase } from "../src/knowledge.ts";
 import { draftsOf } from "../src/learn.ts";
-import { knowledgePath } from "../src/paths.ts";
+import { withLock } from "../src/lock.ts";
+import { knowledgePath, workDir } from "../src/paths.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { loadProfile } from "../src/profile.ts";
-import { factJev } from "../src/research-answer.ts";
+import { factJev, verifierFault } from "../src/research-answer.ts";
 import {
   DEPTH_BY_ROUTE,
   type Phase,
@@ -672,8 +673,12 @@ test("research AC-18 and AC-13: leaving the research phase needs the check and a
   blocked = await leave();
   expect(blocked.code).toBe(1);
   expect(blocked.err).toContain("no proven research ruling at the files' hash");
-  // Proven: no reason left; the item leaves the phase.
-  expect((await ruled(c, root, id)).code).toBe(0);
+  // Proven: no reason left; the item leaves the phase. A standard route plans a normal depth, so the
+  // ruling is a fresh judge's, filed by the hook (item 2026-12-01-001).
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-ac18")))
+      .code,
+  ).toBe(0);
   const status = await c.json("status", id);
   expect(status.data.unproven, JSON.stringify(status.data.unproven)).toEqual([]);
   expect(status.data.verdict).toBe("proven");
@@ -1087,4 +1092,225 @@ test(`${ITEM9} AC-4: crew learn takes the plan's kind, and refuses another`, asy
     (e) => e.item === id,
   );
   expect(entry?.research?.kind).toBe("documentation");
+});
+
+// Item 2026-12-01-001: the separate verifier. A judge's answer filed as the SubagentStop hook files
+// it, with the agent id the runtime gave, or with none.
+function fileByHook(
+  c: Io,
+  root: string,
+  id: string,
+  role: string,
+  answer: string,
+  agentId?: string,
+) {
+  const ctx = buildContext({ session_id: "crew-test-hook", cwd: root }, c.env);
+  if (!ctx) throw new Error(`crew is inactive in ${root}`);
+  const progress: Progress = { saved: null, recorded: false, pending: null, reply: null };
+  withLock(
+    workDir(ctx.paths, id),
+    () =>
+      fileAnswer(
+        ctx,
+        id,
+        role,
+        {
+          answer,
+          ...(agentId ? { agentId } : {}),
+          filedBy: "hook",
+          tokens: { tokens: 0, from: "none" },
+        },
+        "",
+        progress,
+      ),
+    { what: "work folder" },
+  );
+  if (!progress.saved?.file) throw new Error("nothing was filed");
+  return join(root, ".crew", "work", id, progress.saved.file);
+}
+
+const recordRuling = (c: Io, id: string, file: string) =>
+  c.run("judgement", id, "record", "--ruling", file);
+const verifierOf = (c: Io, root: string, id: string) =>
+  loadEvidence(repoPaths(root, c.env), id).evidence.judgement?.find((j) => j.gate === "research")
+    ?.verifier;
+
+test("2026-12-01-001 AC-5: the research ruling records its filing's agent id and whether it is fresh, with the first reason that holds", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await researchReady(c, root, "standard");
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  // The session's filing: not the hook's, which comes before having no agent id.
+  expect((await ruled(c, root, id)).code).toBe(0);
+  expect(verifierOf(c, root, id)).toEqual({
+    agentId: null,
+    fresh: false,
+    reason: "not filed by the hook",
+  });
+  // The hook's filing with no agent id.
+  expect((await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling()))).code).toBe(
+    0,
+  );
+  expect(verifierOf(c, root, id)).toEqual({
+    agentId: null,
+    fresh: false,
+    reason: "no agent id on the filing",
+  });
+  // A judge of this item's conclave, resumed as the verifier: its debate answer is a record with its id.
+  fileByHook(c, root, id, "judge", "# Debate ruling\n\nD-1: keep the hour.", "agent-conclave");
+  expect(
+    (
+      await recordRuling(
+        c,
+        id,
+        fileByHook(c, root, id, "judge", researchRuling(), "agent-conclave"),
+      )
+    ).code,
+  ).toBe(0);
+  const conclave = verifierOf(c, root, id);
+  expect(conclave?.fresh).toBe(false);
+  expect(conclave?.agentId).toBe("agent-conclave");
+  expect(conclave?.reason).toStartWith("the agent answered another role of this item (");
+  // An agent that answered another item of the project; the same id in this item is named first.
+  writeJson(join(root, ".crew", "work", "2026-01-01-001-other", "evidence.json"), {
+    roles: [
+      {
+        agent: "judge",
+        agentId: "agent-other",
+        at: "2026-01-01T00:00:00.000Z",
+        tokens: 0,
+        tokensFrom: "none",
+        file: "review/ruling.json",
+      },
+    ],
+  });
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-other")))
+      .code,
+  ).toBe(0);
+  expect(verifierOf(c, root, id)).toEqual({
+    agentId: "agent-other",
+    fresh: false,
+    reason: "the agent answered item 2026-01-01-001-other",
+  });
+  fileByHook(c, root, id, "judge", "# Debate ruling\n\nD-1: keep the hour.", "agent-both");
+  writeJson(join(root, ".crew", "work", "2026-01-01-002-other", "evidence.json"), {
+    roles: [
+      {
+        agent: "judge",
+        agentId: "agent-both",
+        at: "2026-01-01T00:00:00.000Z",
+        tokens: 0,
+        tokensFrom: "none",
+        file: "review/ruling.json",
+      },
+    ],
+  });
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-both")))
+      .code,
+  ).toBe(0);
+  expect(verifierOf(c, root, id)?.reason).toStartWith(
+    "the agent answered another role of this item (",
+  );
+  // A judge launched afresh.
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-fresh")))
+      .code,
+  ).toBe(0);
+  expect(verifierOf(c, root, id)).toEqual({ agentId: "agent-fresh", fresh: true });
+});
+
+test("2026-12-01-001 AC-2: on a normal depth the item leaves research with a fresh ruling alone; a second round by the first round's agent is not fresh; on a quick depth any proven ruling does", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await researchReady(c, root, "standard");
+  expect((await c.json("status", id)).data).toBeDefined();
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  expect((await ruled(c, root, id)).code).toBe(0);
+  const held = await c.run("phase", id, "next");
+  expect(held.code).toBe(1);
+  expect(held.err).toContain(
+    `the research ruling is not from a fresh verifier (not filed by the hook): launch a new judge as the independent verifier of the research, never resume one, then crew judgement ${id} record`,
+  );
+  expect((await c.json("status", id)).data.unproven).toContain(
+    "the research ruling is not from a fresh verifier (not filed by the hook)",
+  );
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-one")))
+      .code,
+  ).toBe(0);
+  expect((await c.json("status", id)).data.verdict).toBe("proven");
+  // A second round: the answer changes, the first round's agent rules again.
+  write(root, `.crew/work/${id}/answer.md`, `${ANSWER}\n`);
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-one")))
+      .code,
+  ).toBe(0);
+  const again = await c.run("phase", id, "next");
+  expect(again.code).toBe(1);
+  expect(again.err).toContain(
+    "the research ruling is not from a fresh verifier (the agent answered another role of this item (",
+  );
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-two")))
+      .code,
+  ).toBe(0);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("deliver");
+
+  // Quick: the session's ruling lets the item leave, as before.
+  const quickRoot = repo();
+  const q = io(quickRoot);
+  const quick = await researchReady(q, quickRoot, "fast");
+  expect((await q.run("research", quick, "check")).code).toBe(0);
+  expect((await ruled(q, quickRoot, quick)).code).toBe(0);
+  expect((await q.json("phase", quick, "next")).data.phase).toBe("deliver");
+});
+
+test("2026-12-01-001 AC-3: status prints the verifier's line where a research ruling is recorded", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await researchReady(c, root, "standard");
+  expect((await c.run("status", id)).out).not.toContain("verifier:");
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  expect((await ruled(c, root, id)).code).toBe(0);
+  expect((await c.run("status", id)).out).toContain(
+    "  verifier: not fresh (not filed by the hook)",
+  );
+  expect(
+    (await recordRuling(c, id, fileByHook(c, root, id, "judge", researchRuling(), "agent-fresh")))
+      .code,
+  ).toBe(0);
+  expect((await c.run("status", id)).out).toContain("  verifier: fresh (agent-fresh)");
+});
+
+test("2026-12-01-001 AC-4: the research rubric tells the verifier to assume errors, and the reference to launch a new judge on the normal and deep depths", () => {
+  const plugin = join(import.meta.dir, "..", "..", "..", "plugins", "core", "skills", "crew");
+  const rubric = readFileSync(join(plugin, "rubrics", "research.md"), "utf8");
+  expect(rubric).toContain("## The judge as the independent verifier");
+  expect(rubric).toContain("Assume `answer.md` holds errors and look for each");
+  const reference = readFileSync(join(plugin, "references", "research.md"), "utf8");
+  expect(reference).toContain(
+    "On the normal and deep depths, launch a new judge (the Agent tool, never SendMessage) as the independent verifier",
+  );
+});
+
+test("2026-12-01-001 AC-2: verifierFault asks a fresh ruling on the deep depth as on the normal one, names a ruling with no verifier recorded as such, and asks nothing with no plan", () => {
+  const ruling = (verifier?: { agentId: string | null; fresh: boolean; reason?: string }) => ({
+    verdict: "proven" as const,
+    stale: false,
+    findings: 0,
+    ...(verifier ? { verifier } : {}),
+  });
+  const session = { agentId: null, fresh: false, reason: "not filed by the hook" };
+  expect(verifierFault(ruling(session), "deep")).toBe(
+    "the research ruling is not from a fresh verifier (not filed by the hook)",
+  );
+  expect(verifierFault(ruling({ agentId: "a", fresh: true }), "deep")).toBeNull();
+  expect(verifierFault(ruling(), "normal")).toBe(
+    "the research ruling is not from a fresh verifier (no verifier recorded: the ruling was recorded before the engine read who filed it)",
+  );
+  expect(verifierFault(ruling(session), "quick")).toBeNull();
+  expect(verifierFault(ruling(session), null)).toBeNull();
 });

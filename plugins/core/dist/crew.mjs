@@ -6057,7 +6057,7 @@ import {
   existsSync as existsSync12,
   lstatSync as lstatSync5,
   mkdirSync as mkdirSync5,
-  readdirSync as readdirSync10,
+  readdirSync as readdirSync11,
   renameSync as renameSync3,
   unlinkSync as unlinkSync3,
   writeFileSync as writeFileSync4
@@ -6331,7 +6331,7 @@ import {
   existsSync as existsSync11,
   lstatSync as lstatSync4,
   openSync as openSync2,
-  readdirSync as readdirSync9,
+  readdirSync as readdirSync10,
   readFileSync as readFileSync8,
   readSync as readSync2,
   rmSync as rmSync4,
@@ -6340,7 +6340,7 @@ import {
 import { basename as basename6, dirname as dirname7, join as join25, resolve as resolve5, sep as sep3 } from "node:path";
 
 // packages/engine/src/judgement.ts
-import { copyFileSync as copyFileSync2, existsSync as existsSync10, readdirSync as readdirSync8, unlinkSync } from "node:fs";
+import { copyFileSync as copyFileSync2, existsSync as existsSync10, readdirSync as readdirSync9, unlinkSync } from "node:fs";
 import { join as join24 } from "node:path";
 
 // packages/engine/src/review-signals.ts
@@ -6734,7 +6734,7 @@ function isPhraseInput(value) {
 }
 
 // packages/engine/src/work.ts
-import { existsSync as existsSync9, readdirSync as readdirSync7 } from "node:fs";
+import { existsSync as existsSync9, readdirSync as readdirSync8 } from "node:fs";
 import { join as join23 } from "node:path";
 
 // packages/engine/src/criteria.ts
@@ -7306,6 +7306,7 @@ function blockingObjections(ledger, work, evidence, policy, statuses) {
 }
 
 // packages/engine/src/research-answer.ts
+import { readdirSync as readdirSync7 } from "node:fs";
 import { join as join22 } from "node:path";
 
 // packages/engine/src/source.ts
@@ -7885,16 +7886,59 @@ function rulingOf(evidence, hash) {
   return record ? {
     verdict: record.verdict,
     stale: hash === null || record.fingerprint !== hash,
-    findings: record.findings.length
+    findings: record.findings.length,
+    ...record.verifier ? { verifier: record.verifier } : {}
   } : null;
+}
+function researchVerifier(paths, workId, roles, rulingText) {
+  const hash = fileHash(rulingText);
+  const filing = roles.filter((r) => r.agent === "judge" && r.file === "review/ruling.json" && r.fileHash === hash).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  if (!filing || filing.filedBy === "session")
+    return { agentId: null, fresh: false, reason: "not filed by the hook" };
+  const agentId = filing.agentId ?? null;
+  if (agentId === null)
+    return { agentId, fresh: false, reason: "no agent id on the filing" };
+  const other = roles.find((r) => r !== filing && r.agentId === agentId);
+  if (other)
+    return {
+      agentId,
+      fresh: false,
+      reason: `the agent answered another role of this item (${other.file ?? other.agent})`
+    };
+  const workRoot = join22(paths.crewDir, "work");
+  let items = [];
+  try {
+    items = readdirSync7(workRoot).sort();
+  } catch {
+    items = [];
+  }
+  for (const item of items) {
+    if (item === workId)
+      continue;
+    const evidence = readJson(join22(workRoot, item, "evidence.json"));
+    const records = Array.isArray(evidence?.roles) ? evidence.roles : [];
+    if (records.some((r) => r?.agentId === agentId))
+      return { agentId, fresh: false, reason: `the agent answered item ${item}` };
+  }
+  return { agentId, fresh: true };
+}
+function verifierFault(ruling, depth) {
+  if (depth !== "normal" && depth !== "deep")
+    return null;
+  if (!ruling || ruling.verdict !== "proven" || ruling.stale || ruling.verifier?.fresh)
+    return null;
+  return `the research ruling is not from a fresh verifier (${ruling.verifier ? ruling.verifier.reason : "no verifier recorded: the ruling was recorded before the engine read who filed it"})`;
 }
 function readResearchState(paths, work, evidence) {
   const dir = workDir(paths, work.id);
   const inputs = readJson(join22(dir, "review", "research", "inputs.json"));
   return researchState(work.id, readText(join22(dir, "answer.md")), readText(join22(dir, "conclave", "researcher.md")), readJson(join22(dir, "conclave", "researcher.verification.json")), evidence, work.knowledge?.listed ?? [], typeof inputs?.hash === "string" ? inputs.hash : null);
 }
-function researchUnproven(id, state, changed, git) {
+function researchUnproven(id, state, changed, git, depth = null) {
   const unproven = state.faults.map((f) => `research check: ${f}`);
+  const fault = verifierFault(state.ruling, depth);
+  if (fault)
+    unproven.push(fault);
   if (!state.ruling)
     unproven.push(`research ruling not recorded (launch the judge as verifier of the research, then crew judgement ${id} record)`);
   else if (state.ruling.stale)
@@ -7907,12 +7951,15 @@ function researchUnproven(id, state, changed, git) {
     unproven.push(`a research item changes no code: ${changed.join(", ")} changed against the base commit`);
   return unproven;
 }
-function researchGuard(id, state) {
+function researchGuard(id, state, depth = null) {
   const missing = [];
   if (state.faults.length || state.hash === null || state.checked !== state.hash)
     missing.push(`research check not passed on the files as they are (crew research ${id} check)${state.faults.length ? `: ${state.faults.join("; ")}` : ""}`);
   if (!state.ruling || state.ruling.stale || state.ruling.verdict !== "proven")
     missing.push(`no proven research ruling at the files' hash (crew research ${id} check, the judge as verifier of the research, crew judgement ${id} record --ruling <file>)`);
+  const fault = verifierFault(state.ruling, depth);
+  if (fault)
+    missing.push(`${fault}: launch a new judge as the independent verifier of the research, never resume one, then crew judgement ${id} record`);
   return missing;
 }
 
@@ -8415,7 +8462,7 @@ function newWorkId(paths, title) {
   const date = nowIso().slice(0, 10);
   let existing = 0;
   try {
-    existing = readdirSync7(join23(paths.crewDir, "work")).filter((n) => n.startsWith(date)).length;
+    existing = readdirSync8(join23(paths.crewDir, "work")).filter((n) => n.startsWith(date)).length;
   } catch {
     existing = 0;
   }
@@ -8524,7 +8571,7 @@ function activeWork(paths) {
 function openItems(paths, except) {
   let ids = [];
   try {
-    ids = readdirSync7(join23(paths.crewDir, "work")).sort();
+    ids = readdirSync8(join23(paths.crewDir, "work")).sort();
   } catch {
     return [];
   }
@@ -8545,7 +8592,7 @@ function openItems(paths, except) {
 function lastLearned(paths) {
   let ids = [];
   try {
-    ids = readdirSync7(join23(paths.crewDir, "work"));
+    ids = readdirSync8(join23(paths.crewDir, "work"));
   } catch {
     return null;
   }
@@ -8934,7 +8981,7 @@ function guardFor(work, next, ctx) {
     }
   }
   if (work.phase === "research" && ctx.research) {
-    missing.push(...researchGuard(work.id, ctx.research));
+    missing.push(...researchGuard(work.id, ctx.research, work.researchPlan?.depth ?? null));
     return missing;
   }
   if (kindOfItem(work) === "research") {
@@ -9092,7 +9139,7 @@ function listCaptures(paths, id, task) {
   const dir = join24(reviewDir(paths, id, task), "ui");
   let names;
   try {
-    names = readdirSync8(dir);
+    names = readdirSync9(dir);
   } catch {
     return [];
   }
@@ -9181,7 +9228,7 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
   if (previous && previous.fingerprint !== fingerprint) {
     let names = [];
     try {
-      names = readdirSync8(dir);
+      names = readdirSync9(dir);
     } catch {
       names = [];
     }
@@ -9518,7 +9565,7 @@ function darkScheme(root, profile) {
   const walk = (dir, rel) => {
     let entries;
     try {
-      entries = readdirSync9(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      entries = readdirSync10(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     } catch {
       return false;
     }
@@ -9599,7 +9646,7 @@ function removeFrames(target) {
     const stat = lstatSync4(target);
     if (!stat.isDirectory())
       return false;
-    const entries = readdirSync9(target, { withFileTypes: true });
+    const entries = readdirSync10(target, { withFileTypes: true });
     if (!entries.every((e) => e.isFile() && FRAME_NAME.test(e.name)))
       return false;
     rmSync4(target, { recursive: true, force: false });
@@ -9643,7 +9690,7 @@ function sweepStaleFixtureFiles(ui) {
     else if (existsSync11(target) || isLink(target))
       skipped.push(String(name));
   };
-  for (const name of readdirSync9(ui).sort()) {
+  for (const name of readdirSync10(ui).sort()) {
     if (!name.endsWith(".json"))
       continue;
     const body = readJsonFile(join25(ui, name));
@@ -10100,7 +10147,7 @@ function pageOffences(m, page, label) {
     m.hiddenOffences.push(`ui: text hidden under reduced motion: ${target} (${label})`);
 }
 function measureSamples(m, dir) {
-  const names = existsSync11(dir) ? readdirSync9(dir).sort() : [];
+  const names = existsSync11(dir) ? readdirSync10(dir).sort() : [];
   for (const name of names) {
     if (!name.endsWith(".motion.json"))
       continue;
@@ -10415,7 +10462,7 @@ function takeReport(dir, before, stdout, n) {
   const target = join26(dir, `lighthouse-${n}.json`);
   let names = [];
   try {
-    names = readdirSync10(dir).filter((name) => name.endsWith(".json") && !before.has(name)).sort();
+    names = readdirSync11(dir).filter((name) => name.endsWith(".json") && !before.has(name)).sort();
   } catch {
     names = [];
   }
@@ -10613,7 +10660,7 @@ async function auditPage(ctx, page, raw, n, overBudget) {
     step = DEVTOOLS.lighthouse[0];
     let before;
     try {
-      before = new Set(readdirSync10(ctx.dir));
+      before = new Set(readdirSync11(ctx.dir));
     } catch {
       before = new Set;
     }
@@ -10690,7 +10737,7 @@ function gradeAudit(pages, offencesOfPage, fixtureMeasuredCls) {
 function sweepFiles(dir, pattern) {
   let names;
   try {
-    names = readdirSync10(dir);
+    names = readdirSync11(dir);
   } catch {
     return;
   }
@@ -11858,7 +11905,7 @@ function readOpenSessions(ctx) {
 import { join as join41 } from "node:path";
 
 // packages/engine/src/detect/index.ts
-import { existsSync as existsSync17, readdirSync as readdirSync13, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync17, readdirSync as readdirSync14, statSync as statSync6 } from "node:fs";
 import { join as join39, relative as relative5 } from "node:path";
 
 // packages/engine/src/pdf.ts
@@ -12080,7 +12127,7 @@ var goDetector = {
 import { join as join33 } from "node:path";
 
 // packages/engine/src/detect/scripts.ts
-import { readdirSync as readdirSync11, statSync as statSync5 } from "node:fs";
+import { readdirSync as readdirSync12, statSync as statSync5 } from "node:fs";
 import { join as join32 } from "node:path";
 var NEVER_A_GATE = /^test:(watch|ui|dev|debug|e2e|browser|visual)(?:[:-]|$)/;
 function testScripts(scripts) {
@@ -12094,7 +12141,7 @@ var TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 function hasTestFiles(dir, depth = 0) {
   let names;
   try {
-    names = readdirSync11(dir);
+    names = readdirSync12(dir);
   } catch {
     return false;
   }
@@ -12327,7 +12374,7 @@ var rustDetector = {
 import { join as join38 } from "node:path";
 
 // packages/engine/src/detect/frameworks.ts
-import { readdirSync as readdirSync12 } from "node:fs";
+import { readdirSync as readdirSync13 } from "node:fs";
 import { join as join37 } from "node:path";
 var FRAMEWORKS = [
   { id: "laravel", name: "Laravel", stack: "php", identifiers: ["laravel/framework"] },
@@ -12498,7 +12545,7 @@ function requirementName(requirement) {
 function requirementsFiles(dir) {
   let names;
   try {
-    names = readdirSync12(dir);
+    names = readdirSync13(dir);
   } catch {
     return [];
   }
@@ -12869,7 +12916,7 @@ function* folders(root, depth = 0) {
     return;
   let names;
   try {
-    names = readdirSync13(root).sort();
+    names = readdirSync14(root).sort();
   } catch {
     return;
   }
@@ -13120,7 +13167,7 @@ function missingTestCommands(profile) {
 }
 
 // packages/engine/src/packs.ts
-import { existsSync as existsSync18, readdirSync as readdirSync14, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync as rmSync6 } from "node:fs";
+import { existsSync as existsSync18, readdirSync as readdirSync15, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync as rmSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename8, isAbsolute as isAbsolute5, join as join40, sep as sep4 } from "node:path";
 var PACK_NAME = /^wizardingcode-pack-[a-z0-9][a-z0-9-]*$/;
@@ -13377,7 +13424,7 @@ function registerPack(userDir, root, by, key = null) {
   ensureDir(dir);
   return withLock(dir, () => {
     const earlier = readJson(packPath(userDir, manifest.name));
-    const latest = readdirSync14(dir).filter((n) => n.endsWith(".json")).map((n) => readJson(join40(dir, n))?.registeredAt ?? "").sort().at(-1);
+    const latest = readdirSync15(dir).filter((n) => n.endsWith(".json")).map((n) => readJson(join40(dir, n))?.registeredAt ?? "").sort().at(-1);
     const now = nowIso();
     const registeredAt = earlier?.registeredAt ?? (latest && latest >= now ? new Date(Date.parse(latest) + 1).toISOString() : now);
     const registration = {
@@ -13436,7 +13483,7 @@ function listPacks(userDir, options = {}) {
   const dir = packsDir(userDir);
   let names;
   try {
-    names = readdirSync14(dir).filter((n) => n.endsWith(".json"));
+    names = readdirSync15(dir).filter((n) => n.endsWith(".json"));
   } catch {
     return [];
   }
@@ -13547,7 +13594,7 @@ function knowledgeFilesFor(userDir, profile, changed, policy) {
 }
 function coreChecklistKinds(pluginRoot) {
   try {
-    return readdirSync14(join40(pluginRoot, "skills", "crew", "checklists")).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
+    return readdirSync15(join40(pluginRoot, "skills", "crew", "checklists")).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
   } catch {
     return [];
   }
@@ -18657,7 +18704,7 @@ function computeVerdict(input) {
   }
   if (kindOfItem(work) === "research") {
     const r = input.research ?? { faults: [RESEARCH_FIRST], hash: null, changed: [], git: true };
-    unproven.push(...researchUnproven(work.id, { faults: r.faults, hash: r.hash, checked: null, ruling: rulingOf(evidence, r.hash) }, r.changed, r.git));
+    unproven.push(...researchUnproven(work.id, { faults: r.faults, hash: r.hash, checked: null, ruling: rulingOf(evidence, r.hash) }, r.changed, r.git, work.researchPlan?.depth ?? null));
     return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
   }
   if (currentFingerprint === UNAVAILABLE)
@@ -22254,7 +22301,7 @@ function powershellAsPosix(command) {
 }
 
 // packages/engine/src/hooks/subagent-stop.ts
-import { existsSync as existsSync26, readdirSync as readdirSync15, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync26, readdirSync as readdirSync16, statSync as statSync13 } from "node:fs";
 import { join as join67 } from "node:path";
 var PLUGIN_PREFIX2 = "wizardingcode-developer-crew:";
 var BARE_ROLE = new RegExp(`^(${ROLE_NAMES.join("|")})$`);
@@ -22504,7 +22551,7 @@ function answerItem(ctx, answer, active) {
   if (active?.awaiting !== "role") {
     let ids = [];
     try {
-      ids = readdirSync15(join67(ctx.paths.crewDir, "work"));
+      ids = readdirSync16(join67(ctx.paths.crewDir, "work"));
     } catch {}
     const waiting = ids.filter((id) => open(id)?.awaiting === "role");
     if (waiting.length === 1)
@@ -25153,7 +25200,7 @@ function onSessionStart(ctx, payload = {}) {
 }
 
 // packages/engine/src/running.ts
-import { mkdirSync as mkdirSync12, readdirSync as readdirSync16, rmSync as rmSync10 } from "node:fs";
+import { mkdirSync as mkdirSync12, readdirSync as readdirSync17, rmSync as rmSync10 } from "node:fs";
 import { join as join71 } from "node:path";
 function releaseDir(paths) {
   return join71(paths.localDir, "running");
@@ -25200,7 +25247,7 @@ function parseMarker(text) {
 function permitIn(dir, session, spent, options = {}) {
   let names;
   try {
-    names = readdirSync16(dir).filter((n) => n.endsWith(".json")).sort();
+    names = readdirSync17(dir).filter((n) => n.endsWith(".json")).sort();
   } catch {
     return null;
   }
@@ -25886,7 +25933,7 @@ function realJourneyDeps(processEnv) {
 }
 
 // packages/engine/src/knowledge.ts
-import { existsSync as existsSync29, lstatSync as lstatSync12, readdirSync as readdirSync17, realpathSync as realpathSync13 } from "node:fs";
+import { existsSync as existsSync29, lstatSync as lstatSync12, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
 import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join73, relative as relative14, resolve as resolve9 } from "node:path";
 var PROJECT_KINDS = [
   "stack-preference",
@@ -26192,7 +26239,7 @@ function latestPlan(userDir, workspace) {
   const dir = ctoDir(userDir, workspace);
   let names;
   try {
-    names = readdirSync17(dir);
+    names = readdirSync18(dir);
   } catch {
     return null;
   }
@@ -26729,7 +26776,7 @@ function detectMemoryLine(memories) {
 }
 
 // packages/engine/src/metrics.ts
-import { readdirSync as readdirSync18 } from "node:fs";
+import { readdirSync as readdirSync19 } from "node:fs";
 import { join as join75 } from "node:path";
 function emptyKnowledge() {
   const entries = {};
@@ -26764,7 +26811,7 @@ function knowledgeFigures(base, scope, projects) {
 }
 function workIds(paths) {
   try {
-    return readdirSync18(join75(paths.crewDir, "work"));
+    return readdirSync19(join75(paths.crewDir, "work"));
   } catch {
     return [];
   }
@@ -26801,7 +26848,7 @@ function computeMetrics(projects, knowledge = emptyKnowledge()) {
     const policy = loadPolicy(paths).policy;
     let ids = [];
     try {
-      ids = readdirSync18(join75(paths.crewDir, "work"));
+      ids = readdirSync19(join75(paths.crewDir, "work"));
     } catch {
       continue;
     }
@@ -28858,6 +28905,8 @@ function recordResearchJudgement(env, opened, parsed, gateWord, usage) {
     if (held)
       return held;
   }
+  const rulingText = readText(resolve10(env.paths.root, parsed.flags.ruling)) ?? "";
+  record.verifier = researchVerifier(env.paths, work.id, loadEvidence(env.paths, work.id).evidence.roles ?? [], rulingText);
   const saved = updateEvidence(env.paths, work.id, (fresh) => {
     recordJudgement(fresh, record);
   });
@@ -30243,6 +30292,9 @@ function statusView(env, active) {
   const plan = work.researchPlan;
   if (plan)
     extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
+  const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
+  if (verifier)
+    extra.push(verifier.fresh ? `  verifier: fresh (${verifier.agentId})` : `  verifier: not fresh (${verifier.reason})`);
   const specReview = result.evidence.specReview;
   if (specReview?.rounds.length)
     extra.push(`  spec review: ${specReviewLine(specReview)}`);

@@ -302,6 +302,7 @@ export function computeVerdict(input: VerdictInput): {
         { faults: r.faults, hash: r.hash, checked: null, ruling: rulingOf(evidence, r.hash) },
         r.changed,
         r.git,
+        work.researchPlan?.depth ?? null,
       ),
     );
     return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };

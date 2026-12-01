@@ -344,6 +344,7 @@ import {
   readResearchState,
   researchGuard,
   researchHash,
+  researchVerifier,
   type VerificationFile,
 } from "./research-answer.ts";
 import { runCommand } from "./run.ts";
@@ -1674,6 +1675,14 @@ function recordResearchJudgement(
     );
     if (held) return held;
   }
+  // Who filed it, and whether a judge launched afresh did (item 2026-12-01-001).
+  const rulingText = readText(resolve(env.paths.root, parsed.flags.ruling as string)) ?? "";
+  record.verifier = researchVerifier(
+    env.paths,
+    work.id,
+    loadEvidence(env.paths, work.id).evidence.roles ?? [],
+    rulingText,
+  );
   const saved = updateEvidence(env.paths, work.id, (fresh) => {
     recordJudgement(fresh, record);
   });
@@ -3655,6 +3664,14 @@ function statusView(env: Env, active: Opened): Outcome {
   if (plan)
     extra.push(
       `  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`,
+    );
+  // Who filed the research ruling (item 2026-12-01-001).
+  const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
+  if (verifier)
+    extra.push(
+      verifier.fresh
+        ? `  verifier: fresh (${verifier.agentId})`
+        : `  verifier: not fresh (${verifier.reason})`,
     );
   // The document's review before the code (ADR 0019), once it has begun.
   const specReview = result.evidence.specReview;

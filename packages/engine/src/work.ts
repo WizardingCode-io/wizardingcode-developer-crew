@@ -969,7 +969,7 @@ export function guardFor(work: WorkItem, next: Phase, ctx: GuardContext): string
   // Out of research (item 2026-11-29-001): the check passed on the files as they are and a proven
   // research ruling at their hash; nothing else of the method holds a research item.
   if (work.phase === "research" && ctx.research) {
-    missing.push(...researchGuard(work.id, ctx.research));
+    missing.push(...researchGuard(work.id, ctx.research, work.researchPlan?.depth ?? null));
     return missing;
   }
   // Into learn, a research item is proven as a whole, as any item is (its verdict's reasons).

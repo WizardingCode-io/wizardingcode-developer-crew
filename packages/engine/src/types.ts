@@ -1094,6 +1094,11 @@ export interface JudgementRecord {
   fingerprint: string;
   /** A todo's ruling: the hash of the scope its inputs were cut for; a re-gate on other files drops it. */
   scope?: string;
+  /**
+   * A research ruling's filing (item 2026-12-01-001): the judge's agent id and whether it came from a
+   * judge launched afresh, the first reason it did not otherwise. The normal and deep depths ask for it.
+   */
+  verifier?: { agentId: string | null; fresh: boolean; reason?: string };
 }
 
 export interface Evidence {

@@ -5,12 +5,13 @@
  * and what is not known; the engine checks its shape, its marks and the verification of each cited
  * documentation fact, and the judge rules its substance as verifier. Nobody signs it (D-1).
  */
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readJson, readText, sha256 } from "./fs.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
 import { factIdsByLine } from "./research.ts";
 import { factLines } from "./strategy.ts";
-import type { Evidence, JudgementRecord, RoleRecord, WorkItem } from "./types.ts";
+import type { Evidence, JudgementRecord, ResearchDepth, RoleRecord, WorkItem } from "./types.ts";
 import { fileHash } from "./validation.ts";
 
 export const ANSWER_SECTIONS = ["Question", "Answer", "What is not known"] as const;
@@ -203,7 +204,12 @@ export interface ResearchState {
   hash: string | null;
   /** The hash the last check recorded, null without one. */
   checked: string | null;
-  ruling: { verdict: JudgementRecord["verdict"]; stale: boolean; findings: number } | null;
+  ruling: {
+    verdict: JudgementRecord["verdict"];
+    stale: boolean;
+    findings: number;
+    verifier?: JudgementRecord["verifier"];
+  } | null;
 }
 
 export function researchState(
@@ -240,8 +246,65 @@ export function rulingOf(
         verdict: record.verdict,
         stale: hash === null || record.fingerprint !== hash,
         findings: record.findings.length,
+        ...(record.verifier ? { verifier: record.verifier } : {}),
       }
     : null;
+}
+
+/**
+ * Who filed a research ruling, and whether it came from a judge launched afresh (item 2026-12-01-001,
+ * the researchers' definition's separate verifier). The filing is the item's latest judge record of
+ * `review/ruling.json` at the ruling's hash; every filing appends a record, a resumed agent's too, so
+ * an agent's other answers on the item are records with its id. Another item's records are read as
+ * they are: a planted one can only make a ruling not fresh. Not proof of who filed (finding 213).
+ */
+export function researchVerifier(
+  paths: CrewPaths,
+  workId: string,
+  roles: readonly RoleRecord[],
+  rulingText: string,
+): NonNullable<JudgementRecord["verifier"]> {
+  const hash = fileHash(rulingText);
+  const filing = roles
+    .filter((r) => r.agent === "judge" && r.file === "review/ruling.json" && r.fileHash === hash)
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .at(-1);
+  if (!filing || filing.filedBy === "session")
+    return { agentId: null, fresh: false, reason: "not filed by the hook" };
+  const agentId = filing.agentId ?? null;
+  if (agentId === null) return { agentId, fresh: false, reason: "no agent id on the filing" };
+  const other = roles.find((r) => r !== filing && r.agentId === agentId);
+  if (other)
+    return {
+      agentId,
+      fresh: false,
+      reason: `the agent answered another role of this item (${other.file ?? other.agent})`,
+    };
+  const workRoot = join(paths.crewDir, "work");
+  let items: string[] = [];
+  try {
+    items = readdirSync(workRoot).sort();
+  } catch {
+    items = [];
+  }
+  for (const item of items) {
+    if (item === workId) continue;
+    const evidence = readJson<{ roles?: unknown }>(join(workRoot, item, "evidence.json"));
+    const records = Array.isArray(evidence?.roles) ? evidence.roles : [];
+    if (records.some((r) => (r as { agentId?: unknown } | null)?.agentId === agentId))
+      return { agentId, fresh: false, reason: `the agent answered item ${item}` };
+  }
+  return { agentId, fresh: true };
+}
+
+/** The reason a ruling does not let a normal or deep run leave research: not from a fresh verifier; null on a quick run, with no plan, or a fresh one. */
+export function verifierFault(
+  ruling: ResearchState["ruling"],
+  depth: ResearchDepth | null,
+): string | null {
+  if (depth !== "normal" && depth !== "deep") return null;
+  if (!ruling || ruling.verdict !== "proven" || ruling.stale || ruling.verifier?.fresh) return null;
+  return `the research ruling is not from a fresh verifier (${ruling.verifier ? ruling.verifier.reason : "no verifier recorded: the ruling was recorded before the engine read who filed it"})`;
 }
 
 /** A research item's records read from its work folder, against the evidence given. */
@@ -269,8 +332,11 @@ export function researchUnproven(
   state: ResearchState,
   changed: readonly string[],
   git: boolean,
+  depth: ResearchDepth | null = null,
 ): string[] {
   const unproven = state.faults.map((f) => `research check: ${f}`);
+  const fault = verifierFault(state.ruling, depth);
+  if (fault) unproven.push(fault);
   if (!state.ruling)
     unproven.push(
       `research ruling not recorded (launch the judge as verifier of the research, then crew judgement ${id} record)`,
@@ -292,7 +358,11 @@ export function researchUnproven(
 }
 
 /** What blocks leaving the research phase: a check not passed on the files as they are, no proven ruling at their hash. */
-export function researchGuard(id: string, state: ResearchState): string[] {
+export function researchGuard(
+  id: string,
+  state: ResearchState,
+  depth: ResearchDepth | null = null,
+): string[] {
   const missing: string[] = [];
   if (state.faults.length || state.hash === null || state.checked !== state.hash)
     missing.push(
@@ -301,6 +371,11 @@ export function researchGuard(id: string, state: ResearchState): string[] {
   if (!state.ruling || state.ruling.stale || state.ruling.verdict !== "proven")
     missing.push(
       `no proven research ruling at the files' hash (crew research ${id} check, the judge as verifier of the research, crew judgement ${id} record --ruling <file>)`,
+    );
+  const fault = verifierFault(state.ruling, depth);
+  if (fault)
+    missing.push(
+      `${fault}: launch a new judge as the independent verifier of the research, never resume one, then crew judgement ${id} record`,
     );
   return missing;
 }
