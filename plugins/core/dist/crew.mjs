@@ -22445,6 +22445,168 @@ function powershellAsPosix(command) {
   return foldHandOns(processStartsRewritten(posix)).replace(MARKS, "");
 }
 
+// packages/engine/src/hooks/researcher-bash.ts
+var RESEARCHER_REFUSAL = "the researcher runs one read-only command: git log, gh release list|view, gh issue list|view, gh search code|issues, gh api <path> (GET); a command that writes is not run";
+var UNSAFE = /[;&|<>`$(){}\\\n\r]/;
+var NUL = String.fromCharCode(0);
+var GH_READ = {
+  flags: [],
+  valued: ["-R", "--repo", "-L", "--limit", "--json", "-q", "--jq", "-t", "--template"]
+};
+var ISSUE_FILTERS = [
+  "-s",
+  "--state",
+  "-l",
+  "--label",
+  "-a",
+  "--assignee",
+  "-A",
+  "--author",
+  "-S",
+  "--search"
+];
+var SHAPES2 = [
+  {
+    words: ["git", "log"],
+    options: {
+      flags: [
+        "--oneline",
+        "--stat",
+        "--name-only",
+        "--name-status",
+        "--no-merges",
+        "--reverse",
+        "--all",
+        "--decorate",
+        "--graph",
+        "--follow",
+        "-p",
+        "--patch"
+      ],
+      valued: [
+        "-n",
+        "--max-count",
+        "--since",
+        "--until",
+        "--after",
+        "--before",
+        "--author",
+        "--grep",
+        "--format",
+        "--pretty",
+        "--date",
+        "-S",
+        "-G"
+      ]
+    }
+  },
+  { words: ["gh", "release", "list"], options: GH_READ },
+  { words: ["gh", "release", "view"], options: GH_READ },
+  {
+    words: ["gh", "issue", "list"],
+    options: { flags: [], valued: [...GH_READ.valued, ...ISSUE_FILTERS] }
+  },
+  {
+    words: ["gh", "issue", "view"],
+    options: { flags: ["-c", "--comments"], valued: GH_READ.valued }
+  },
+  {
+    words: ["gh", "search", "code"],
+    options: {
+      flags: [],
+      valued: [...GH_READ.valued, "--language", "--owner", "--extension", "--filename", "--match"]
+    }
+  },
+  {
+    words: ["gh", "search", "issues"],
+    options: { flags: [], valued: [...GH_READ.valued, ...ISSUE_FILTERS] }
+  },
+  {
+    words: ["gh", "api"],
+    options: {
+      flags: ["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"],
+      valued: ["-q", "--jq", "-t", "--template", "--cache", "--hostname", "-p", "--preview"]
+    },
+    graphqlRefused: true
+  }
+];
+function wordsOf2(line) {
+  const words = [];
+  let word = "";
+  let quote = null;
+  let inWord = false;
+  for (const ch of line) {
+    if (quote) {
+      if (ch === quote)
+        quote = null;
+      else
+        word += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      inWord = true;
+    } else if (/\s/.test(ch)) {
+      if (inWord)
+        words.push(word);
+      word = "";
+      inWord = false;
+    } else {
+      word += ch;
+      inWord = true;
+    }
+  }
+  if (quote)
+    return null;
+  if (inWord)
+    words.push(word);
+  return words;
+}
+function optionsAllowed(rest, options) {
+  let afterSeparator = false;
+  for (let i = 0;i < rest.length; i++) {
+    const w = rest[i] ?? "";
+    if (afterSeparator || !w.startsWith("-"))
+      continue;
+    if (w === "--") {
+      afterSeparator = true;
+      continue;
+    }
+    if (/^-\d+$/.test(w))
+      continue;
+    if (options.flags.includes(w))
+      continue;
+    const eq = w.indexOf("=");
+    if (eq > 0 && w.startsWith("--") && options.valued.includes(w.slice(0, eq)))
+      continue;
+    if (options.valued.includes(w)) {
+      if (i + 1 >= rest.length)
+        return false;
+      i++;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+function researcherCommandRefusal(command) {
+  if (UNSAFE.test(command) || command.includes(NUL))
+    return RESEARCHER_REFUSAL;
+  const words = wordsOf2(command.trim());
+  if (!words || !words.length)
+    return RESEARCHER_REFUSAL;
+  for (const shape of SHAPES2) {
+    if (!shape.words.every((w, i) => words[i] === w))
+      continue;
+    const rest = words.slice(shape.words.length);
+    if (shape.graphqlRefused) {
+      const path = rest.find((w) => !w.startsWith("-"));
+      if (path === undefined || path.replace(/^\/+/, "") === "graphql")
+        return RESEARCHER_REFUSAL;
+    }
+    return optionsAllowed(rest, shape.options) ? null : RESEARCHER_REFUSAL;
+  }
+  return RESEARCHER_REFUSAL;
+}
+
 // packages/engine/src/hooks/subagent-stop.ts
 import { existsSync as existsSync26, readdirSync as readdirSync16, statSync as statSync13 } from "node:fs";
 import { join as join67 } from "node:path";
@@ -24420,6 +24582,12 @@ function onPreToolUse(ctx, payload) {
     if (!watched)
       return {};
     return beforeBuildDenial(ctx) ?? laneDenial(ctx, "edit") ?? {};
+  }
+  if (tool === "Bash" && roleOf(payload.agent_type) === "researcher") {
+    const command = typeof input.command === "string" ? input.command : "";
+    const refused = researcherCommandRefusal(command);
+    if (refused)
+      return answer("deny", refused);
   }
   if (tool === "Bash") {
     const written = typeof input.command === "string" ? input.command : "";

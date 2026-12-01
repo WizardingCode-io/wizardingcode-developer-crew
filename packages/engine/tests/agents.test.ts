@@ -76,7 +76,11 @@ test("SP2b: every agent is a read-only role that says what it receives and retur
     expect((meta.description ?? "").length).toBeGreaterThan(40);
     const allowed = tools(meta);
     expect(allowed).toContain("Read");
-    for (const t of NEVER) expect(allowed).not.toContain(t);
+    // The researcher's Bash is confined by the PreToolUse hook to one read-only command of its
+    // allowlist (item 2026-12-01-005, researcher-bash.test.ts); no other role has it.
+    for (const t of NEVER)
+      if (!(name === "researcher" && t === "Bash"))
+        expect([name, allowed]).not.toEqual([name, expect.arrayContaining([t])]);
     expect(body).toContain("## You receive");
     expect(body).toContain("## You return");
     expect(body).toMatch(/never write files/);
@@ -127,6 +131,7 @@ test("SP2b: the debate roles run on opus; the devil's advocate and the fault-fin
     "Glob",
     "WebFetch",
     "WebSearch",
+    "Bash",
   ]);
   expect(tools(agent("expert").meta)).toEqual(["Read", "Grep", "Glob"]);
   for (const role of ["devils-advocate", "fault-finder"]) {

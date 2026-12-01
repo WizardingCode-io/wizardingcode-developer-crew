@@ -34,6 +34,7 @@ import { worktreeRoots } from "../worktree.ts";
 import { actingAsk, actingDeny, actingIn, actingList } from "./acting.ts";
 import { lane } from "./context.ts";
 import { POWERSHELL_HOOK, powershellAsPosix, unreadablePowershell } from "./powershell.ts";
+import { researcherCommandRefusal } from "./researcher-bash.ts";
 import { LEADING_KEYWORDS, OPERATOR_PREFIX, type Piece, readCommand, type Token } from "./shell.ts";
 import { roleOf, teamOf } from "./subagent-stop.ts";
 import type { HookContext, HookPayload, HookResponse } from "./types.ts";
@@ -2122,6 +2123,13 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
     }
     if (!watched) return {};
     return beforeBuildDenial(ctx) ?? laneDenial(ctx, "edit") ?? {};
+  }
+  // The researcher's Bash (item 2026-12-01-005): one read-only command of its allowlist, or a deny;
+  // an allowed command then meets the session's rules like any other.
+  if (tool === "Bash" && roleOf(payload.agent_type) === "researcher") {
+    const command = typeof input.command === "string" ? input.command : "";
+    const refused = researcherCommandRefusal(command);
+    if (refused) return answer("deny", refused);
   }
   if (tool === "Bash") {
     const written = typeof input.command === "string" ? input.command : "";
