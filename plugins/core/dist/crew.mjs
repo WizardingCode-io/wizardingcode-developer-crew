@@ -26945,6 +26945,129 @@ function metricsText(m) {
 `);
 }
 
+// packages/engine/src/research-ledger.ts
+function cell2(text) {
+  return text.replace(/\r\n|\r|\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/`/g, "\\`").replace(/</g, "&lt;");
+}
+var COVERAGE = /^##\s+Coverage\s*$/;
+var DECLARED = /^-\s+(.+?)\s+·\s+(.+?)\s+·\s+(.+?)\s*$/;
+function declaredCoverage(text) {
+  const declared = [];
+  const faults = [];
+  const lines = text.split(`
+`);
+  const start = lines.findIndex((l) => COVERAGE.test(l.trim()));
+  if (start === -1)
+    return { declared, faults };
+  for (let i = start + 1;i < lines.length; i++) {
+    const raw = (lines[i] ?? "").trim();
+    if (/^##\s/.test(raw))
+      break;
+    const m = DECLARED.exec(raw);
+    if (!m?.[1] || !m[2] || !m[3])
+      continue;
+    if (m[2] !== "thin" && m[2] !== "not relevant") {
+      faults.push(`## Coverage line ${i + 1}: the state is neither thin nor not relevant`);
+      continue;
+    }
+    declared.push({ source: m[1], state: m[2], why: m[3] });
+  }
+  return { declared, faults };
+}
+function coverageFaults(researcherText) {
+  return declaredCoverage(researcherText).faults;
+}
+function hostOf(source) {
+  try {
+    return /^https?:\/\//i.test(source) ? new URL(source).host : "-";
+  } catch {
+    return "-";
+  }
+}
+var notInSource = (reason) => reason === undefined || reason.startsWith("the quote is not in ");
+function ledgerText(id, researcherText, verification) {
+  if (!verification)
+    return null;
+  const facts = parseFacts(researcherText);
+  const statuses = new Map((verification.facts ?? []).map((f) => [
+    f.id,
+    f
+  ]));
+  const accessed = (verification.at ?? "").slice(0, 10) || "unknown";
+  const counts = {
+    claims: facts.length,
+    verified: 0,
+    notVerified: 0,
+    disputed: 0,
+    checked: 0,
+    unavailable: 0,
+    thin: 0,
+    notRelevant: 0
+  };
+  const claimRows = facts.map((f) => {
+    const status = statuses.get(f.id)?.status;
+    const state = status === "verified" ? "verified" : status === "disputed" ? "disputed" : "not verified";
+    if (state === "verified")
+      counts.verified++;
+    else if (state === "disputed")
+      counts.disputed++;
+    else
+      counts.notVerified++;
+    return `| ${f.id} | ${cell2(f.claim)} | ${cell2(f.source)} | ${cell2(hostOf(f.source))} | ${accessed} | ${cell2(f.quote)} | ${state} |`;
+  });
+  const { declared } = declaredCoverage(researcherText);
+  const sources = [...new Set(facts.map((f) => f.source))];
+  const coverageRows = sources.map((source) => {
+    const refused = facts.filter((f) => f.source === source).map((f) => statuses.get(f.id)).find((s) => s?.status === "not-found" && !notInSource(s.reason));
+    if (refused) {
+      counts.unavailable++;
+      return `| ${cell2(source)} | unavailable (${cell2(refused.reason ?? "")}) |`;
+    }
+    const said = declared.find((d) => d.source === source);
+    if (said) {
+      if (said.state === "thin")
+        counts.thin++;
+      else
+        counts.notRelevant++;
+      return `| ${cell2(source)} | ${said.state}: ${cell2(said.why)} |`;
+    }
+    counts.checked++;
+    return `| ${cell2(source)} | checked |`;
+  });
+  for (const said of declared) {
+    if (sources.includes(said.source))
+      continue;
+    if (said.state === "thin")
+      counts.thin++;
+    else
+      counts.notRelevant++;
+    coverageRows.push(`| ${cell2(said.source)} | ${said.state}: ${cell2(said.why)} |`);
+  }
+  const text = [
+    `# Research ledger: ${id}`,
+    "",
+    `Written by crew research check from conclave/researcher.md and conclave/researcher.verification.json (verified ${accessed}).`,
+    "",
+    "## Claims",
+    "",
+    "| Id | Claim | Source | Host | Accessed | Quote | State |",
+    "| :- | :- | :- | :- | :- | :- | :- |",
+    ...claimRows,
+    "",
+    "## Coverage",
+    "",
+    "| Source | State |",
+    "| :- | :- |",
+    ...coverageRows,
+    ""
+  ].join(`
+`);
+  return { text, counts };
+}
+function ledgerLine(c) {
+  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant`;
+}
+
 // packages/engine/src/spec-publish.ts
 import {
   existsSync as existsSync30,
@@ -30292,6 +30415,12 @@ function statusView(env, active) {
   const plan = work.researchPlan;
   if (plan)
     extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
+  const wdir = workDir(env.paths, work.id);
+  if (existsSync32(join81(wdir, "review", "research", "ledger.md"))) {
+    const counted = ledgerText(work.id, readText(join81(wdir, "conclave", "researcher.md")) ?? "", readJson(join81(wdir, "conclave", "researcher.verification.json")));
+    if (counted)
+      extra.push(ledgerLine(counted.counts));
+  }
   const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
   if (verifier)
     extra.push(verifier.fresh ? `  verifier: fresh (${verifier.agentId})` : `  verifier: not fresh (${verifier.reason})`);
@@ -30582,9 +30711,13 @@ function researchCheck(env, work) {
   const answer = readText(join81(dir, "answer.md"));
   if (answer === null)
     return refuse(ANSWER_FIRST);
-  const faults = checkAnswer(work.id, answer, researcher, readJson(join81(dir, "conclave", "researcher.verification.json")), work.knowledge?.listed ?? []);
+  const verification = readJson(join81(dir, "conclave", "researcher.verification.json"));
+  const faults = [
+    ...checkAnswer(work.id, answer, researcher, verification, work.knowledge?.listed ?? []).map((f) => `answer.md: ${f}`),
+    ...coverageFaults(researcher).map((f) => `conclave/researcher.md: ${f}`)
+  ];
   if (faults.length)
-    return refuse(faults.map((f) => `answer.md: ${f}`).join(`
+    return refuse(faults.join(`
 `), { faults });
   const hash = researchHash(answer, researcher);
   writeProtectedJson(env.paths, join81(dir, "review", "research", "inputs.json"), {
@@ -30595,6 +30728,9 @@ function researchCheck(env, work) {
     verification: "conclave/researcher.verification.json",
     reviewer: "judge"
   });
+  const ledger = ledgerText(work.id, researcher, verification);
+  if (ledger)
+    writeProtectedText(env.paths, join81(dir, "review", "research", "ledger.md"), ledger.text);
   const claims = claimsOf(answer);
   return ok(`research ok: ${claims} claim${claims === 1 ? "" : "s"} marked; hash ${hash.slice(0, 12)}; launch the judge as verifier of the research`, { hash, claims });
 }

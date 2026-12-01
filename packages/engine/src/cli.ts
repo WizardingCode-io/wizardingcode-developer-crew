@@ -347,6 +347,7 @@ import {
   researchVerifier,
   type VerificationFile,
 } from "./research-answer.ts";
+import { coverageFaults, ledgerLine, ledgerText } from "./research-ledger.ts";
 import { runCommand } from "./run.ts";
 import { withRunning } from "./running.ts";
 import {
@@ -3665,6 +3666,16 @@ function statusView(env: Env, active: Opened): Outcome {
     extra.push(
       `  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`,
     );
+  // The claims ledger's counts (item 2026-12-01-002), read from the records it was written from.
+  const wdir = workDir(env.paths, work.id);
+  if (existsSync(join(wdir, "review", "research", "ledger.md"))) {
+    const counted = ledgerText(
+      work.id,
+      readText(join(wdir, "conclave", "researcher.md")) ?? "",
+      readJson<VerificationFile>(join(wdir, "conclave", "researcher.verification.json")),
+    );
+    if (counted) extra.push(ledgerLine(counted.counts));
+  }
   // Who filed the research ruling (item 2026-12-01-001).
   const verifier = result.evidence.judgement?.find((j) => j.gate === "research")?.verifier;
   if (verifier)
@@ -4051,14 +4062,17 @@ function researchCheck(env: Env, work: WorkItem): Outcome {
   if (notFiled) return refuse(notFiled);
   const answer = readText(join(dir, "answer.md"));
   if (answer === null) return refuse(ANSWER_FIRST);
-  const faults = checkAnswer(
-    work.id,
-    answer,
-    researcher,
-    readJson<VerificationFile>(join(dir, "conclave", "researcher.verification.json")),
-    work.knowledge?.listed ?? [],
+  const verification = readJson<VerificationFile>(
+    join(dir, "conclave", "researcher.verification.json"),
   );
-  if (faults.length) return refuse(faults.map((f) => `answer.md: ${f}`).join("\n"), { faults });
+  const faults = [
+    ...checkAnswer(work.id, answer, researcher, verification, work.knowledge?.listed ?? []).map(
+      (f) => `answer.md: ${f}`,
+    ),
+    // The researcher's declared coverage (item 2026-12-01-002): a state the ledger does not know.
+    ...coverageFaults(researcher).map((f) => `conclave/researcher.md: ${f}`),
+  ];
+  if (faults.length) return refuse(faults.join("\n"), { faults });
   const hash = researchHash(answer, researcher);
   writeProtectedJson(env.paths, join(dir, "review", "research", "inputs.json"), {
     at: nowIso(),
@@ -4068,6 +4082,10 @@ function researchCheck(env: Env, work: WorkItem): Outcome {
     verification: "conclave/researcher.verification.json",
     reviewer: "judge",
   });
+  // The claims ledger and the coverage table, written on a pass alone (item 2026-12-01-002).
+  const ledger = ledgerText(work.id, researcher, verification);
+  if (ledger)
+    writeProtectedText(env.paths, join(dir, "review", "research", "ledger.md"), ledger.text);
   const claims = claimsOf(answer);
   return ok(
     `research ok: ${claims} claim${claims === 1 ? "" : "s"} marked; hash ${hash.slice(0, 12)}; launch the judge as verifier of the research`,
