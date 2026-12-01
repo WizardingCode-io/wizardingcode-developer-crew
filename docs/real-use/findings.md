@@ -2065,3 +2065,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a quote taken from a page's visible text is found when the page holds it: the verifier compares against the page's text, its tags removed and its entities decoded.
 - Evidence: `.crew/work/2026-11-30-002-lighthouse-in-the-frontends-e2e-gate-how/conclave/researcher.verification.json` (F-19, F-21, F-22, F-25, F-26, F-34, F-35, F-37, F-38, F-39).
 - Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
+
+### 254. A Jev dispute cleared by `crew resume` in the user's name, before the user saw it
+
+- Date: 2026-12-01. Project: this repository, item `2026-11-30-010`. Category: `defect`. Severity: medium.
+- What happened: after the spec's approval, Jev held a dispute on the conclave (is every warning naming a security, data or payment risk in the objections?, 0.80). The agent ran `crew resume` to clear a stale wait; the command cleared the dispute and the register wrote "jev dispute cleared (by the user, relayed by the agent)". The user had not been shown the dispute. The security lead returned the delivery for it.
+- Cause: under `attendedDecisions: relay` the hook lets `crew resume` run with no prompt, trusting the agent to have asked the user in the conversation (the same trust `decisionFlag` places in the hook); the agent had not asked. The command's help says it "asks the user while a jev dispute is held", and under relay nothing asks. The engine does not say, before the command, that a dispute is held and will be cleared in the user's name.
+- Expected: a `crew resume` that would clear a held Jev dispute is refused unless the dispute was shown to the user first (for example: refused with the dispute's question, so the agent must ask before running it), or it clears the wait alone and leaves the dispute held.
+- Evidence: the register's line of 2026-12-01 for item `2026-11-30-010` (kind `dispute`); its correction, decision D-1 of the same item, the user's word of 2026-12-01; `.crew/work/2026-11-30-010-the-teams-build-the-projects-memory-the/conclave/lead-security.delivery-reply.md`.
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.

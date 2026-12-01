@@ -26695,6 +26695,39 @@ function tellWorkspace(paths, work, mail, scope, written) {
   return notices;
 }
 
+// packages/engine/src/memory.ts
+var MEMORY_PLUGINS = [
+  "wizardingcode-mem",
+  "claude-mem",
+  "basic-memory",
+  "honcho"
+];
+var MEMORY_TIP = "tip: wizardingcode-mem keeps a project's memory on this machine; ask the person before installing it: claude plugin marketplace add WizardingCode-io/wizardingcode-plugins, then claude plugin install wizardingcode-mem@wizardingcode-plugins";
+function projectMemories(env, root) {
+  const record = readInstalledPlugins(claudeConfigFolder(env));
+  if (record === "unread")
+    return null;
+  const keys = Object.keys(record.plugins);
+  return MEMORY_PLUGINS.filter((name) => keys.some((key) => key.startsWith(`${name}@`) && PLUGIN_SCOPES.some((scope) => installedPlugin(record, key, scope, root) !== "absent")));
+}
+function memoryLine(memories, entries) {
+  if (entries.length === 0)
+    return null;
+  if (!memories?.includes("wizardingcode-mem"))
+    return MEMORY_TIP;
+  const kept = (e) => e.confidential !== false || e.kind === HARNESS_LESSON;
+  const save = entries.filter((e) => !kept(e)).map((e) => e.id);
+  const marked = entries.filter(kept).map((e) => e.id);
+  const parts = [
+    ...save.length ? [`save ${save.join(", ")} there too (its memory_save tool)`] : [],
+    ...marked.length ? [`marked ${marked.join(", ")} stay in the base alone`] : []
+  ];
+  return `memory: wizardingcode-mem is installed: ${parts.join("; ")}`;
+}
+function detectMemoryLine(memories) {
+  return memories?.includes("wizardingcode-mem") ? null : MEMORY_TIP;
+}
+
 // packages/engine/src/metrics.ts
 import { readdirSync as readdirSync18 } from "node:fs";
 import { join as join75 } from "node:path";
@@ -28506,7 +28539,7 @@ function rulingDecisions(records, file) {
     ...file ? { file } : {}
   })) : []);
 }
-function profileView(env, profile) {
+function profileView(env, profile, tip = null) {
   const missing = missingTestCommands(profile);
   const shown = (g, c) => `${g}=${commandText(c)}${c.pack ? ` (pack ${c.pack})` : ""}`;
   const lines = profile.targets.map((t) => {
@@ -28530,6 +28563,8 @@ function profileView(env, profile) {
     lines.push(`No test command for: ${missing.map((m) => m.target).join(", ")}. Propose one: crew profile set test "<cmd>" [--target <path>]`);
   const entry = env.registered;
   lines.push(`registered ${entry.name} (workspace ${entry.workspace ?? "none"})`);
+  if (tip)
+    lines.push(tip);
   return ok(lines.join(`
 `), { profile, missing, registered: entry });
 }
@@ -31222,7 +31257,7 @@ async function dispatch(parsed, io) {
           recordIntegrity(env.paths, join81(env.paths.crewDir, "policy.json"));
         }
       }
-      return profileView(env, profile);
+      return profileView(env, profile, detectMemoryLine(projectMemories(io.env, env.paths.root)));
     }
     case "profile": {
       const [sub, gate, cmd] = args;
@@ -32202,8 +32237,13 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
         const published = publishedDesign(env, opened.work, loadEvidence(env.paths, opened.work.id).evidence.specReview, readText(join81(dir, "spec.md")), readText(join81(dir, "plan.md")));
         lines.push("refused" in published ? `not published: ${published.refused}` : `${published.path}: commit it; it is outside what the proof covers`);
       }
-      const text = [lines.join(`
-`) || "learned none", ...laneEnd(env, opened.work)].join(`
+      const memory = memoryLine(projectMemories(io.env, env.paths.root), outcome.entries);
+      const text = [
+        lines.join(`
+`) || "learned none",
+        ...memory ? [memory] : [],
+        ...laneEnd(env, opened.work)
+      ].join(`
 `);
       return ok(text, { learned: opened.work.learned, ...outcome });
     }

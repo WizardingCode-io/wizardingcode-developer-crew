@@ -240,6 +240,7 @@ import {
   tamperedBox,
   threadMessages,
 } from "./mail.ts";
+import { detectMemoryLine, memoryLine, projectMemories } from "./memory.ts";
 import { computeMetrics, knowledgeFigures, metricsText } from "./metrics.ts";
 import {
   addObjection,
@@ -1115,7 +1116,7 @@ function rulingDecisions(
 }
 
 /** The profile as `crew detect` and a bare `crew profile` print it: the targets, the ui block (SP9 Task 3), the missing test commands, the registration. */
-function profileView(env: Env, profile: Profile): Outcome {
+function profileView(env: Env, profile: Profile, tip: string | null = null): Outcome {
   const missing = missingTestCommands(profile);
   // A pack's command and a target's tags are said where the profile is read (SP6 Task 2 AC-3),
   // the scoped test template with the same marks (round 3).
@@ -1150,6 +1151,7 @@ function profileView(env: Env, profile: Profile): Outcome {
   // command registered it on its way in (`load`), and says so.
   const entry = env.registered;
   lines.push(`registered ${entry.name} (workspace ${entry.workspace ?? "none"})`);
+  if (tip) lines.push(tip);
   return ok(lines.join("\n"), { profile, missing, registered: entry });
 }
 
@@ -4941,7 +4943,8 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           recordIntegrity(env.paths, join(env.paths.crewDir, "policy.json"));
         }
       }
-      return profileView(env, profile);
+      // Where wizardingcode-mem is not installed, the install's moment gives the tip (item 2026-11-30-010).
+      return profileView(env, profile, detectMemoryLine(projectMemories(io.env, env.paths.root)));
     }
     case "profile": {
       const [sub, gate, cmd] = args;
@@ -6179,7 +6182,14 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
             : `${published.path}: commit it; it is outside what the proof covers`,
         );
       }
-      const text = [lines.join("\n") || "learned none", ...laneEnd(env, opened.work)].join("\n");
+      // The project's memory (item 2026-11-30-010): what to save there, or the tip.
+      const memory = memoryLine(projectMemories(io.env, env.paths.root), outcome.entries);
+      // The lane's merge stays the last line (LANE-AC-6): the memory line comes before it.
+      const text = [
+        lines.join("\n") || "learned none",
+        ...(memory ? [memory] : []),
+        ...laneEnd(env, opened.work),
+      ].join("\n");
       return ok(text, { learned: opened.work.learned, ...outcome });
     }
     case "phase": {
