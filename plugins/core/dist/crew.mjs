@@ -9059,11 +9059,17 @@ function missingConclaveSections(text) {
 function missingAnalysisSections(text) {
   return ANALYSIS_SECTIONS.filter((name) => !hasSection(text, name));
 }
+function reviewSkippedSinceRaise(work) {
+  const raisedAt = work.routeRaisedAtGate ? Date.parse(work.routeRaisedAtGate.at) : Number.NaN;
+  if (Number.isNaN(raisedAt))
+    return false;
+  return work.skips.some((s) => s.step === "spec-review" && Date.parse(s.at) >= raisedAt);
+}
 function routeDocuments(work, ctx) {
   const missing = [];
   if (kindOfItem(work) === "audit")
     return missing;
-  if (work.specReview && work.route === "full" && !work.skips.some((s) => s.step === "spec-review"))
+  if (work.specReview && work.route === "full" && !reviewSkippedSinceRaise(work))
     missing.push(...specReviewMissing(ctx.evidence?.specReview));
   if (work.route !== "fast") {
     if (ctx.specText === null)

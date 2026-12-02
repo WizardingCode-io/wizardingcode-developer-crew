@@ -502,3 +502,54 @@ test("2026-12-02-002 AC-4: the spec-review skip with --mode is refused, writing 
   expect(work().skips.some((s) => s.step === "spec-review")).toBe(false);
   expect(listDecisions(repoPaths(root, env)).length).toBe(decisionsBefore);
 });
+
+// Item 2026-12-02-003 (the security lead's advisory on item 2026-12-02-002): the guard honours a
+// spec-review skip only when it was recorded at or after the gate's raise; a skip with no raise, or
+// one from before it, was no decision about the raised item.
+const REVIEW_OWED = "the spec review has not run";
+
+test("2026-12-02-003 AC-5: a spec-review skip with no raise, or one recorded before the raise, does not stand in for the review", async () => {
+  // A full item with a skip planted as an old allowSkips would have recorded it, and no raise.
+  const planted = await ruled("standard");
+  const item = planted.work();
+  item.route = "full";
+  item.specReview = true;
+  item.skips.push({
+    step: "spec-review",
+    reason: "an old allowSkips",
+    at: "2026-11-01T00:00:00.000Z",
+    by: "user",
+  } as WorkItem["skips"][number]);
+  saveWork(repoPaths(planted.root, planted.env), item);
+  expect((await planted.run("phase", planted.id, "next")).err).toContain(REVIEW_OWED);
+
+  // A raised item whose skip predates the raise.
+  const early = await ruled("standard");
+  write(early.root, "src/login.ts", "export const login = 1;\n");
+  await early.run("gate", "run", early.id);
+  const raised = early.work();
+  expect(raised.routeRaisedAtGate).toBeDefined();
+  raised.skips.push({
+    step: "spec-review",
+    reason: "taken before the raise",
+    at: new Date(Date.parse(raised.routeRaisedAtGate?.at ?? "") - 1).toISOString(),
+    by: "user",
+  } as WorkItem["skips"][number]);
+  saveWork(repoPaths(early.root, early.env), raised);
+  expect((await early.run("phase", early.id, "next")).err).toContain(REVIEW_OWED);
+});
+
+test("2026-12-02-003 AC-5: a spec-review skip recorded at the raise's own time stands in for the review", async () => {
+  const { root, run, id, work, env } = await ruled("standard");
+  write(root, "src/login.ts", "export const login = 1;\n");
+  await run("gate", "run", id);
+  const raised = work();
+  raised.skips.push({
+    step: "spec-review",
+    reason: "the person chose, at the raise",
+    at: raised.routeRaisedAtGate?.at ?? "",
+    by: "user",
+  } as WorkItem["skips"][number]);
+  saveWork(repoPaths(root, env), raised);
+  expect((await run("phase", id, "next")).err).not.toContain(REVIEW_OWED);
+});

@@ -847,14 +847,23 @@ export interface GuardContext {
 // Shared with evidence.ts and objections.ts so all agree on what a complete test-first record is.
 export { tddDone } from "./criteria.ts";
 
+/** A spec-review skip recorded at or after the gate's raise to full; both times come from nowIso(). */
+function reviewSkippedSinceRaise(work: WorkItem): boolean {
+  const raisedAt = work.routeRaisedAtGate ? Date.parse(work.routeRaisedAtGate.at) : Number.NaN;
+  if (Number.isNaN(raisedAt)) return false;
+  return work.skips.some((s) => s.step === "spec-review" && Date.parse(s.at) >= raisedAt);
+}
+
 /** What the current route asks for before code: checked again later, so a raise mid-build is felt. */
 function routeDocuments(work: WorkItem, ctx: GuardContext): string[] {
   const missing: string[] = [];
   // An audit has no spec and no plan: its report is the document (SP7 §7.5).
   if (kindOfItem(work) === "audit") return missing;
   // The document reviewed before the code (ADR 0019), felt at build, at the gate and at delivery.
-  // A person's skip of the review on an item the gate raised to full (finding 255) stands in for it.
-  if (work.specReview && work.route === "full" && !work.skips.some((s) => s.step === "spec-review"))
+  // A person's skip of the review on an item the gate raised to full (finding 255) stands in for it,
+  // only when recorded at or after the raise: a skip with no raise, or from before it, was no
+  // decision about the raised item (item 2026-12-02-003).
+  if (work.specReview && work.route === "full" && !reviewSkippedSinceRaise(work))
     missing.push(...specReviewMissing(ctx.evidence?.specReview));
   if (work.route !== "fast") {
     if (ctx.specText === null) missing.push("spec.md in the work folder");
