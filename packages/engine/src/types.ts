@@ -1010,6 +1010,8 @@ export interface UiArtifact {
   expected: number;
   missing: string[];
   axe: "clean" | "violations" | "not captured";
+  /** The captures whose axe did not run, or which have no metadata file, as page:state (item 2026-12-02-001); absent when none. */
+  axeMissing?: string[];
   reducedMotion: "clean" | "running" | "not captured";
   motion: number;
   /** The deep audit's status (SP9 Task 7), set when the artifact exists. */

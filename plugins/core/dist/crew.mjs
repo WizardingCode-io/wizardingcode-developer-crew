@@ -5764,8 +5764,10 @@ var configured = (command) => command !== undefined && command.source === "confi
 function absentToolCheck(profile, ui, audit, performance, e2ePassed) {
   const offences = [];
   const lines = [];
-  if (ui?.axe === "not captured")
-    offences.push("axe: not captured; the e2e gate's accessibility check did not run");
+  if (ui?.axe === "not captured") {
+    const first = ui.axeMissing?.[0]?.replace(":", "-");
+    offences.push(`axe: not captured${first ? ` on ${first}` : ""}; the e2e gate's accessibility check did not run`);
+  }
   if (configured(profile.browser?.devtools)) {
     if (audit?.status === "not captured")
       offences.push(`devtools: configured but not captured (${audit.reason ?? "no reason given"})`);
@@ -10157,6 +10159,7 @@ function measure(paths, id, plan) {
     axeViolations: [],
     axeReasons: [],
     axeClean: 0,
+    axeMissing: [],
     clsMax: null,
     lcpMax: null,
     reducedSeen: false,
@@ -10182,8 +10185,10 @@ function measureCaptures(m, paths, id, dir) {
     };
     row.console = consoleStatus(capture.console ? join25(workDir(paths, id), capture.console) : null);
     const metaName = `${label}.json`;
-    if (!existsSync11(join25(dir, metaName)))
+    if (!existsSync11(join25(dir, metaName))) {
+      m.axeMissing.push({ page: capture.page, state: capture.state, reason: "no metadata" });
       continue;
+    }
     const body = readBounded(join25(dir, metaName));
     const reading = body ? readMeta(dir, body, label) : null;
     if (!reading) {
@@ -10204,8 +10209,15 @@ function measureCaptures(m, paths, id, dir) {
       }
     } else if (reading.axe.status === "clean")
       m.axeClean += 1;
-    else if (reading.axe.reason)
-      m.axeReasons.push(reading.axe.reason);
+    else {
+      if (reading.axe.reason)
+        m.axeReasons.push(reading.axe.reason);
+      m.axeMissing.push({
+        page: capture.page,
+        state: capture.state,
+        reason: reading.axe.reason || "not measured"
+      });
+    }
     if (reading.vitals) {
       const where = basename6(capture.file).replace(/\.[^.]+$/, "");
       const { cls, lcpMs } = reading.vitals;
@@ -10338,8 +10350,19 @@ function measureSamples(m, dir) {
     }
   }
 }
+function partialAxe(m) {
+  if (!m.axeClean || !m.axeMissing.length)
+    return null;
+  const sorted = [...m.axeMissing].sort((a, b) => a.page.localeCompare(b.page) || a.state.localeCompare(b.state));
+  const first = sorted[0];
+  return {
+    label: `${first.page}-${first.state}`,
+    reason: first.reason,
+    keys: sorted.map((c) => `${c.page}:${c.state}`)
+  };
+}
 function measurementLines(m, axe, reduced) {
-  const axeLine = axe === "violations" ? `axe: violations: ${safeList(m.axeViolations)}` : axe === "clean" ? `axe: clean (${m.axeClean} capture${m.axeClean === 1 ? "" : "s"})` : `axe: not captured (${safeText(m.axeReasons[0] ?? (m.captures.length ? "not measured" : "no capture"))})`;
+  const axeLine = axe === "violations" ? `axe: violations: ${safeList(m.axeViolations)}` : axe === "clean" ? `axe: clean (${m.axeClean} capture${m.axeClean === 1 ? "" : "s"})` : partialAxe(m) ? `axe: not captured on ${partialAxe(m)?.label} (${safeText(partialAxe(m)?.reason ?? "")})` : `axe: not captured (${safeText(m.axeReasons[0] ?? (m.captures.length ? "not measured" : "no capture"))})`;
   const vitalsLine = m.clsMax ? `vitals: CLS max ${m.clsMax.value} (${m.clsMax.where})${m.lcpMax !== null ? `, LCP max ${m.lcpMax} ms` : ""}` : "vitals: not captured";
   const reducedLine = reduced === "running" ? m.reducedOffences[0] ?? "reduced motion: running" : reduced === "clean" ? "reduced motion: clean" : "reduced motion: not captured";
   const n = m.interactions.length;
@@ -10353,7 +10376,7 @@ function gradeUi(paths, id, plan) {
   const first = missingScreens[0];
   const offence = (first ? `ui: screen ${first.page}-${first.state} declared by ${first.criteria.join(", ")} not captured` : null) ?? (m.unreadable.length ? `ui: unreadable ${safeText(m.unreadable[0])}` : null) ?? m.reducedOffences[0] ?? m.axeOffences[0] ?? m.overflowOffences[0] ?? m.imageOffences[0] ?? m.hiddenOffences[0] ?? m.clsOffences[0] ?? null;
   const screens = [...m.rows.values()].sort((a, b) => a.page.localeCompare(b.page) || a.state.localeCompare(b.state));
-  const axeStatus = m.axeViolations.length ? "violations" : m.axeClean ? "clean" : "not captured";
+  const axeStatus = m.axeViolations.length ? "violations" : m.axeClean && !m.axeMissing.length ? "clean" : "not captured";
   const reducedStatus = m.reducedOffences.length ? "running" : m.reducedSeen ? "clean" : "not captured";
   const measured = m.captures.length > 0 || plan.screens.length > 0;
   const manifest = {
@@ -10381,6 +10404,7 @@ function gradeUi(paths, id, plan) {
     expected: plan.screens.length,
     missing,
     axe: axeStatus,
+    ...partialAxe(m) ? { axeMissing: partialAxe(m)?.keys } : {},
     reducedMotion: reducedStatus,
     motion: m.interactions.length
   } : null;

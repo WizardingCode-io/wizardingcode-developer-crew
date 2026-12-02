@@ -781,6 +781,8 @@ interface Measured {
   axeViolations: string[];
   axeReasons: string[];
   axeClean: number;
+  /** The captures whose axe did not run, or with no metadata file (item 2026-12-02-001). */
+  axeMissing: { page: string; state: string; reason: string }[];
   clsMax: { value: number; where: string } | null;
   lcpMax: number | null;
   reducedSeen: boolean;
@@ -805,6 +807,7 @@ function measure(paths: CrewPaths, id: string, plan: UiPlan): Measured {
     axeViolations: [],
     axeReasons: [],
     axeClean: 0,
+    axeMissing: [],
     clsMax: null,
     lcpMax: null,
     reducedSeen: false,
@@ -836,7 +839,11 @@ function measureCaptures(m: Measured, paths: CrewPaths, id: string, dir: string)
     row.console = consoleStatus(capture.console ? join(workDir(paths, id), capture.console) : null);
     // The metadata by its name: listCaptures drops one it could not parse, which is exactly what is unreadable here.
     const metaName = `${label}.json`;
-    if (!existsSync(join(dir, metaName))) continue;
+    if (!existsSync(join(dir, metaName))) {
+      // A capture with its screenshots and no metadata ran no axe the grade can read (item 2026-12-02-001).
+      m.axeMissing.push({ page: capture.page, state: capture.state, reason: "no metadata" });
+      continue;
+    }
     const body = readBounded(join(dir, metaName));
     const reading = body ? readMeta(dir, body, label) : null;
     if (!reading) {
@@ -855,7 +862,14 @@ function measureCaptures(m: Measured, paths: CrewPaths, id: string, dir: string)
         }
       }
     } else if (reading.axe.status === "clean") m.axeClean += 1;
-    else if (reading.axe.reason) m.axeReasons.push(reading.axe.reason);
+    else {
+      if (reading.axe.reason) m.axeReasons.push(reading.axe.reason);
+      m.axeMissing.push({
+        page: capture.page,
+        state: capture.state,
+        reason: reading.axe.reason || "not measured",
+      });
+    }
     if (reading.vitals) {
       const where = basename(capture.file).replace(/\.[^.]+$/, "");
       const { cls, lcpMs } = reading.vitals;
@@ -1029,6 +1043,24 @@ function measureSamples(m: Measured, dir: string): void {
   }
 }
 
+/**
+ * A partial axe run (item 2026-12-02-001): some capture clean and some with none; its first missing
+ * capture in sorted page-state order, and the list. Null where no capture is clean: the summary's
+ * own reason says why then, as before.
+ */
+function partialAxe(m: Measured): { label: string; reason: string; keys: string[] } | null {
+  if (!m.axeClean || !m.axeMissing.length) return null;
+  const sorted = [...m.axeMissing].sort(
+    (a, b) => a.page.localeCompare(b.page) || a.state.localeCompare(b.state),
+  );
+  const first = sorted[0] as { page: string; state: string; reason: string };
+  return {
+    label: `${first.page}-${first.state}`,
+    reason: first.reason,
+    keys: sorted.map((c) => `${c.page}:${c.state}`),
+  };
+}
+
 /** The tail's four lines, one per measurement (AC-10). */
 function measurementLines(m: Measured, axe: AxeStatus, reduced: ReducedMotionStatus): string[] {
   const axeLine =
@@ -1036,7 +1068,9 @@ function measurementLines(m: Measured, axe: AxeStatus, reduced: ReducedMotionSta
       ? `axe: violations: ${safeList(m.axeViolations)}`
       : axe === "clean"
         ? `axe: clean (${m.axeClean} capture${m.axeClean === 1 ? "" : "s"})`
-        : `axe: not captured (${safeText(m.axeReasons[0] ?? (m.captures.length ? "not measured" : "no capture"))})`;
+        : partialAxe(m)
+          ? `axe: not captured on ${partialAxe(m)?.label} (${safeText(partialAxe(m)?.reason ?? "")})`
+          : `axe: not captured (${safeText(m.axeReasons[0] ?? (m.captures.length ? "not measured" : "no capture"))})`;
   const vitalsLine = m.clsMax
     ? `vitals: CLS max ${m.clsMax.value} (${m.clsMax.where})${m.lcpMax !== null ? `, LCP max ${m.lcpMax} ms` : ""}`
     : "vitals: not captured";
@@ -1079,9 +1113,11 @@ export function gradeUi(paths: CrewPaths, id: string, plan: UiPlan): UiGrade {
   const screens = [...m.rows.values()].sort(
     (a, b) => a.page.localeCompare(b.page) || a.state.localeCompare(b.state),
   );
+  // Every capture's axe counts (item 2026-12-02-001): one clean capture no longer reads the run clean
+  // while another ran none.
   const axeStatus: AxeStatus = m.axeViolations.length
     ? "violations"
-    : m.axeClean
+    : m.axeClean && !m.axeMissing.length
       ? "clean"
       : "not captured";
   const reducedStatus: ReducedMotionStatus = m.reducedOffences.length
@@ -1116,6 +1152,7 @@ export function gradeUi(paths: CrewPaths, id: string, plan: UiPlan): UiGrade {
         expected: plan.screens.length,
         missing,
         axe: axeStatus,
+        ...(partialAxe(m) ? { axeMissing: partialAxe(m)?.keys } : {}),
         reducedMotion: reducedStatus,
         motion: m.interactions.length,
       }

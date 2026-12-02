@@ -1398,3 +1398,50 @@ test("2026-11-13-002 AC-1 (finding 178, the planted links' two other callers): a
   expect(readUiEvidence(paths, work.id)).toBeNull();
   expect(JSON.parse(readFileSync(join(outside, "manifest.json"), "utf8"))).toEqual(good);
 });
+
+// Item 2026-12-02-001: every capture's axe counts. One clean capture no longer makes the run's
+// summary clean while another capture ran no axe, or has no metadata file.
+const cleanAxe = (base: string) => ({
+  axe: { status: "clean", reason: null, file: `axe-${base}.json`, violations: [] },
+});
+
+test("2026-12-02-001 AC-5: the axe summary is not captured when any capture lacks axe or its metadata, names the first in sorted order, and lists them all", () => {
+  const paths = repoPaths(makeRepo(), testEnv());
+  const work = createWork(paths, "feature");
+  const ui = uiFolder(paths, work.id);
+  seedCapture(ui, "cart", "empty", cleanAxe("cart-empty"));
+  seedCapture(ui, "checkout", "error");
+  const one = graded(paths, work.id, []);
+  expect(one.lines[0]).toBe(
+    "axe: not captured on checkout-error (@axe-core/playwright not installed)",
+  );
+  expect(one.artifacts?.axe).toBe("not captured");
+  expect(one.artifacts?.axeMissing).toEqual(["checkout:error"]);
+  // A capture with its screenshots and no metadata file counts as missing, named first in sorted order.
+  for (const width of [360, 1280]) writeFileSync(join(ui, `about-us@${width}.png`), "png");
+  const two = graded(paths, work.id, []);
+  expect(two.lines[0]).toBe("axe: not captured on about-us (no metadata)");
+  expect(two.artifacts?.axeMissing).toEqual(["about:us", "checkout:error"]);
+  // Violations still win over a missing capture.
+  seedCapture(ui, "cart", "full", {
+    axe: {
+      status: "violations",
+      reason: null,
+      file: "axe-cart-full.json",
+      violations: [{ id: "color-contrast", impact: "serious", nodes: 1, targets: [] }],
+    },
+  });
+  expect(graded(paths, work.id, []).artifacts?.axe).toBe("violations");
+});
+
+test("2026-12-02-001 AC-5: every capture clean reads clean, and a folder with no clean capture keeps its line", () => {
+  const paths = repoPaths(makeRepo(), testEnv());
+  const work = createWork(paths, "feature");
+  const ui = uiFolder(paths, work.id);
+  seedCapture(ui, "cart", "empty", cleanAxe("cart-empty"));
+  seedCapture(ui, "checkout", "error", cleanAxe("checkout-error"));
+  const clean = graded(paths, work.id, []);
+  expect(clean.lines[0]).toBe("axe: clean (2 captures)");
+  expect(clean.artifacts?.axe).toBe("clean");
+  expect(clean.artifacts?.axeMissing).toBeUndefined();
+});

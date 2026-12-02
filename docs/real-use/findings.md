@@ -2074,3 +2074,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a `crew resume` that would clear a held Jev dispute is refused unless the dispute was shown to the user first (for example: refused with the dispute's question, so the agent must ask before running it), or it clears the wait alone and leaves the dispute held.
 - Evidence: the register's line of 2026-12-01 for item `2026-11-30-010` (kind `dispute`); its correction, decision D-1 of the same item, the user's word of 2026-12-01; `.crew/work/2026-11-30-010-the-teams-build-the-projects-memory-the/conclave/lead-security.delivery-reply.md`.
 - Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
+
+### 255. A route raised to full during the gate run asks a proven item for earlier phases' steps
+
+- Date: 2026-12-02. Project: this repository, item `2026-12-01-006`. Category: `defect`. Severity: medium.
+- What happened: the item, on the standard route, touched `packages/engine/src/secrets.ts`; its gate run raised the route to full ("the change touches secrets paths"). With every gate, judgement and lead proven, `crew phase <id> next` out of build then asked for `plan.md` and a spec review, steps of phases the item had already left. `crew spec-review <id> accept` answered "nothing to accept" (it applies only to a review that started and stopped on a churn mark or a reviewer not run), and `crew skip` covers tdd steps, gates and judgement gates, not the spec review. The user chose to run the review, which found three real defects of the first build.
+- Cause: the route is raised at the gate run, and the full route's guards out of build read its earlier phases' records; nothing marks those steps as owed from the raise on, nor offers the person a recorded way past them.
+- Expected: a raise at the gate run says at once which earlier steps the new route asks, and the person either runs them or records a decision, the same way a skip is recorded.
+- Evidence: `.crew/work/2026-12-01-006-the-teams-build-a-gate-does-not-pass-bec/` (the gate run's "Route raised to full", the spec review's records, `delivery-notes.md`).
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.

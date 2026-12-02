@@ -19,15 +19,20 @@ const configured = (command: GateCommand | undefined): boolean =>
 /** The e2e gate's offence when a tool it needs did not run, and the lines naming a tool it was not given. */
 export function absentToolCheck(
   profile: Profile,
-  ui: Pick<UiArtifact, "axe"> | null,
+  ui: Pick<UiArtifact, "axe" | "axeMissing"> | null,
   audit: StepState | null,
   performance: (StepState & { pages?: { reason?: string | null }[] }) | null,
   e2ePassed: boolean,
 ): { offence: string | null; lines: string[] } {
   const offences: string[] = [];
   const lines: string[] = [];
-  if (ui?.axe === "not captured")
-    offences.push("axe: not captured; the e2e gate's accessibility check did not run");
+  if (ui?.axe === "not captured") {
+    // A partial run names its first missing capture (item 2026-12-02-001).
+    const first = ui.axeMissing?.[0]?.replace(":", "-");
+    offences.push(
+      `axe: not captured${first ? ` on ${first}` : ""}; the e2e gate's accessibility check did not run`,
+    );
+  }
   // A whole step not captured is the tool that did not run; a page of a captured step is the
   // step's own advisory.
   if (configured(profile.browser?.devtools)) {

@@ -2246,10 +2246,10 @@ const meta = (page, state, extra = {}) => {
   writeFileSync(join(ui, "console-" + base + ".json"), "[]");
   // A clean axe result is a file of its own (item 2026-12-01-006: axe not captured fails the gate).
   if (extra.axe === undefined) writeFileSync(join(ui, "axe-" + base + ".json"), JSON.stringify({ violations: [] }));
-  writeFileSync(join(ui, base + ".json"), JSON.stringify({ page, state, by: "fixture", viewports: [360, 1280].map((width) => ({ name: "v" + width, width, height: 800, light: base + "@" + width + ".png", dark: null })), console: "console-" + base + ".json", aria: null, axe: mode === "axe-absent" ? { status: "not captured", reason: "@axe-core/playwright not installed", file: null, violations: [] } : { status: "clean", reason: null, file: "axe-" + base + ".json", violations: [] }, vitals: { cls: 0.02, lcpMs: 820, inpMs: null, longTasks: 0 }, reducedMotion: { status: "clean", running: [] }, ...extra }));
+  writeFileSync(join(ui, base + ".json"), JSON.stringify({ page, state, by: "fixture", viewports: [360, 1280].map((width) => ({ name: "v" + width, width, height: 800, light: base + "@" + width + ".png", dark: null })), console: "console-" + base + ".json", aria: null, axe: mode === "axe-absent" || (mode === "axe-partial" && state === "empty") ? { status: "not captured", reason: "@axe-core/playwright not installed", file: null, violations: [] } : { status: "clean", reason: null, file: "axe-" + base + ".json", violations: [] }, vitals: { cls: 0.02, lcpMs: 820, inpMs: null, longTasks: 0 }, reducedMotion: { status: "clean", running: [] }, ...extra }));
 };
 if (mode !== "none") meta("checkout", "error");
-if (mode === "clean" || mode === "exit1" || mode === "axe-absent") meta("checkout", "empty");
+if (mode === "clean" || mode === "exit1" || mode === "axe-absent" || mode === "axe-partial") meta("checkout", "empty");
 if (mode === "reduced") meta("checkout", "empty", { reducedMotion: { status: "running", running: [{ target: "div.spinner", name: "spin", iterations: "Infinity", durationMs: 1000, properties: ["transform"] }] } });
 if (mode === "axe-and-missing") {
   writeFileSync(join(ui, "axe-checkout-error.json"), JSON.stringify({ violations: [{ id: "color-contrast", impact: "serious", nodes: [{ target: ["button.pay"] }, { target: ["a.help"] }] }] }));
@@ -2846,3 +2846,16 @@ test("2026-11-04-001 AC-37: a command on another target removes the standing run
   const e2e = run.evidence.runs.filter((r) => r.gate === "e2e");
   expect(e2e.map((r) => r.target)).toEqual(["web"]);
 });
+
+test("2026-12-02-001 AC-2: through the e2e gate, one capture's axe missing fails it beside another clean, naming the capture", async () => {
+  const repo = e2eRepo("placeholder");
+  repo.target.gates.e2e = confirmedCmd(`${seedingE2e(repo.root)} axe-partial`);
+  const run = e2eRun(
+    (await runGates(repo.paths, repo.work, repo.profile, DEFAULT_POLICY)).evidence.runs,
+  );
+  expect(run?.status).toBe("fail");
+  expect(run?.reason).toBe(
+    "axe: not captured on checkout-empty; the e2e gate's accessibility check did not run",
+  );
+  expect(run?.artifacts?.ui?.axeMissing).toEqual(["checkout:empty"]);
+}, 120_000);
