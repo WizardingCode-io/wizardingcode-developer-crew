@@ -793,6 +793,8 @@ export interface ChecklistRecord {
 }
 
 export interface WorkItem {
+  /** The route the gate run raised to full, and when (finding 255, item 2026-12-02-002). */
+  routeRaisedAtGate?: { from: Route; at: string };
   /** The understand moment's research skipped by the session, with its reason (item 2026-12-01-004). */
   understandResearch?: { skipped: { reason: string; at: string } };
   /** A research item's run (item 2026-11-30-009): its kind, its depth and who set the depth. */

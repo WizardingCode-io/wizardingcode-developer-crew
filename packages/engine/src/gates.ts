@@ -850,8 +850,12 @@ export async function runGates(
   let raised: Route | null = null;
   if (pathRisk.length) {
     for (const area of pathRisk) if (!work.riskAreas.includes(area)) work.riskAreas.push(area);
-    if (raiseRoute(work, "full", `the change touches ${pathRisk.join(", ")} paths`))
+    const from = work.route;
+    if (raiseRoute(work, "full", `the change touches ${pathRisk.join(", ")} paths`)) {
       raised = "full";
+      // The raise at the gate, kept so the person may skip the review it now asks (finding 255).
+      work.routeRaisedAtGate = { from, at: nowIso() };
+    }
   }
   const personal = notePersonalData(paths.root, work, changed, policy);
   if (raiseForPersonalData(work, personal) && !raised) raised = "standard";

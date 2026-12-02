@@ -6491,7 +6491,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       // work is saved as it stands at the end of the run (finding 186); a refused save is said last.
       const workNotSaved = deliver(env, opened, outcome.evidence);
       const raised = outcome.raised
-        ? `Route raised to ${outcome.raised}: ${opened.work.routeReasons.at(-1)}\n`
+        ? `Route raised to ${outcome.raised}: ${opened.work.routeReasons.at(-1)}\n${
+            outcome.raised === "full"
+              ? `the full route now asks: plan.md in the work folder and the spec review (crew spec-review ${opened.work.id} check); the person may skip the review: crew skip ${opened.work.id} spec-review --reason "<why>"\n`
+              : ""
+          }`
         : "";
       // The summary is the result either way; the exit code says whether the work is proven, so a
       // command chain stops at "Not proven" instead of going on to commit (finding 18).
@@ -6793,7 +6797,16 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       if (!raw || !reason) return refuse('usage: crew skip <id> <step> --reason "<text>"');
       const step = skipStep(opened.work, raw);
       if (!step) return refuse(`unknown step: ${raw}`);
-      if (!skipAllowed(env.policy, step)) return refuse(skipRefusal(step));
+      // The spec review a gate raise asks (finding 255, the user's decision of 2026-12-02): the
+      // person's alone, on an item the gate raised to full, whatever allowSkips lists.
+      if (step === "spec-review") {
+        if (!opened.work.routeRaisedAtGate || opened.work.route !== "full")
+          return refuse(
+            "the spec review is skipped only on an item whose route the gate raised to full",
+          );
+        if (parsed.flags.mode !== undefined)
+          return refuse("the spec review is skipped by a person alone: no --mode");
+      } else if (!skipAllowed(env.policy, step)) return refuse(skipRefusal(step));
       if (env.config.mode === "pilot" && (step === "gate:secrets" || step === "gate:deps"))
         return refuse(`in pilot mode the ${step.slice(5)} gate cannot be skipped`);
       const decision = decisionFlag(parsed, env.policy);

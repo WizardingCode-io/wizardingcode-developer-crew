@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { listDecisions } from "../src/decisions.ts";
 import { computeVerdict, emptyEvidence, loadEvidence } from "../src/evidence.ts";
 import { onStop } from "../src/hooks/stop.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
@@ -442,4 +443,62 @@ test("2026-11-12-005 AC-12: with a spec edited after the leads validated it, the
     `not proven: the proof is on earlier code (crew gate run ${id})`,
     ...stale,
   ]);
+});
+
+// Finding 255 (item 2026-12-02-002, the user's decision of 2026-12-02): a route the gate run raises
+// to full says the steps it now asks, and the person may skip the spec review on such an item alone.
+const OWED_LINE = (id: string) =>
+  `the full route now asks: plan.md in the work folder and the spec review (crew spec-review ${id} check); the person may skip the review: crew skip ${id} spec-review --reason "<why>"`;
+
+test("2026-12-02-002 AC-1: a gate run that raises the route to full records the raise and names the owed steps", async () => {
+  const { root, run, id, work } = await ruled("standard");
+  write(root, "src/login.ts", "export const login = 1;\n");
+  const gate = await run("gate", "run", id);
+  expect(gate.out).toContain("Route raised to full");
+  expect(gate.out).toContain(OWED_LINE(id));
+  expect(work().routeRaisedAtGate?.from).toBe("standard");
+});
+
+test("2026-12-02-002 AC-2: the spec review is skipped on a gate-raised item and the guard then asks none; refused on an item that did not rise at the gate", async () => {
+  const { root, run, id, work } = await ruled("standard");
+  write(root, "src/login.ts", "export const login = 1;\n");
+  await run("gate", "run", id);
+  expect((await run("phase", id, "next")).err).toContain("the spec review has not run");
+  const skipped = await run(
+    "skip",
+    id,
+    "spec-review",
+    "--reason",
+    "a proven item; the person chose",
+  );
+  expect(skipped.code, skipped.err).toBe(0);
+  expect(work().skips.some((s) => s.step === "spec-review")).toBe(true);
+  expect((await run("phase", id, "next")).err).not.toContain("the spec review has not run");
+  expect(JSON.stringify(work())).toContain("spec-review");
+  // A standard item never raised, and one put on full without a gate raise: refused, nothing written.
+  const never = await ruled("standard");
+  const refusal = "the spec review is skipped only on an item whose route the gate raised to full";
+  const neverSkip = await never.run("skip", never.id, "spec-review", "--reason", "x");
+  expect(neverSkip.code).toBe(1);
+  expect(neverSkip.err).toContain(refusal);
+  expect(never.work().skips.some((s) => s.step === "spec-review")).toBe(false);
+  const full = await ruled("standard");
+  const item = full.work();
+  item.route = "full";
+  saveWork(repoPaths(full.root, full.env), item);
+  const fullSkip = await full.run("skip", full.id, "spec-review", "--reason", "x");
+  expect(fullSkip.code).toBe(1);
+  expect(fullSkip.err).toContain(refusal);
+});
+
+test("2026-12-02-002 AC-4: the spec-review skip with --mode is refused, writing no skip and no decision", async () => {
+  const { root, run, id, work, env } = await ruled("standard");
+  write(root, "src/login.ts", "export const login = 1;\n");
+  await run("gate", "run", id);
+  const decisionsBefore = listDecisions(repoPaths(root, env)).length;
+  const refused = await run("skip", id, "spec-review", "--reason", "x", "--mode", "dontAsk");
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("the spec review is skipped by a person alone: no --mode");
+  expect(work().skips.some((s) => s.step === "spec-review")).toBe(false);
+  expect(listDecisions(repoPaths(root, env)).length).toBe(decisionsBefore);
 });

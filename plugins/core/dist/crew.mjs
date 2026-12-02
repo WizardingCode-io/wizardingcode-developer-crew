@@ -9063,7 +9063,7 @@ function routeDocuments(work, ctx) {
   const missing = [];
   if (kindOfItem(work) === "audit")
     return missing;
-  if (work.specReview && work.route === "full")
+  if (work.specReview && work.route === "full" && !work.skips.some((s) => s.step === "spec-review"))
     missing.push(...specReviewMissing(ctx.evidence?.specReview));
   if (work.route !== "fast") {
     if (ctx.specText === null)
@@ -17239,8 +17239,11 @@ async function runGates(paths, work, profile, policy, options = {}) {
     for (const area of pathRisk)
       if (!work.riskAreas.includes(area))
         work.riskAreas.push(area);
-    if (raiseRoute(work, "full", `the change touches ${pathRisk.join(", ")} paths`))
+    const from = work.route;
+    if (raiseRoute(work, "full", `the change touches ${pathRisk.join(", ")} paths`)) {
       raised = "full";
+      work.routeRaisedAtGate = { from, at: nowIso() };
+    }
   }
   const personal = notePersonalData(paths.root, work, changed, policy);
   if (raiseForPersonalData(work, personal) && !raised)
@@ -33009,7 +33012,8 @@ ${notes.join(`
       }));
       const workNotSaved = deliver2(env, opened, outcome.evidence);
       const raised = outcome.raised ? `Route raised to ${outcome.raised}: ${opened.work.routeReasons.at(-1)}
-` : "";
+${outcome.raised === "full" ? `the full route now asks: plan.md in the work folder and the spec review (crew spec-review ${opened.work.id} check); the person may skip the review: crew skip ${opened.work.id} spec-review --reason "<why>"
+` : ""}` : "";
       const picked = refreshed.changed.length ? `profile refreshed: ${refreshed.changed.join("; ")}
 ` : "";
       const review = outcome.review ? rel(env.paths, outcome.review) : null;
@@ -33186,7 +33190,12 @@ ${workNotSaved}` : ""),
       const step = skipStep(opened.work, raw);
       if (!step)
         return refuse(`unknown step: ${raw}`);
-      if (!skipAllowed(env.policy, step))
+      if (step === "spec-review") {
+        if (!opened.work.routeRaisedAtGate || opened.work.route !== "full")
+          return refuse("the spec review is skipped only on an item whose route the gate raised to full");
+        if (parsed.flags.mode !== undefined)
+          return refuse("the spec review is skipped by a person alone: no --mode");
+      } else if (!skipAllowed(env.policy, step))
         return refuse(skipRefusal(step));
       if (env.config.mode === "pilot" && (step === "gate:secrets" || step === "gate:deps"))
         return refuse(`in pilot mode the ${step.slice(5)} gate cannot be skipped`);
