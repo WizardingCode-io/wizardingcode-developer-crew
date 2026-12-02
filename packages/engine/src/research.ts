@@ -151,13 +151,20 @@ export async function fetchSource(
   return { text: readText(file.file) ?? "" };
 }
 
+/**
+ * The characters verify folds before it looks for a quote (item 2026-12-02-006): `normalise` and
+ * `withoutQuotes` fold through this one table, so a quote verify finds is the quote the base masks.
+ */
+export const QUOTE_FOLD: Readonly<Record<string, string>> = Object.fromEntries([
+  ...[..."“”„«»"].map((c) => [c, '"']),
+  ...[..."‘’‚"].map((c) => [c, "'"]),
+  ...[..."‐‑‒–—−"].map((c) => [c, "-"]),
+]);
+
+const fold = (c: string): string => QUOTE_FOLD[c] ?? c;
+
 function normalise(text: string): string {
-  return text
-    .replace(/[“”„«»]/g, '"')
-    .replace(/[‘’‚]/g, "'")
-    .replace(/[‐‑‒–—−]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim();
+  return [...text].map(fold).join("").replace(/\s+/g, " ").trim();
 }
 
 const EXCERPT = 300;
@@ -172,4 +179,60 @@ export function findQuote(quote: string, text: string): { excerpt: string } | nu
   const from = Math.max(0, at - EXCERPT);
   const to = Math.min(hay.length, at + needle.length + EXCERPT);
   return { excerpt: hay.slice(from, to) };
+}
+
+/** A letter or a digit: a quote matches only where neither neighbour is one. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * The text with each quote replaced by its mark (item 2026-12-02-006): matched as verify matches it
+ * (the same fold, whitespace runs collapsed), ignoring case, at word boundaries, longest quote first,
+ * no two overlapping; a quote of fewer than two words is left, so a one-word quote masks no claim's
+ * own words. `count` is the number of spans replaced.
+ */
+export function withoutQuotes(
+  text: string,
+  quotes: readonly { quote: string; mark: string }[],
+): { text: string; count: number } {
+  // The folded text, lowercased per source character, each folded character's index in the original.
+  let folded = "";
+  const index: number[] = [];
+  let i = 0;
+  for (const ch of text) {
+    const at = i;
+    i += ch.length;
+    if (/\s/.test(ch)) {
+      if (folded.endsWith(" ")) continue;
+      folded += " ";
+      index.push(at);
+      continue;
+    }
+    for (const unit of fold(ch).toLowerCase()) {
+      folded += unit;
+      index.push(at);
+    }
+  }
+  const wanted = quotes
+    .map((q) => ({ needle: normalise(q.quote).toLowerCase(), mark: q.mark }))
+    .filter((q) => q.needle.split(" ").length >= 2)
+    .sort((a, b) => b.needle.length - a.needle.length);
+  const kept: { start: number; end: number; mark: string }[] = [];
+  for (const { needle, mark } of wanted) {
+    for (let from = folded.indexOf(needle); from !== -1; from = folded.indexOf(needle, from + 1)) {
+      const end = from + needle.length;
+      if (WORD_CHAR.test(folded[from - 1] ?? "") || WORD_CHAR.test(folded[end] ?? "")) continue;
+      if (kept.some((k) => from < k.end && end > k.start)) continue;
+      kept.push({ start: from, end, mark });
+    }
+  }
+  kept.sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const k of kept) {
+    const startAt = index[k.start] ?? 0;
+    const last = index[k.end - 1] ?? startAt;
+    const endAt =
+      last + (text.codePointAt(last) !== undefined && text.codePointAt(last)! > 0xffff ? 2 : 1);
+    out = out.slice(0, startAt) + k.mark + out.slice(endAt);
+  }
+  return { text: out, count: kept.length };
 }

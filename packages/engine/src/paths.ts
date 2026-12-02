@@ -113,6 +113,8 @@ const PROTECTED_TOP = new Set([
 /** The files of a work folder only the engine writes; `crew accept <id>` re-trusts the same set. */
 export const PROTECTED_WORK_FILES: readonly string[] = [
   "work.json",
+  // A people-kind research item's .gitignore (item 2026-12-02-006): it keeps the quote files out of git.
+  ".gitignore",
   "evidence.json",
   "report.md",
   "objections.json",

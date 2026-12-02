@@ -1907,7 +1907,9 @@ const ENGINE_NAMES = [
   "profile.json",
   "policy.json",
   "decisions.json",
-  ...PROTECTED_WORK_FILES.map((f) => f.replace(/^.*\//, "")),
+  // `.gitignore` is left out (item 2026-12-02-006): as a name it would deny a find of any project's
+  // .gitignore; the item's own file is held by its path, as `.crew/.gitignore` is.
+  ...PROTECTED_WORK_FILES.map((f) => f.replace(/^.*\//, "")).filter((n) => n !== ".gitignore"),
 ];
 const FIND_PATTERNS = new Set(["-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename"]);
 /**

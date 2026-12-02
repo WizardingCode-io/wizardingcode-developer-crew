@@ -1053,8 +1053,9 @@ test(`${ITEM9} AC-7: crew research <id> plan records the kind, the depth and who
   expect(deep.out).toStartWith("market, depth deep: 6 researchers, 12 sources a round, 3 rounds");
   expect(planOf(id)).toEqual({ kind: "market", depth: "deep", by: "the user" });
   expect(decisions()).toHaveLength(1);
-  expect((await c.run("research", id, "plan", "--kind", "flows")).code).toBe(0);
-  expect(planOf(id)).toEqual({ kind: "flows", depth: "deep", by: "the user" });
+  // A later plan keeps the user's depth; a people kind is re-planned only as another (item 2026-12-02-006).
+  expect((await c.run("research", id, "plan", "--kind", "voice")).code).toBe(0);
+  expect(planOf(id)).toEqual({ kind: "voice", depth: "deep", by: "the user" });
   const feature = (
     await c.json(
       "start",
@@ -1327,4 +1328,92 @@ test("2026-12-01-001 AC-2: verifierFault asks a fresh ruling on the deep depth a
   );
   expect(verifierFault(ruling(session), "quick")).toBeNull();
   expect(verifierFault(ruling(session), null)).toBeNull();
+});
+
+// Item 2026-12-02-006: a research item of kind voice keeps its people's words out of its entry.
+const VOICE_RESEARCHER = [
+  "# Research",
+  "## What the code does today",
+  "- src/a.ts:1 · the module holds x",
+  "## What the documentation says",
+  '- https://reviews.example.org/u/someone/123 · "checkout froze twice" · a review reports the freeze',
+  '- docs/notes.md · "The cache lives one hour" · the cache\'s window',
+  '- https://u:p@reviews.example.org/x · "slow and unusable today" · a review with userinfo',
+  "",
+].join("\n");
+
+const VOICE_ANSWER = [
+  "# Answer",
+  "",
+  "## Question",
+  "Does checkout froze twice happen on Safari?",
+  "",
+  "## Answer",
+  "- Users report checkout froze twice and The cache lives one hour [R5] [R6]",
+  "- One user found it slow and unusable today [R7]",
+  "",
+  "## What is not known",
+  "- none",
+  "",
+].join("\n");
+
+test("2026-12-02-006 AC-9, AC-2, AC-10: a voice item learned keeps every quote out of its entry, writes origins, and says what it held back", async () => {
+  const root = repo();
+  const c = io(root);
+  const started = await c.json(
+    "start",
+    "Does checkout froze twice happen on Safari?",
+    "--answers",
+    answersFor(ROUTE_ANSWERS.fast),
+  );
+  const id = started.data.id as string;
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "voice")).code).toBe(0);
+  fileResearcher(c, root, id, VOICE_RESEARCHER);
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  // The two review pages are not fetched in a test: their facts are set verified by hand.
+  setVerification(root, id, (facts) => {
+    for (const f of facts) if (f.id === "F-1" || f.id === "F-3") f.status = "verified";
+  });
+  write(root, `.crew/work/${id}/answer.md`, VOICE_ANSWER);
+  const checked = await c.run("research", id, "check");
+  expect(checked.code, checked.err).toBe(0);
+  expect((await ruled(c, root, id)).code).toBe(0);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("deliver");
+  expect((await c.json("phase", id, "next")).data.phase).toBe("learn");
+  const at = verificationOf(root, id).at.slice(0, 10);
+  const learned = await c.run("learn", id);
+  expect(learned.code, learned.err).toBe(0);
+  const entry = (readBase(repoPaths(root, c.env).userDir).base?.entries ?? []).find(
+    (e) => e.item === id,
+  );
+  const mark = (f: string) => `[quote kept in ${id} ${f}]`;
+  // AC-9: every quote, in the title, the question and the bullets.
+  expect(entry?.title).toBe(`Does ${mark("F-1")} happen on Safari?`);
+  expect(entry?.text).toContain(`Question: Does ${mark("F-1")} happen on Safari?`);
+  expect(entry?.text).toContain(`- Users report ${mark("F-1")} and ${mark("F-2")} [R5] [R6]`);
+  expect(entry?.text).toContain(`- One user found it ${mark("F-3")} [R7]`);
+  for (const quote of [
+    "checkout froze twice",
+    "The cache lives one hour",
+    "slow and unusable today",
+  ])
+    expect([quote, entry?.text.toLowerCase().includes(quote.toLowerCase())]).toEqual([
+      quote,
+      false,
+    ]);
+  expect(entry?.words).not.toContain("froze");
+  expect(entry?.words).not.toContain("unusable");
+  expect(entry?.words).toContain("users");
+  expect(entry?.words).toContain("safari");
+  // AC-2: origins with their access date; the userinfo source names its host only.
+  expect(entry?.text).toContain(
+    `Sources: https://reviews.example.org (accessed ${at}); docs/notes.md (accessed ${at})`,
+  );
+  expect(learned.out).toContain("skipped F-3: reviews.example.org carries userinfo");
+  expect(learned.out).not.toContain("u:p@");
+  // AC-10: five quotes (the title, the question, two in the first bullet, one in the second), one path.
+  expect(learned.out).toContain(
+    "held back: 5 quotes, 1 path (kept in the item folder, ignored by git)",
+  );
 });

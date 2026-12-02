@@ -290,6 +290,7 @@ import {
   workDir,
 } from "./paths.ts";
 import { printPdf } from "./pdf.ts";
+import { keepQuotesOutOfGit, quotesInGit, quotesInGitText, readsPeople } from "./people-quotes.ts";
 import {
   decisionCounts,
   LIST_POLICY_KEYS,
@@ -3867,6 +3868,9 @@ function statusView(env: Env, active: Opened): Outcome {
   });
 }
 
+/** A count with its word, written out: 1 quote, 2 quotes, 0 paths. */
+const countOf = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 /**
  * `crew research <id> verify [--file <path>]`: the researcher's facts checked against their sources,
  * then asked of Jev (SP3 decision 10); in its own function since finding 90.
@@ -3881,6 +3885,14 @@ async function researchCommand(
     "usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep]";
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened)) return opened;
+  // A people-kind research item's quote files stay out of git before verify or check reads them
+  // (item 2026-12-02-006): the files may have been written before the plan.
+  if (
+    (args[1] === "verify" || args[1] === "check") &&
+    kindOfItem(opened.work) === "research" &&
+    readsPeople(opened.work.researchPlan?.kind)
+  )
+    keepQuotesOutOfGit(env.paths, workDir(env.paths, opened.work.id));
   if (args[1] === "check") return researchCheck(env, opened.work);
   if (args[1] === "plan") return researchPlan(env, opened.work, parsed);
   if (args[1] === "skip-understand") return skipUnderstand(env, opened.work, parsed);
@@ -4030,6 +4042,12 @@ function researchPlan(env: Env, work: WorkItem, parsed: Parsed): Outcome {
   const depthFlag = parsed.flags.depth;
   if (typeof kind !== "string" || !RESEARCH_KINDS.includes(kind as ResearchKind))
     return refuse(PLAN_USAGE);
+  // A people kind is not planned away (item 2026-12-02-006): its masking and its ignore file would go.
+  const recordedKind = work.researchPlan?.kind;
+  if (readsPeople(recordedKind) && !readsPeople(kind))
+    return refuse(
+      `the research plan's kind ${recordedKind} reads people and cannot change to ${kind}`,
+    );
   if (
     depthFlag !== undefined &&
     (typeof depthFlag !== "string" || !DEPTHS.includes(depthFlag as ResearchDepth))
@@ -4061,6 +4079,7 @@ function researchPlan(env: Env, work: WorkItem, parsed: Parsed): Outcome {
   }
   work.researchPlan = { kind: kind as ResearchKind, depth, by };
   saveWork(env.paths, work);
+  if (readsPeople(kind)) keepQuotesOutOfGit(env.paths, workDir(env.paths, work.id));
   return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
     researchPlan: work.researchPlan,
   });
@@ -6240,6 +6259,9 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           return refuse(`usage: crew learn <id> --research-kind ${RESEARCH_KINDS.join("|")}`);
         else researchKind = kindFlag as ResearchKind;
       } else if (kindFlag !== undefined) return refuse("--research-kind is for a research item");
+      // A people kind's quote files stay out of git before the entry is drafted (item 2026-12-02-006).
+      if (readsPeople(researchKind))
+        keepQuotesOutOfGit(env.paths, workDir(env.paths, opened.work.id));
       const current = assess(env.paths, opened.work, env.profile, env.policy, opened.tampered);
       const recorded = loadEvidence(env.paths, opened.work.id);
       const verdict =
@@ -6272,6 +6294,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       });
       const lines = [
         ...outcome.entries.map((e) => `${e.id} · ${e.kind} · "${e.title}"`),
+        ...(outcome.held
+          ? [
+              `held back: ${countOf(outcome.held.quotes, "quote")}, ${countOf(outcome.held.paths, "path")} (kept in the item folder, ${quotesInGitText(quotesInGit(env.paths.root, workDir(env.paths, opened.work.id)))})`,
+            ]
+          : []),
         ...(outcome.confirmed.length ? [`confirmed ${outcome.confirmed.join(", ")}`] : []),
         ...outcome.skipped.map((s) => `skipped ${s}`),
         ...outcome.notices.map((n) =>

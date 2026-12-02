@@ -20,7 +20,8 @@ import {
 } from "./knowledge.ts";
 import { loadRegistry, type MailContext, send } from "./mail.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
-import { factIdsByLine, parseFacts, urlRefusal } from "./research.ts";
+import { readsPeople } from "./people-quotes.ts";
+import { factIdsByLine, parseFacts, urlRefusal, withoutQuotes } from "./research.ts";
 import { bulletsOf, parseAnswer, questionOf } from "./research-answer.ts";
 import { scanText } from "./secrets.ts";
 import {
@@ -35,12 +36,29 @@ import {
 } from "./types.ts";
 import { kindOfItem, notProvenLines } from "./work.ts";
 
+/** What a people-kind research entry held back (item 2026-12-02-006): quotes replaced, URL paths cut. */
+export interface Held {
+  quotes: number;
+  paths: number;
+}
+
+/** A URL's host, or a plain note when it does not parse: a refused source is never written whole. */
+function hostOrNone(source: string): string {
+  try {
+    return new URL(source).host;
+  } catch {
+    return "a source that is not a URL";
+  }
+}
+
 export interface LearnOutcome {
   entries: KnowledgeEntry[];
   confirmed: string[];
   notices: { to: string; id: string | null; refused?: string }[];
   /** The facts left out, named: a documentation source the engine refuses (userinfo, not http). */
   skipped: string[];
+  /** A people-kind research item's held-back count (item 2026-12-02-006). */
+  held?: Held;
 }
 
 /** The body under `## <heading>` up to the next `## `, trimmed, or null without the heading. */
@@ -88,7 +106,7 @@ export function draftsOf(
   scope: KnowledgeScope,
   /** A research item's kind (item 2026-11-30-008): its entry records it with its access date and window. */
   researchKind?: ResearchKind,
-): { drafts: KnowledgeDraft[]; skipped: string[] } {
+): { drafts: KnowledgeDraft[]; skipped: string[]; held?: Held } {
   const dir = workDir(paths, work.id);
   const base = {
     workspace: scope.workspace,
@@ -106,8 +124,8 @@ export function draftsOf(
   const commit = policy.artifacts === "commit" && head !== "none" ? head : null;
   // A research item's one entry: its question, its answer and its sources with their access dates.
   if (kindOfItem(work) === "research") {
-    const draft = researchDraft(dir, work, { ...base, commit }, skipped, researchKind);
-    return { drafts: [draft], skipped };
+    const { draft, held } = researchDraft(dir, work, { ...base, commit }, skipped, researchKind);
+    return { drafts: [draft], skipped, ...(held ? { held } : {}) };
   }
   // The validated solution: the spec's problem and the criteria, the files the item changed.
   const problem = section(readText(join(dir, "spec.md")), "Problem");
@@ -216,17 +234,34 @@ function researchDraft(
   base: Omit<KnowledgeDraft, "kind" | "title" | "confidential" | "words" | "text">,
   skipped: string[],
   researchKind?: ResearchKind,
-): KnowledgeDraft {
+): { draft: KnowledgeDraft; held?: Held } {
   const parsed = parseAnswer(readText(join(dir, "answer.md")) ?? "");
-  const bullets = bulletsOf(parsed, "Answer");
   const researcher = readText(join(dir, "conclave", "researcher.md")) ?? "";
   const facts = new Map(parseFacts(researcher).map((f) => [f.id, f]));
+  // A people kind (item 2026-12-02-006): every fact's quote, cited or not, leaves the title, the
+  // question and the bullets, and each URL source keeps its origin alone.
+  const people = readsPeople(researchKind);
+  const marks = [...facts.values()].map((f) => ({
+    quote: f.quote,
+    mark: `[quote kept in ${work.id} ${f.id}]`,
+  }));
+  let quotes = 0;
+  const masked = (text: string): string => {
+    if (!people) return text;
+    const done = withoutQuotes(text, marks);
+    quotes += done.count;
+    return done.text;
+  };
+  const title = masked(work.title);
+  const question = masked(questionOf(parsed));
+  const bullets = bulletsOf(parsed, "Answer").map(masked);
   const byLine = factIdsByLine(researcher);
   const verification = readJson<{ at?: string }>(
     join(dir, "conclave", "researcher.verification.json"),
   );
   const accessed = typeof verification?.at === "string" ? verification.at.slice(0, 10) : "unknown";
   const sources: string[] = [];
+  const pathsHeld = new Set<string>();
   for (const bullet of bullets)
     for (const m of bullet.matchAll(/\[R(\d+)\]/g)) {
       const id = byLine.get(Number(m[1]));
@@ -236,30 +271,36 @@ function researchDraft(
       if (/^https?:\/\//i.test(source)) {
         const why = urlRefusal(source);
         if (why) {
-          const note = `${id}: ${source} carries ${why}`;
+          const note = people
+            ? `${id}: ${hostOrNone(source)} carries ${why}`
+            : `${id}: ${source} carries ${why}`;
           if (!skipped.includes(note)) skipped.push(note);
           continue;
         }
         const url = new URL(source);
-        source = `${url.origin}${url.pathname}`;
+        if (people) {
+          if (url.pathname !== "/") pathsHeld.add(`${url.origin}${url.pathname}`);
+          source = url.origin;
+        } else source = `${url.origin}${url.pathname}`;
       }
       const line = `${source} (accessed ${accessed})`;
       if (!sources.includes(line)) sources.push(line);
     }
   const text = clipKnowledge(
     [
-      `Question: ${questionOf(parsed)}`,
+      `Question: ${question}`,
       "Answer:",
       ...bullets.map((b) => `- ${b}`),
       ...(sources.length ? [`Sources: ${sources.join("; ")}`] : []),
     ].join("\n"),
   );
-  return {
+  const draft: KnowledgeDraft = {
     ...base,
     kind: "validated-solution",
-    title: work.title,
+    title,
     confidential: true,
-    words: words(`${work.title} ${text}`),
+    // A mark names the item, whose id may hold the question's words: marks stay out of the index.
+    words: words(`${title} ${text}`.replace(/\[quote kept in [^\]]*\]/g, " ")),
     text,
     // The field holds null where the text says "unknown": the verification gave no date.
     ...(researchKind
@@ -272,6 +313,7 @@ function researchDraft(
         }
       : {}),
   };
+  return people ? { draft, held: { quotes, paths: pathsHeld.size } } : { draft };
 }
 
 /**
@@ -373,7 +415,14 @@ export function learnItem(
   if (!proven) return { refused: notProvenLines(work.id, options.unproven ?? []).join("\n") };
   const dir = workDir(paths, work.id);
   const scope = scopeOf(paths, mail.self);
-  const { drafts, skipped } = draftsOf(paths, work, profile, policy, scope, options.researchKind);
+  const { drafts, skipped, held } = draftsOf(
+    paths,
+    work,
+    profile,
+    policy,
+    scope,
+    options.researchKind,
+  );
   // A research item's entry is built from its answer (item 2026-11-29-001), not from a spec.
   const secret = scanDrafts(
     drafts,
@@ -453,7 +502,7 @@ export function learnItem(
   }
   const notices = tellWorkspace(paths, work, mail, scope, written);
   work.learned = { at, entries: written.map((e) => e.id), confirmed };
-  return { entries: written, confirmed, notices, skipped };
+  return { entries: written, confirmed, notices, skipped, ...(held ? { held } : {}) };
 }
 
 /** The workspace's other registered projects are told of each entry (vision phase 9): a box that refuses is noted, never fatal. */

@@ -2083,3 +2083,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a raise at the gate run says at once which earlier steps the new route asks, and the person either runs them or records a decision, the same way a skip is recorded.
 - Evidence: `.crew/work/2026-12-01-006-the-teams-build-a-gate-does-not-pass-bec/` (the gate run's "Route raised to full", the spec review's records, `delivery-notes.md`).
 - Outcome: closed by item `2026-12-02-002`, the user's decision of 2026-12-02. A gate run that raises the route to full records the raise and says the steps the full route now asks (`plan.md` and the spec review); the spec review runs by default, and the person alone may skip it with `crew skip <id> spec-review --reason`, only on an item the gate raised. Item `2026-12-02-003` made the guard honour that skip only when recorded at or after the raise.
+
+### 256. A person-read source whose terms forbid automated reading cannot pass the research check
+
+- Date: 2026-12-02. Project: this repository, found by the spec review of item `2026-12-02-006`. Category: `defect`. Severity: medium.
+- What happened: item `2026-12-02-004` refuses a fetch of Trustpilot, LinkedIn and Reddit, the engine's verify included, and its coverage table records a source read `by hand`. A fact citing such a page is recorded `not-found` by `crew research verify`, and `crew research check` refuses an answer that cites a not-found fact. A voice run whose person read a Trustpilot review cannot leave the research phase.
+- Cause: the route the terms leave (a person reads it) reaches the coverage table but not the check: nothing lets a person-read fact count as verified, with the person's word on record.
+- Expected: a fact a person read by hand is recorded as such, with the person's decision, and the check accepts it as it accepts a verified fact, the coverage table saying `by hand`.
+- Evidence: `.crew/work/2026-12-02-006-the-teams-build-personal-data-in-the-use/spec-review/` (the design reviewer's and the readiness reviewer's round 2 findings); `packages/engine/src/research.ts` `fetchSource`, `packages/engine/src/research-answer.ts` `verificationFault`.
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
