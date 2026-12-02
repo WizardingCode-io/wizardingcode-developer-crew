@@ -9,6 +9,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { absentToolCheck } from "./absent-tools.ts";
 import { gradeConsole, gradeLogs } from "./console.ts";
 import { gradeDesign, recordDesignHistory } from "./design-grade.ts";
 import { auditPages, type DevtoolsAudit, runDevtoolsAudit } from "./devtools.ts";
@@ -249,10 +250,20 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
   const logsOffence = graded?.status === "failed" ? `logs: ${graded.first}` : null;
   // A new site's page and its likeness to the earlier ones (item 2026-10-30-005): after the UI grade.
   const designGrade = gradeDesign(paths, work);
+  // A tool the gate needs that did not run (item 2026-12-01-006): axe always; DevTools and Lighthouse
+  // where the profile configures them.
+  const absent = absentToolCheck(
+    profile,
+    uiGrade.artifacts ?? null,
+    audit ?? null,
+    performance ?? null,
+    result.exit === 0 && !result.timedOut,
+  );
   const offence =
     consoleOffence ??
     logsOffence ??
     uiGrade.offence ??
+    absent.offence ??
     designGrade.offences[0] ??
     audit?.offence ??
     performance?.offence ??
@@ -285,6 +296,7 @@ export async function runE2e(inputs: E2eInputs): Promise<GateRun> {
       historyNote ?? "",
       ...(audit?.lines ?? []),
       ...(performance?.lines ?? []),
+      ...absent.lines,
       planLine(plan.plan) ?? "",
       sweepLine(sweep.skipped) ?? "",
     ]

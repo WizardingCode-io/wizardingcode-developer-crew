@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { GITLEAKS_ABSENT } from "./absent-tools.ts";
 import {
   allWatchedFiles,
   HUNK_HEADER,
@@ -360,10 +361,12 @@ export async function scanSecrets(
   const status = findings.length === 0 && !(extra.ran && extra.leaked) ? "pass" : "fail";
   const verdict = lines.join("\n") || "no secrets found in the change";
   const named = skipped.map((s) => `skipped ${quotedText(s.file)} (${s.reason})`);
+  // A second opinion that did not run is said, never left out in silence (item 2026-12-01-006).
+  const absent = extra.ran ? [] : [GITLEAKS_ABSENT];
   return {
     status,
     findings,
-    tail: [verdict, ...named].join("\n"),
+    tail: [verdict, ...absent, ...named].join("\n"),
     usedGitleaks: extra.ran,
   };
 }

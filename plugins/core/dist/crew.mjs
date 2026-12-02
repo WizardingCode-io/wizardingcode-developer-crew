@@ -5759,6 +5759,27 @@ import {
 } from "node:fs";
 import { join as join45, relative as relative6, sep as sep5 } from "node:path";
 
+// packages/engine/src/absent-tools.ts
+var configured = (command) => command !== undefined && command.source === "confirmed" && command.command.trim() !== "";
+function absentToolCheck(profile, ui, audit, performance, e2ePassed) {
+  const offences = [];
+  const lines = [];
+  if (ui?.axe === "not captured")
+    offences.push("axe: not captured; the e2e gate's accessibility check did not run");
+  if (configured(profile.browser?.devtools)) {
+    if (audit?.status === "not captured")
+      offences.push(`devtools: configured but not captured (${audit.reason ?? "no reason given"})`);
+  } else
+    lines.push("devtools: not configured, not part of this gate");
+  if (configured(profile.browser?.lighthouse)) {
+    if (performance?.status === "not captured")
+      offences.push(`lighthouse: configured but not captured (${performance.reason ?? "no reason given"})`);
+  } else
+    lines.push("lighthouse: not configured, not part of this gate");
+  return { offence: e2ePassed ? offences[0] ?? null : null, lines };
+}
+var GITLEAKS_ABSENT = "gitleaks: did not finish a scan (not on PATH, no stdin command, or it failed); the built-in scan decides";
+
 // packages/engine/src/console.ts
 import { existsSync as existsSync6, readFileSync as readFileSync7 } from "node:fs";
 import { join as join13 } from "node:path";
@@ -6610,10 +6631,11 @@ async function scanSecrets(root, profile, base = "HEAD") {
   const verdict = lines.join(`
 `) || "no secrets found in the change";
   const named = skipped.map((s) => `skipped ${quotedText(s.file)} (${s.reason})`);
+  const absent = extra.ran ? [] : [GITLEAKS_ABSENT];
   return {
     status,
     findings,
-    tail: [verdict, ...named].join(`
+    tail: [verdict, ...absent, ...named].join(`
 `),
     usedGitleaks: extra.ran
   };
@@ -14958,7 +14980,8 @@ async function runE2e(inputs) {
   const consoleOffence = consoleGrade.status === "failed" ? `console ${consoleGrade.first.type} on ${consoleGrade.first.page}: ${consoleGrade.first.text}` : consoleGrade.status === "invalid" ? "console file does not parse" : null;
   const logsOffence = graded?.status === "failed" ? `logs: ${graded.first}` : null;
   const designGrade = gradeDesign(paths, work);
-  const offence = consoleOffence ?? logsOffence ?? uiGrade.offence ?? designGrade.offences[0] ?? audit?.offence ?? performance?.offence ?? null;
+  const absent = absentToolCheck(profile, uiGrade.artifacts ?? null, audit ?? null, performance ?? null, result.exit === 0 && !result.timedOut);
+  const offence = consoleOffence ?? logsOffence ?? uiGrade.offence ?? absent.offence ?? designGrade.offences[0] ?? audit?.offence ?? performance?.offence ?? null;
   const consoleLine = consoleOffence ?? (consoleGrade.status === "none" ? "console: not captured" : "console: clean");
   const logsLine = logsOffence ?? (graded === null ? logs.note ?? "logs: none" : "logs: clean");
   const passed = result.exit === 0 && !result.timedOut && offence === null;
@@ -14983,6 +15006,7 @@ async function runE2e(inputs) {
       historyNote ?? "",
       ...audit?.lines ?? [],
       ...performance?.lines ?? [],
+      ...absent.lines,
       planLine(plan.plan) ?? "",
       sweepLine(sweep.skipped) ?? ""
     ].filter((l) => l !== "").join(`

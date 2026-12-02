@@ -1408,14 +1408,17 @@ test("SP7b-T4 AC-2: the run starts the environment unless the user's is up, wait
   const lines = started.tail.split("\n");
   // SP9-T7 AC-8 edits this line: the tail gains the audit's not-captured line after the logs'.
   // Item 2026-11-30-004 AC-20 edits it again: the Lighthouse step's line follows the audit's.
-  expect(lines.slice(-4)).toEqual([
+  // Item 2026-12-01-006 AC-3 edits it again: the two tools the profile does not configure are named last.
+  expect(lines.slice(-6)).toEqual([
     "console: clean",
     "logs: none",
     'audit: not captured (no chrome-devtools in the profile: npm i -g chrome-devtools-mcp, then crew detect, or crew profile set browser.devtools "<cmd>")',
     'performance: not captured (no lighthouse in the profile: npm i -g lighthouse@13.6.0, then crew detect, or crew profile set browser.lighthouse "<cmd>")',
+    "devtools: not configured, not part of this gate",
+    "lighthouse: not configured, not part of this gate",
   ]);
   const pid = Number(
-    /^environment: started by the engine \(pid (\d+)\)$/.exec(lines.at(-5) ?? "")?.[1],
+    /^environment: started by the engine \(pid (\d+)\)$/.exec(lines.at(-7) ?? "")?.[1],
   );
   expect(pid).toBeGreaterThan(0);
   expect(existsSync(join(root, "up.flag"))).toBe(false);
@@ -2241,10 +2244,12 @@ const meta = (page, state, extra = {}) => {
   const base = page + "-" + state;
   for (const w of [360, 1280]) writeFileSync(join(ui, base + "@" + w + ".png"), "png");
   writeFileSync(join(ui, "console-" + base + ".json"), "[]");
-  writeFileSync(join(ui, base + ".json"), JSON.stringify({ page, state, by: "fixture", viewports: [360, 1280].map((width) => ({ name: "v" + width, width, height: 800, light: base + "@" + width + ".png", dark: null })), console: "console-" + base + ".json", aria: null, axe: { status: "not captured", reason: "@axe-core/playwright not installed", file: null, violations: [] }, vitals: { cls: 0.02, lcpMs: 820, inpMs: null, longTasks: 0 }, reducedMotion: { status: "clean", running: [] }, ...extra }));
+  // A clean axe result is a file of its own (item 2026-12-01-006: axe not captured fails the gate).
+  if (extra.axe === undefined) writeFileSync(join(ui, "axe-" + base + ".json"), JSON.stringify({ violations: [] }));
+  writeFileSync(join(ui, base + ".json"), JSON.stringify({ page, state, by: "fixture", viewports: [360, 1280].map((width) => ({ name: "v" + width, width, height: 800, light: base + "@" + width + ".png", dark: null })), console: "console-" + base + ".json", aria: null, axe: mode === "axe-absent" ? { status: "not captured", reason: "@axe-core/playwright not installed", file: null, violations: [] } : { status: "clean", reason: null, file: "axe-" + base + ".json", violations: [] }, vitals: { cls: 0.02, lcpMs: 820, inpMs: null, longTasks: 0 }, reducedMotion: { status: "clean", running: [] }, ...extra }));
 };
 if (mode !== "none") meta("checkout", "error");
-if (mode === "clean" || mode === "exit1") meta("checkout", "empty");
+if (mode === "clean" || mode === "exit1" || mode === "axe-absent") meta("checkout", "empty");
 if (mode === "reduced") meta("checkout", "empty", { reducedMotion: { status: "running", running: [{ target: "div.spinner", name: "spin", iterations: "Infinity", durationMs: 1000, properties: ["transform"] }] } });
 if (mode === "axe-and-missing") {
   writeFileSync(join(ui, "axe-checkout-error.json"), JSON.stringify({ violations: [{ id: "color-contrast", impact: "serious", nodes: [{ target: ["button.pay"] }, { target: ["a.help"] }] }] }));
@@ -2296,7 +2301,7 @@ test("SP9-T4 AC-1, AC-3, AC-10: the e2e run grades the evidence after the consol
   expect(at("console:")).toBeLessThan(at("axe:"));
   expect(at("logs:")).toBeLessThan(at("axe:"));
   expect(tail.slice(at("axe:"), at("axe:") + 4)).toEqual([
-    "axe: not captured (@axe-core/playwright not installed)",
+    "axe: clean (2 captures)",
     "vitals: CLS max 0.02 (checkout-empty@360), LCP max 820 ms",
     "reduced motion: clean",
     "motion: 1 interaction sampled",
@@ -2314,7 +2319,7 @@ test("SP9-T4 AC-1, AC-3, AC-10: the e2e run grades the evidence after the consol
       captures: 2,
       expected: 2,
       missing: [],
-      axe: "not captured",
+      axe: "clean",
       reducedMotion: "clean",
       motion: 1,
     },
@@ -2417,6 +2422,48 @@ test("2026-10-29-001 AC-3: the prose gate is built in, planned right after secre
   expect(reference).toContain("`prose`");
   expect(reference).toContain("allowed prose/<rule> <file>:<line> -- <why>");
 });
+
+test("2026-12-01-006 e2e gate: AC-5, AC-6, AC-7 through the gate: axe not captured fails it, a confirmed DevTools that does not run fails it, a detected one and an unconfigured one are named, and a failed e2e command keeps its own reason", async () => {
+  const runWith = async (mode: string, devtools?: GateCommand) => {
+    const repo = e2eRepo("placeholder");
+    repo.target.gates.e2e = confirmedCmd(`${seedingE2e(repo.root)} ${mode}`);
+    if (devtools) repo.profile.browser = { devtools };
+    const run = e2eRun(
+      (await runGates(repo.paths, repo.work, repo.profile, DEFAULT_POLICY)).evidence.runs,
+    );
+    if (!run) throw new Error("no e2e run");
+    return run;
+  };
+  // AC-1: the accessibility check that did not run fails the gate.
+  const absent = await runWith("axe-absent");
+  expect(absent.status).toBe("fail");
+  expect(absent.reason).toBe("axe: not captured; the e2e gate's accessibility check did not run");
+  // AC-3: the clean run passes and names the two tools it was not given.
+  const clean = await runWith("clean");
+  expect(clean.status).toBe("pass");
+  expect(clean.tail.split("\n")).toEqual(
+    expect.arrayContaining([
+      "devtools: not configured, not part of this gate",
+      "lighthouse: not configured, not part of this gate",
+    ]),
+  );
+  // AC-2: a confirmed DevTools command that cannot start leaves the audit not captured, and fails the gate.
+  const devtools = await runWith("clean", confirmedCmd("/no/such/chrome-devtools"));
+  expect(devtools.status).toBe("fail");
+  expect(devtools.reason).toStartWith("devtools: configured but not captured (");
+  // AC-7: a detected DevTools command is not configured, so it fails nothing and is named.
+  const detected = await runWith("clean", {
+    command: "/no/such/chrome-devtools",
+    source: "detected",
+  });
+  expect(detected.status).toBe("pass");
+  expect(detected.tail).toContain("devtools: not configured, not part of this gate");
+  // AC-5: a failed e2e command keeps its own reason; no absent tool is blamed.
+  const failed = await runWith("exit1", confirmedCmd("/no/such/chrome-devtools"));
+  expect(failed.status).toBe("fail");
+  expect(failed.reason ?? "").not.toContain("devtools:");
+  expect(failed.reason ?? "").not.toContain("axe: not captured;");
+}, 120_000);
 
 test("2026-10-29-001 AC-5: the gate run writes the reviewer's dependency and phrase inputs: added names per manifest section, a new manifest whole, a deleted one none, the hostile and malformed ones bounded and never thrown, and the action-shaped fallback phrases on added lines as whole words, Markdown excluded", async () => {
   const many = Object.fromEntries(

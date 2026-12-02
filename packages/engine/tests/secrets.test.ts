@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { chmodSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { GITLEAKS_ABSENT } from "../src/absent-tools.ts";
 import { detectProfile } from "../src/detect/index.ts";
 import * as fingerprint from "../src/fingerprint.ts";
 import { addedLines, changedText, isBinary, scanSecrets, scanText } from "../src/secrets.ts";
@@ -191,8 +192,14 @@ test("2026-10-29-001 AC-16: scanSecrets names each file the reading skipped (bin
   writeFileSync(join(root, "src", "big.ts"), "y".repeat(1024 * 1024 + 1));
   const scan = await scanSecrets(root, profile);
   expect(scan.status).toBe("pass");
+  // Item 2026-12-01-006: a gitleaks that did not run is said after the verdict, before the skips.
   expect(scan.tail).toBe(
-    "no secrets found in the change\nskipped src/big.ts (over cap)\nskipped src/blob.ts (binary)",
+    [
+      "no secrets found in the change",
+      ...(scan.usedGitleaks ? [] : [GITLEAKS_ABSENT]),
+      "skipped src/big.ts (over cap)",
+      "skipped src/blob.ts (binary)",
+    ].join("\n"),
   );
   const capped = spyOn(fingerprint, "allWatchedFiles").mockReturnValue(null);
   try {
