@@ -852,6 +852,8 @@ export interface WorkItem {
    * command; every file and record stays readable.
    */
   abandoned?: { at: string; reason: string; by: Decision };
+  /** Facts a person read by hand (item 2026-12-02-007, finding 256): no quote and no source, the researcher file's hash binds them. */
+  readByHand?: { fact: string; researcherHash: string; reason: string; at: string; by: Decision }[];
   /** Set when the item started beside other open items with uncommitted changes. Absent before 0.1.7. */
   sharedCheckout?: SharedCheckout;
   /** The gap round's decisions only the user can make, and their answers. Absent before 0.2.0. */

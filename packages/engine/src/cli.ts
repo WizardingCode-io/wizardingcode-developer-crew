@@ -373,6 +373,7 @@ import {
 import { scanText } from "./secrets.ts";
 import { quoteWord } from "./shell-words.ts";
 import { parseSource, sourceLine } from "./source.ts";
+import { termsRefusal } from "./source-terms.ts";
 import { publishDesign } from "./spec-publish.ts";
 import {
   acceptSpecReview,
@@ -3896,6 +3897,7 @@ async function researchCommand(
   if (args[1] === "check") return researchCheck(env, opened.work);
   if (args[1] === "plan") return researchPlan(env, opened.work, parsed);
   if (args[1] === "skip-understand") return skipUnderstand(env, opened.work, parsed);
+  if (args[1] === "read-by-hand") return readByHand(env, opened.work, parsed, args[2]);
   if (args[1] !== "verify") return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
   const file =
@@ -4082,6 +4084,63 @@ function researchPlan(env: Env, work: WorkItem, parsed: Parsed): Outcome {
   if (readsPeople(kind)) keepQuotesOutOfGit(env.paths, workDir(env.paths, work.id));
   return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
     researchPlan: work.researchPlan,
+  });
+}
+
+/**
+ * `crew research <id> read-by-hand <fact id> --reason "<who read it, when>"` (item 2026-12-02-007,
+ * finding 256): a person's word that they read a page the terms keep from automated reading and that
+ * the quote is in it. Only a not-found fact whose source meets termsRefusal; the verification file's
+ * status for it becomes read-by-hand, bound to that file's hash, and a new verify undoes it. The record
+ * in work.json holds no quote and no source: on these sites both are a person's.
+ */
+function readByHand(env: Env, work: WorkItem, parsed: Parsed, factId: string | undefined): Outcome {
+  const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
+  if (!factId || !reason)
+    return refuse(
+      'usage: crew research <id> read-by-hand <fact id> --reason "<who read it, and when>"',
+    );
+  if (parsed.flags.mode !== undefined)
+    return refuse("a fact is read by hand on a person's word alone: no --mode");
+  const dir = workDir(env.paths, work.id);
+  const researcher = readText(join(dir, "conclave", "researcher.md"));
+  const file = join(dir, "conclave", "researcher.verification.json");
+  const verification = readJson<VerificationFile>(file);
+  if (researcher === null || !verification || verification.hash !== sha256(researcher))
+    return refuse(
+      `no verification of conclave/researcher.md as it is (crew research ${work.id} verify)`,
+    );
+  const fact = parseFacts(researcher).find((f) => f.id === factId);
+  if (!fact) return refuse(`no fact ${factId} in conclave/researcher.md`);
+  const entry = (verification.facts ?? []).find((f) => f.id === factId);
+  if (entry?.status !== "not-found")
+    return refuse(
+      `${factId} is not not-found (${entry?.status ?? "not verified"}): only a quote the engine could not fetch is read by hand`,
+    );
+  if (!termsRefusal(fact.source))
+    return refuse("only a fact whose source the terms keep from automated reading is read by hand");
+  const decision = decisionFlag(parsed, env.policy);
+  if (isOutcome(decision)) return decision;
+  const at = nowIso();
+  writeProtectedJson(env.paths, file, {
+    ...verification,
+    facts: (verification.facts ?? []).map((f) =>
+      f.id === factId ? { ...f, status: "read-by-hand" } : f,
+    ),
+  });
+  work.readByHand = [
+    ...(work.readByHand ?? []).filter((r) => r.fact !== factId),
+    { fact: factId, researcherHash: verification.hash, reason, at, by: decision },
+  ];
+  saveWork(env.paths, work);
+  decide(env, work.id, {
+    at,
+    kind: "research",
+    text: `${factId} read by hand: ${reason}`,
+    by: whoDecides(decision),
+  });
+  return ok(`${factId} read by hand: ${reason} ${decisionText(env.policy, decision)}`, {
+    readByHand: factId,
   });
 }
 

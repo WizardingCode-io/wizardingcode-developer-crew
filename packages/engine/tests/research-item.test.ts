@@ -1417,3 +1417,96 @@ test("2026-12-02-006 AC-9, AC-2, AC-10: a voice item learned keeps every quote o
     "held back: 5 quotes, 1 path (kept in the item folder, ignored by git)",
   );
 });
+
+// Item 2026-12-02-007 (finding 256): a fact whose source the terms keep from automated reading is
+// read by a person, on their word, and the check then accepts it.
+const BY_HAND_RESEARCHER = [
+  "# Research",
+  "## What the code does today",
+  "- src/a.ts:1 · the module holds x",
+  "## What the documentation says",
+  '- https://www.trustpilot.com/review/x · "checkout froze twice" · a review reports the freeze',
+  '- docs/notes.md · "The cache lives one hour" · the cache\'s window',
+  '- docs/missing.md · "gone" · a page that is not there',
+  "",
+].join("\n");
+
+const BY_HAND_ANSWER = [
+  "# Answer",
+  "",
+  "## Question",
+  "Does checkout freeze?",
+  "",
+  "## Answer",
+  "- A review reports the freeze [R5]",
+  "- The cache lives one hour [R6]",
+  "",
+  "## What is not known",
+  "- none",
+  "",
+].join("\n");
+
+test("2026-12-02-007 AC-6, AC-2: a terms-refused fact is read by hand on a person's word; the check accepts it until the researcher file is verified anew", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await startResearch(c);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "voice")).code).toBe(0);
+  fileResearcher(c, root, id, BY_HAND_RESEARCHER);
+  const work = () =>
+    loadWork(repoPaths(root, c.env), id).work as WorkItem & { readByHand?: unknown[] };
+  const decisionsNow = () => listDecisions(repoPaths(root, c.env)).length;
+  const reason = ["--reason", "Ana read the review on 2026-12-02"];
+  // No current verification: refused, nothing written.
+  const early = await c.run("research", id, "read-by-hand", "F-1", ...reason);
+  expect(early.code).toBe(1);
+  expect(work().readByHand).toBeUndefined();
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  write(root, `.crew/work/${id}/answer.md`, BY_HAND_ANSWER);
+  expect((await c.run("research", id, "check")).err).toContain(
+    "[R5] in Answer: the quote was not found",
+  );
+  const before = decisionsNow();
+  for (const [args, text] of [
+    [["F-2", ...reason], "is not not-found"],
+    [
+      ["F-3", ...reason],
+      "only a fact whose source the terms keep from automated reading is read by hand",
+    ],
+    [["F-9", ...reason], "no fact F-9"],
+    [["F-1", "--reason", "  "], "usage"],
+    [
+      ["F-1", ...reason, "--mode", "dontAsk"],
+      "a fact is read by hand on a person's word alone: no --mode",
+    ],
+  ] as [string[], string][]) {
+    const refused = await c.run("research", id, "read-by-hand", ...args);
+    expect([args.join(" "), refused.code]).toEqual([args.join(" "), 1]);
+    expect(refused.err).toContain(text);
+    expect(work().readByHand).toBeUndefined();
+    expect(decisionsNow()).toBe(before);
+  }
+  const read = await c.run("research", id, "read-by-hand", "F-1", ...reason);
+  expect(read.code, read.err).toBe(0);
+  expect(read.out).toContain("F-1 read by hand: Ana read the review on 2026-12-02");
+  expect(decisionsNow()).toBe(before + 1);
+  expect(JSON.stringify(listDecisions(repoPaths(root, c.env)).at(-1))).toContain("relayed");
+  const workText = readFileSync(join(root, ".crew", "work", id, "work.json"), "utf8");
+  expect(workText).not.toContain("checkout froze twice");
+  expect(workText).not.toContain("trustpilot.com");
+  expect(work().readByHand).toHaveLength(1);
+  // AC-2: the check accepts the fact read by hand.
+  const checked = await c.run("research", id, "check");
+  expect(checked.code, checked.err).toBe(0);
+  // Verified anew with another hash: the reading no longer counts.
+  fileResearcher(
+    c,
+    root,
+    id,
+    `${BY_HAND_RESEARCHER}\n`.replace("a review reports", "one review reports"),
+  );
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  expect((await c.run("research", id, "check")).err).toContain(
+    "[R5] in Answer: the quote was not found",
+  );
+});

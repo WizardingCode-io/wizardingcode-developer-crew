@@ -158,7 +158,7 @@ test("2026-12-01-002 AC-3: status counts the ledger", async () => {
   expect((await run("status", id)).out).not.toContain("ledger:");
   expect((await run("research", id, "check")).code).toBe(0);
   expect((await run("status", id)).out).toContain(
-    "  ledger: 4 claims (0 verified, 4 not verified, 0 disputed); coverage: 1 checked, 1 unavailable, 1 thin, 1 not relevant, 0 by hand, 0 through its API, 0 left out by its terms",
+    "  ledger: 4 claims (0 verified, 0 read by a person, 4 not verified, 0 disputed); coverage: 1 checked, 1 unavailable, 1 thin, 1 not relevant, 0 by hand, 0 through its API, 0 left out by its terms",
   );
 });
 
@@ -283,12 +283,35 @@ test("2026-12-02-004 AC-8: a declared route shows whether the fetch refused or r
   });
   const { ledgerLine } = await import("../src/research-ledger.ts");
   expect(ledgerLine(built?.counts as never)).toBe(
-    "  ledger: 2 claims (1 verified, 1 not verified, 0 disputed); coverage: 0 checked, 0 unavailable, 0 thin, 0 not relevant, 1 by hand, 1 through its API, 1 left out by its terms",
+    "  ledger: 2 claims (1 verified, 0 read by a person, 1 not verified, 0 disputed); coverage: 0 checked, 0 unavailable, 0 thin, 0 not relevant, 1 by hand, 1 through its API, 1 left out by its terms",
   );
   const bad = await ready(["- docs/thin.md · maybe · unsure"]);
   const refused = await bad.run("research", bad.id, "check");
   expect(refused.code).toBe(1);
   expect(refused.err).toContain(
     "## Coverage line 10: the state is not one of thin, not relevant, by hand, through its API, left out by its terms",
+  );
+});
+
+// Item 2026-12-02-007 (finding 256): a fact a person read by hand.
+test("2026-12-02-007 AC-3: a claim read by hand reads read by a person, and the ledger line counts it", async () => {
+  const researcher = [
+    "## What the documentation says",
+    '- https://www.trustpilot.com/review/x · "checkout froze twice" · a review',
+    '- docs/notes.md · "one" · a note',
+  ].join("\n");
+  const built = ledgerText("I-1", researcher, {
+    at: "2026-12-02T10:00:00.000Z",
+    facts: [
+      { id: "F-1", status: "read-by-hand" },
+      { id: "F-2", status: "verified" },
+    ],
+  });
+  const rows = (built?.text ?? "").split("\n").filter((l) => /^\| F-\d/.test(l));
+  expect(rows[0]).toEndWith("| read by a person |");
+  expect(built?.counts).toMatchObject({ verified: 1, byPerson: 1, notVerified: 0 });
+  const { ledgerLine } = await import("../src/research-ledger.ts");
+  expect(ledgerLine(built?.counts as never)).toStartWith(
+    "  ledger: 2 claims (1 verified, 1 read by a person, 0 not verified, 0 disputed);",
   );
 });

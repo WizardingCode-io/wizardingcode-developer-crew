@@ -10,6 +10,8 @@ import type { VerificationFile } from "./research-answer.ts";
 export interface LedgerCounts {
   claims: number;
   verified: number;
+  /** Claims a person read by hand (item 2026-12-02-007). */
+  byPerson: number;
   notVerified: number;
   disputed: number;
   checked: number;
@@ -116,6 +118,7 @@ export function ledgerText(
   const counts: LedgerCounts = {
     claims: facts.length,
     verified: 0,
+    byPerson: 0,
     notVerified: 0,
     disputed: 0,
     checked: 0,
@@ -129,8 +132,15 @@ export function ledgerText(
   const claimRows = facts.map((f) => {
     const status = statuses.get(f.id)?.status;
     const state =
-      status === "verified" ? "verified" : status === "disputed" ? "disputed" : "not verified";
+      status === "verified"
+        ? "verified"
+        : status === "read-by-hand"
+          ? "read by a person"
+          : status === "disputed"
+            ? "disputed"
+            : "not verified";
     if (state === "verified") counts.verified++;
+    else if (state === "read by a person") counts.byPerson++;
     else if (state === "disputed") counts.disputed++;
     else counts.notVerified++;
     return `| ${f.id} | ${cell(f.claim)} | ${cell(f.source)} | ${cell(hostOf(f.source))} | ${accessed} | ${cell(f.quote)} | ${state} |`;
@@ -187,5 +197,5 @@ export function ledgerText(
 
 /** The status line of a ledger's counts. */
 export function ledgerLine(c: LedgerCounts): string {
-  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
+  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.byPerson} read by a person, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
 }

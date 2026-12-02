@@ -643,7 +643,10 @@ function userOnlyCommand(
     // A research depth other than the route's is the user's (item 2026-11-30-009): the hook does not
     // read the route, so any --depth is asked, and an unreadable word after the id takes that form.
     (verb === "research" &&
-      (unreadable(third) || (third === "plan" && parsed.flags.depth !== undefined))) ||
+      (unreadable(third) ||
+        (third === "plan" && parsed.flags.depth !== undefined) ||
+        // A fact read by hand is a person's word (item 2026-12-02-007, finding 256).
+        third === "read-by-hand")) ||
     (verb === "profile" && (second === "confirm" || second === "set" || second === "unset")) ||
     (verb === "policy" && (second === "accept" || second === "set")) ||
     // The business priorities are signed by the user once (SP7 §10.2).

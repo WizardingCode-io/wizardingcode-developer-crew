@@ -212,7 +212,8 @@ function verificationFault(
     !["not-configured", "not-asked", "answered"].includes(fact.jev ?? "")
   )
     return `[R${n}] in Answer: unverified with jev unavailable or not recorded (crew research ${id} verify again)`;
-  if (!["verified", "unverified"].includes(fact.status ?? ""))
+  // A fact a person read by hand counts as a verified one (item 2026-12-02-007).
+  if (!["verified", "unverified", "read-by-hand"].includes(fact.status ?? ""))
     return `[R${n}] in Answer: no verification of conclave/researcher.md as it is (crew research ${id} verify)`;
   return null;
 }

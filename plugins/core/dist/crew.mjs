@@ -8083,7 +8083,7 @@ function verificationFault(id, n, documented, researcherText, current, statuses)
     return `[R${n}] in Answer: jev disputed the source's support for the claim (disputed)`;
   if (fact.status === "unverified" && !["not-configured", "not-asked", "answered"].includes(fact.jev ?? ""))
     return `[R${n}] in Answer: unverified with jev unavailable or not recorded (crew research ${id} verify again)`;
-  if (!["verified", "unverified"].includes(fact.status ?? ""))
+  if (!["verified", "unverified", "read-by-hand"].includes(fact.status ?? ""))
     return `[R${n}] in Answer: no verification of conclave/researcher.md as it is (crew research ${id} verify)`;
   return null;
 }
@@ -23647,7 +23647,7 @@ function userOnlyCommand(args) {
   const presence = verb === "question" && third === "add";
   const unreadable = (word) => word !== undefined && UNREADABLE_VERB.test(word);
   const bulkPolicy = verb === "projects" && (parsed.positional.slice(1).some(unreadable) || (second === "standingE2eSkip" || second === "update") && parsed.flags["dry-run"] !== true);
-  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined) || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
+  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined || third === "read-by-hand") || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
   if (!userOnly && !presence)
     return null;
   return {
@@ -27555,6 +27555,7 @@ function ledgerText(id, researcherText, verification) {
   const counts = {
     claims: facts.length,
     verified: 0,
+    byPerson: 0,
     notVerified: 0,
     disputed: 0,
     checked: 0,
@@ -27567,9 +27568,11 @@ function ledgerText(id, researcherText, verification) {
   };
   const claimRows = facts.map((f) => {
     const status = statuses.get(f.id)?.status;
-    const state = status === "verified" ? "verified" : status === "disputed" ? "disputed" : "not verified";
+    const state = status === "verified" ? "verified" : status === "read-by-hand" ? "read by a person" : status === "disputed" ? "disputed" : "not verified";
     if (state === "verified")
       counts.verified++;
+    else if (state === "read by a person")
+      counts.byPerson++;
     else if (state === "disputed")
       counts.disputed++;
     else
@@ -27625,7 +27628,7 @@ function ledgerText(id, researcherText, verification) {
   return { text, counts };
 }
 function ledgerLine(c) {
-  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
+  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.byPerson} read by a person, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
 }
 
 // packages/engine/src/spec-publish.ts
@@ -31128,6 +31131,8 @@ async function researchCommand(env, parsed, args, io) {
     return researchPlan(env, opened.work, parsed);
   if (args[1] === "skip-understand")
     return skipUnderstand(env, opened.work, parsed);
+  if (args[1] === "read-by-hand")
+    return readByHand(env, opened.work, parsed, args[2]);
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
@@ -31271,6 +31276,49 @@ function researchPlan(env, work, parsed) {
     keepQuotesOutOfGit(env.paths, workDir(env.paths, work.id));
   return ok(`${kind}, depth ${depth}: ${planSize(depth)}${suffix}`, {
     researchPlan: work.researchPlan
+  });
+}
+function readByHand(env, work, parsed, factId) {
+  const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
+  if (!factId || !reason)
+    return refuse('usage: crew research <id> read-by-hand <fact id> --reason "<who read it, and when>"');
+  if (parsed.flags.mode !== undefined)
+    return refuse("a fact is read by hand on a person's word alone: no --mode");
+  const dir = workDir(env.paths, work.id);
+  const researcher = readText(join82(dir, "conclave", "researcher.md"));
+  const file = join82(dir, "conclave", "researcher.verification.json");
+  const verification = readJson(file);
+  if (researcher === null || !verification || verification.hash !== sha256(researcher))
+    return refuse(`no verification of conclave/researcher.md as it is (crew research ${work.id} verify)`);
+  const fact = parseFacts(researcher).find((f) => f.id === factId);
+  if (!fact)
+    return refuse(`no fact ${factId} in conclave/researcher.md`);
+  const entry = (verification.facts ?? []).find((f) => f.id === factId);
+  if (entry?.status !== "not-found")
+    return refuse(`${factId} is not not-found (${entry?.status ?? "not verified"}): only a quote the engine could not fetch is read by hand`);
+  if (!termsRefusal(fact.source))
+    return refuse("only a fact whose source the terms keep from automated reading is read by hand");
+  const decision = decisionFlag(parsed, env.policy);
+  if (isOutcome(decision))
+    return decision;
+  const at = nowIso();
+  writeProtectedJson(env.paths, file, {
+    ...verification,
+    facts: (verification.facts ?? []).map((f) => f.id === factId ? { ...f, status: "read-by-hand" } : f)
+  });
+  work.readByHand = [
+    ...(work.readByHand ?? []).filter((r) => r.fact !== factId),
+    { fact: factId, researcherHash: verification.hash, reason, at, by: decision }
+  ];
+  saveWork(env.paths, work);
+  decide(env, work.id, {
+    at,
+    kind: "research",
+    text: `${factId} read by hand: ${reason}`,
+    by: whoDecides(decision)
+  });
+  return ok(`${factId} read by hand: ${reason} ${decisionText(env.policy, decision)}`, {
+    readByHand: factId
   });
 }
 function skipUnderstand(env, work, parsed) {

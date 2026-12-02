@@ -5014,3 +5014,15 @@ test("2026-11-30-009 AC-8: crew research <id> plan with --depth, and an unreadab
   ])
     expect(bash(prompt.ctx, command), command).toEqual({});
 });
+
+test("2026-12-02-007 AC-4: crew research <id> read-by-hand is a person's decision, asked as crew skip is", () => {
+  const { ctx } = setup();
+  const bash = (command: string) =>
+    onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command } });
+  expect(decision(bash('crew research w1 read-by-hand F-1 --reason "read on 2026-12-02"'))).toBe(
+    "ask",
+  );
+  expect(decision(bash('crew skip w1 gate:lint --reason "legacy"'))).toBe("ask");
+  // Another research command is not asked.
+  expect(bash("crew research w1 verify")).toEqual({});
+});
