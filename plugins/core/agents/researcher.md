@@ -53,7 +53,7 @@ Bash runs one simple command of this list, and the crew's hook denies any other:
 
 ## Sites whose terms forbid automated reading
 
-Trustpilot, LinkedIn and Reddit (`trustpilot.com`, `linkedin.com`, `reddit.com` and every subdomain) forbid automated reading in their terms. No fetch reaches them, yours, the session's or the engine's verify: the crew's hook denies it. A person reads such a page, or it is read through its API with a key, or it is left out, and your `## Coverage` says which: `- <source> · by hand|through its API|left out by its terms · <why>`. Never ask the session to fetch one for you.
+Trustpilot, LinkedIn and Reddit (`trustpilot.com`, `linkedin.com`, `reddit.com`, their content domains `trustpilot.net`, `licdn.com`, `lnkd.in`, `redd.it`, `redditmedia.com`, `redditstatic.com`, `reddituploads.com`, and every subdomain) forbid automated reading in their terms. No fetch reaches them, yours, the session's or the engine's verify: the crew's hook denies it. A person reads such a page, or it is read through its API with a key, or it is left out, and your `## Coverage` says which: `- <source> · by hand|through its API|left out by its terms · <why>`. Never ask the session to fetch one for you.
 
 One command per call: no pipe, redirect, `;`, `&&`, substitution, backslash or line break, and write each option and its value as separate words (`-n 5`, never `-n5`). A command that writes is not run.
 

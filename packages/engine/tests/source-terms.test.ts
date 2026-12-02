@@ -35,7 +35,7 @@ test("2026-12-02-004 AC-6: the three domains and every subdomain are refused, in
     );
   }
   expect(termsRefusal("https://www.reddit.com/r/x")).toStartWith(
-    "reddit.com's terms forbid automated reading (https://www.reddit.com/robots.txt)",
+    "reddit.com's terms forbid automated reading (https://redditinc.com/policies/data-api-terms, https://www.reddit.com/robots.txt)",
   );
   for (const url of [
     "https://notreddit.com/r/x",
@@ -124,4 +124,62 @@ test("2026-12-02-004 AC-3: the engine's fetch sends no request to a refused host
     } as never,
   );
   expect(built?.text).toContain(`| https://www.reddit.com/r/x | unavailable (${reason}) |`);
+});
+
+// Item 2026-12-02-005: the companies' content domains (the researcher's answer of the item: DuckDuckGo's
+// Tracker Radar and the registries' RDAP records), and Reddit's Data API Terms beside robots.txt.
+const ROUTES_TEXT =
+  "a person reads it, or it is read through its API with a key, or it is left out; ## Coverage says which";
+
+test("2026-12-02-005 AC-1: each content domain and its subdomains are refused as their company's, saying which domain serves the content", () => {
+  for (const [url, served, site] of [
+    ["https://redd.it/abc", "redd.it", "reddit.com"],
+    ["https://i.redd.it/x.png", "redd.it", "reddit.com"],
+    ["https://external-preview.redditmedia.com/x", "redditmedia.com", "reddit.com"],
+    ["https://www.redditstatic.com/x.css", "redditstatic.com", "reddit.com"],
+    ["https://i.reddituploads.com/x", "reddituploads.com", "reddit.com"],
+    ["https://media.licdn.com/dms/image/x", "licdn.com", "linkedin.com"],
+    ["https://lnkd.in/abc", "lnkd.in", "linkedin.com"],
+    ["https://cdn.trustpilot.net/brand-assets/x.svg", "trustpilot.net", "trustpilot.com"],
+  ] as const) {
+    const refusal = termsRefusal(url) ?? "";
+    expect([
+      url,
+      refusal.startsWith(
+        `${served} serves ${site}'s content; ${site}'s terms forbid automated reading (`,
+      ),
+    ]).toEqual([url, true]);
+    expect(refusal.endsWith(`): ${ROUTES_TEXT}`)).toBe(true);
+  }
+  // The whole text of one, so the content clause cannot go missing; the served domain is the
+  // table's, never the URL's host (the security lead's advisory).
+  expect(termsRefusal("https://I.REDD.IT./x.png")).toBe(
+    `redd.it serves reddit.com's content; reddit.com's terms forbid automated reading (https://redditinc.com/policies/data-api-terms, https://www.reddit.com/robots.txt): ${ROUTES_TEXT}`,
+  );
+  // The site itself carries no content clause.
+  expect(termsRefusal("https://www.linkedin.com/in/x")).toBe(
+    `linkedin.com's terms forbid automated reading (https://www.linkedin.com/legal/crawling-terms): ${ROUTES_TEXT}`,
+  );
+});
+
+test("2026-12-02-005 AC-2: Reddit's refusal cites its Data API Terms and robots.txt", () => {
+  for (const url of ["https://www.reddit.com/r/x", "https://redd.it/abc"]) {
+    const refusal = termsRefusal(url) ?? "";
+    expect(refusal).toContain("https://redditinc.com/policies/data-api-terms");
+    expect(refusal).toContain("https://www.reddit.com/robots.txt");
+  }
+});
+
+test("2026-12-02-005 AC-3: look-alikes and the companies' corporate sites are not refused, beside the domain each imitates", () => {
+  // The boundary: the domain each look-alike imitates is refused, the look-alike is not.
+  for (const url of ["https://redd.it/x", "https://licdn.com/x", "https://trustpilot.net/x"])
+    expect([url, termsRefusal(url) === null]).toEqual([url, false]);
+  for (const url of [
+    "https://notredd.it/x",
+    "https://licdn.com.example.org/x",
+    "https://redditinc.com/policies/data-api-terms",
+    "https://support.reddithelp.com/hc/en-us",
+    "https://trustpilot.network/x",
+  ])
+    expect([url, termsRefusal(url)]).toEqual([url, null]);
 });
