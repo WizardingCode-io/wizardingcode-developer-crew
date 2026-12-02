@@ -1510,3 +1510,85 @@ test("2026-12-02-007 AC-6, AC-2: a terms-refused fact is read by hand on a perso
     "[R5] in Answer: the quote was not found",
   );
 });
+
+// Item 2026-12-02-008: the clauses items 2026-12-02-006 and 007 left untested, each seen red against a
+// named mutation of the engine.
+const SHARED_RESEARCHER = [
+  "# Research",
+  "## What the code does today",
+  "- src/a.ts:1 · the module holds x",
+  "## What the documentation says",
+  '- https://reviews.example.org/u/someone/1 · "checkout froze twice" · a review reports the freeze',
+  "",
+].join("\n");
+
+const SHARED_ANSWER = [
+  "# Answer",
+  "",
+  "## Question",
+  "Does the cart freeze?",
+  "",
+  "## Answer",
+  "- Checkout users report checkout froze twice [R5]",
+  "",
+  "## What is not known",
+  "- none",
+  "",
+].join("\n");
+
+test("2026-12-02-008 AC-3, AC-4, AC-5: a shared word stays in words; crew learn writes the .gitignore with no plan; the line says tracked by git", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await startResearch(c);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "documentation")).code).toBe(0);
+  fileResearcher(c, root, id, SHARED_RESEARCHER);
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  setVerification(root, id, (facts) => {
+    for (const f of facts) f.status = "verified";
+  });
+  write(root, `.crew/work/${id}/answer.md`, SHARED_ANSWER);
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  expect((await ruled(c, root, id)).code).toBe(0);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("deliver");
+  expect((await c.json("phase", id, "next")).data.phase).toBe("learn");
+  // An item with no plan (as before item 2026-11-30-009): the kind comes from the flag.
+  const item = loadWork(repoPaths(root, c.env), id).work as WorkItem;
+  delete item.researchPlan;
+  saveWork(repoPaths(root, c.env), item);
+  // answer.md committed before the learn: the line must say git tracks it.
+  git(root, "add", `.crew/work/${id}/answer.md`);
+  git(root, "commit", "-q", "-m", "answer");
+  const learned = await c.run("learn", id, "--research-kind", "voice");
+  expect(learned.code, learned.err).toBe(0);
+  // AC-4: the .gitignore, written by learn.
+  expect(existsSync(join(root, ".crew", "work", id, ".gitignore"))).toBe(true);
+  // AC-5: tracked by git.
+  expect(learned.out).toContain("(kept in the item folder, tracked by git: answer.md)");
+  // AC-3: the bullet's own word stays; the quote's own word goes.
+  const entry = (readBase(repoPaths(root, c.env).userDir).base?.entries ?? []).find(
+    (e) => e.item === id,
+  );
+  expect(entry?.text).toContain(`- Checkout users report [quote kept in ${id} F-1] [R5]`);
+  expect(entry?.words).toContain("checkout");
+  expect(entry?.words).not.toContain("froze");
+});
+
+test("2026-12-02-008 AC-7: a second reading of a fact replaces the first record", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await startResearch(c);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "voice")).code).toBe(0);
+  fileResearcher(c, root, id, BY_HAND_RESEARCHER);
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  for (const reason of ["Ana read it on 2026-12-02", "Rui read it again on 2026-12-03"]) {
+    // The first reading set the status; a second reading is of a fact read by hand already.
+    setVerification(root, id, (facts) => {
+      for (const f of facts) if (f.id === "F-1") f.status = "not-found";
+    });
+    expect((await c.run("research", id, "read-by-hand", "F-1", "--reason", reason)).code).toBe(0);
+  }
+  const records = (loadWork(repoPaths(root, c.env), id).work as WorkItem).readByHand ?? [];
+  expect(records.map((r) => r.reason)).toEqual(["Rui read it again on 2026-12-03"]);
+});

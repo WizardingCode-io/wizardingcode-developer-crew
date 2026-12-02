@@ -5026,3 +5026,15 @@ test("2026-12-02-007 AC-4: crew research <id> read-by-hand is a person's decisio
   // Another research command is not asked.
   expect(bash("crew research w1 verify")).toEqual({});
 });
+
+test("2026-12-02-008 AC-6: read-by-hand passes under relay and is denied under dontAsk, as crew skip is", () => {
+  const relay = setup(null);
+  const bash = (ctx: typeof relay.ctx, command: string, permission_mode?: string) =>
+    onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
+  const read = 'crew research w1 read-by-hand F-1 --reason "read on 2026-12-02"';
+  expect(bash(relay.ctx, read, "default")).toEqual({});
+  expect(bash(relay.ctx, 'crew skip w1 tdd:AC-1 --reason "manual"', "default")).toEqual({});
+  const { ctx } = setup();
+  expect(decision(bash(ctx, read, "dontAsk"))).toBe("deny");
+  expect(decision(bash(ctx, 'crew skip w1 gate:lint --reason "legacy"', "dontAsk"))).toBe("deny");
+});

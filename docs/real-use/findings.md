@@ -2091,4 +2091,4 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: the route the terms leave (a person reads it) reaches the coverage table but not the check: nothing lets a person-read fact count as verified, with the person's word on record.
 - Expected: a fact a person read by hand is recorded as such, with the person's decision, and the check accepts it as it accepts a verified fact, the coverage table saying `by hand`.
 - Evidence: `.crew/work/2026-12-02-006-the-teams-build-personal-data-in-the-use/spec-review/` (the design reviewer's and the readiness reviewer's round 2 findings); `packages/engine/src/research.ts` `fetchSource`, `packages/engine/src/research-answer.ts` `verificationFault`.
-- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
+- Outcome: closed by item `2026-12-02-007`. `crew research <id> read-by-hand <fact id> --reason` records a person's word that they read the page and found the quote, for a not-found fact whose source the terms refuse; the check then accepts it, the ledger says read by a person, and a new verify undoes it. The record holds no quote and no source.

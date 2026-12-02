@@ -8,7 +8,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CliIo, main } from "../src/cli.ts";
 import { onPreToolUse } from "../src/hooks/pre-tool-use.ts";
-import { keepQuotesOutOfGit, QUOTE_GITIGNORE, quotesInGit } from "../src/people-quotes.ts";
+import {
+  keepQuotesOutOfGit,
+  QUOTE_GITIGNORE,
+  quotesInGit,
+  quotesInGitText,
+} from "../src/people-quotes.ts";
 import { findQuote, withoutQuotes } from "../src/research.ts";
 import { git, hookContext, makeRepo, repoPaths, tempDir, testEnv, write } from "./helpers.ts";
 
@@ -174,4 +179,13 @@ test("2026-12-02-006 AC-11: the hook denies a session's write or removal of the 
   expect(
     decision({ tool_name: "Bash", tool_input: { command: "find .crew -name .gitignore -delete" } }),
   ).toBe("deny");
+});
+
+test("2026-12-02-008 AC-5: the held-back line's words for each git state", () => {
+  expect(quotesInGitText({ state: "no-git" })).toBe("not a git repository");
+  expect(quotesInGitText({ state: "tracked", files: ["answer.md"] })).toBe(
+    "tracked by git: answer.md",
+  );
+  expect(quotesInGitText({ state: "unreadable" })).toBe("git could not be read");
+  expect(quotesInGitText({ state: "ignored" })).toBe("ignored by git");
 });
