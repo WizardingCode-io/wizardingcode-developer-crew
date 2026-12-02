@@ -49,7 +49,11 @@ Bash runs one simple command of this list, and the crew's hook denies any other:
 
 - `git log` with `--oneline`, `--stat`, `--name-only`, `--name-status`, `--no-merges`, `--reverse`, `--all`, `--decorate`, `--graph`, `--follow`, `-p`, `--patch`, `-n <n>`, `-<n>`, `--max-count`, `--since`, `--until`, `--after`, `--before`, `--author`, `--grep`, `--format`, `--pretty`, `--date`, `-S <s>`, `-G <s>`, and `--` before paths;
 - `gh release list|view`, `gh issue list|view`, `gh search code|issues` with `-R`, `-L`, `--json`, `-q`, `-t` (and the issue filters: `--state`, `--label`, `--assignee`, `--author`, `--search`; `-c` on `gh issue view`; `--language`, `--owner`, `--extension`, `--filename`, `--match` on `gh search code`);
-- `gh api <path>` (never `graphql`) with `--paginate`, `--slurp`, `-i`, `--silent`, `--verbose`, `-q`, `-t`, `--cache`, `--hostname`, `-p`: a GET, so nothing is written.
+- `gh api <path>` (never `graphql`) with `--paginate`, `--slurp`, `-i`, `--silent`, `--verbose`, `-q`, `-t`, `--cache`, `-p`: a GET to GitHub, so nothing is written.
+
+## Sites whose terms forbid automated reading
+
+Trustpilot, LinkedIn and Reddit (`trustpilot.com`, `linkedin.com`, `reddit.com` and every subdomain) forbid automated reading in their terms. No fetch reaches them, yours, the session's or the engine's verify: the crew's hook denies it. A person reads such a page, or it is read through its API with a key, or it is left out, and your `## Coverage` says which: `- <source> · by hand|through its API|left out by its terms · <why>`. Never ask the session to fetch one for you.
 
 One command per call: no pipe, redirect, `;`, `&&`, substitution, backslash or line break, and write each option and its value as separate words (`-n 5`, never `-n5`). A command that writes is not run.
 

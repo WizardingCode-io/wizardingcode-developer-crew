@@ -1527,7 +1527,9 @@ test("SP7a AC-7 (Task 7): an Agent call on one of the plugin's roles is recorded
       "utf8",
     ),
   ) as { hooks: { PreToolUse?: { matcher: string }[] } };
-  expect(hooks.hooks.PreToolUse?.[0]?.matcher).toBe("Write|Edit|MultiEdit|NotebookEdit|Bash|Agent");
+  expect(hooks.hooks.PreToolUse?.[0]?.matcher).toBe(
+    "Write|Edit|MultiEdit|NotebookEdit|Bash|Agent|WebFetch",
+  );
 });
 
 test("SP7b-T5 AC-3 (review): the engine's review files are denied to the Write tool and to a Bash write, the captures and the e2e folders are not", () => {

@@ -147,7 +147,9 @@ test("2026-12-01-002 AC-2: the coverage table states each source, unavailable ov
   const bad = await ready(["- docs/thin.md · maybe · unsure"]);
   const refused = await bad.run("research", bad.id, "check");
   expect(refused.code).toBe(1);
-  expect(refused.err).toContain("## Coverage line 10: the state is neither thin nor not relevant");
+  expect(refused.err).toContain(
+    "## Coverage line 10: the state is not one of thin, not relevant, by hand, through its API, left out by its terms",
+  );
   expect(existsSync(bad.ledger)).toBe(false);
 });
 
@@ -156,7 +158,7 @@ test("2026-12-01-002 AC-3: status counts the ledger", async () => {
   expect((await run("status", id)).out).not.toContain("ledger:");
   expect((await run("research", id, "check")).code).toBe(0);
   expect((await run("status", id)).out).toContain(
-    "  ledger: 4 claims (0 verified, 4 not verified, 0 disputed); coverage: 1 checked, 1 unavailable, 1 thin, 1 not relevant",
+    "  ledger: 4 claims (0 verified, 4 not verified, 0 disputed); coverage: 1 checked, 1 unavailable, 1 thin, 1 not relevant, 0 by hand, 0 through its API, 0 left out by its terms",
   );
 });
 
@@ -243,4 +245,50 @@ test("2026-12-01-002 AC-2: a source one fact fetched and another could not reads
     "| https://example.org/p | unavailable (https://example.org/p: timed out) |",
   ]);
   expect(built?.counts).toMatchObject({ unavailable: 1, checked: 0, verified: 1, notVerified: 1 });
+});
+
+// Item 2026-12-02-004: the coverage section says which route a source its terms keep took.
+test("2026-12-02-004 AC-8: a declared route shows whether the fetch refused or read the source; a declared source no fact cites is a row; the line counts each; another state names the five", async () => {
+  const researcher = [
+    "## What the documentation says",
+    '- https://www.trustpilot.com/review/x · "one" · claim one',
+    '- https://example.org/api · "two" · claim two',
+    "## Coverage",
+    "- https://www.trustpilot.com/review/x · by hand · a person read the page and pasted the quote",
+    "- https://example.org/api · through its API · read with the project's key",
+    "- https://www.linkedin.com/jobs · left out by its terms · its crawling terms forbid it",
+    "",
+  ].join("\n");
+  const built = ledgerText("I-1", researcher, {
+    at: "2026-12-02T10:00:00.000Z",
+    facts: [
+      { id: "F-1", status: "not-found", reason: "https://www.trustpilot.com/review/x: refused" },
+      { id: "F-2", status: "verified" },
+    ],
+  } as never);
+  const coverage = (built?.text.split("## Coverage")[1] ?? "")
+    .split("\n")
+    .filter((l) => l.startsWith("| https"));
+  expect(coverage).toEqual([
+    "| https://www.trustpilot.com/review/x | by hand: a person read the page and pasted the quote |",
+    "| https://example.org/api | through its API: read with the project's key |",
+    "| https://www.linkedin.com/jobs | left out by its terms: its crawling terms forbid it |",
+  ]);
+  expect(built?.counts).toMatchObject({
+    byHand: 1,
+    api: 1,
+    leftOut: 1,
+    unavailable: 0,
+    checked: 0,
+  });
+  const { ledgerLine } = await import("../src/research-ledger.ts");
+  expect(ledgerLine(built?.counts as never)).toBe(
+    "  ledger: 2 claims (1 verified, 1 not verified, 0 disputed); coverage: 0 checked, 0 unavailable, 0 thin, 0 not relevant, 1 by hand, 1 through its API, 1 left out by its terms",
+  );
+  const bad = await ready(["- docs/thin.md · maybe · unsure"]);
+  const refused = await bad.run("research", bad.id, "check");
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain(
+    "## Coverage line 10: the state is not one of thin, not relevant, by hand, through its API, left out by its terms",
+  );
 });

@@ -14,7 +14,7 @@ First `crew research <id> plan --kind <kind> [--depth quick|normal|deep]`: the r
 
 Launch the researcher (`wizardingcode-developer-crew:researcher`) with the id, the question, and the paths of `brief.md` and `knowledge.md`, saying it is a research item. The hook files its answer as `conclave/researcher.md`, with its content's hash on the role record: the check refuses a file the session wrote or edited, so a missing fact is asked of the researcher again (resumed with `SendMessage`), never added by hand.
 
-The researcher may end its file with `## Coverage`, one line per source it judged: `- <source> · thin|not relevant · <why>`; a source verify cannot fetch reads unavailable whatever is declared.
+The researcher may end its file with `## Coverage`, one line per source it judged: `- <source> · thin|not relevant · <why>`; a source verify cannot fetch reads unavailable whatever is declared. A site whose terms forbid automated reading (Trustpilot, LinkedIn, Reddit, every subdomain) is fetched by no one, the session included: the hook denies `WebFetch` and verify refuses it before any request. A person reads it, or it is read through its API with a key, or it is left out, and the coverage line says which route: `- <source> · by hand|through its API|left out by its terms · <why>`, shown whatever the fetch did.
 
 Then `crew research <id> verify`: each documentation fact's source is fetched and its quote looked for; Jev, when configured and asked, says whether the source supports the claim. It writes `conclave/researcher.verification.json` with its time (the access date of every source it fetched), the file's hash, and for each fact its status and Jev's state (`not-configured`, `not-asked`, `unavailable`, `answered`).
 

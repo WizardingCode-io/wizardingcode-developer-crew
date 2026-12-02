@@ -1,6 +1,7 @@
 import { checkPath } from "./analysis.ts";
 import { errorText, readText } from "./fs.ts";
 import { confinedDocument } from "./source.ts";
+import { termsRefusal } from "./source-terms.ts";
 
 /** One line of the researcher's `## What the documentation says`: the source, the quote, the claim it supports. */
 export interface Fact {
@@ -108,7 +109,7 @@ export async function fetchSource(
     const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
     let url = source;
     for (let hop = 0; ; hop++) {
-      const bad = urlRefusal(url);
+      const bad = urlRefusal(url) ?? termsRefusal(url);
       if (bad) return { refused: `${source}: ${bad}` };
       let response: Response;
       try {

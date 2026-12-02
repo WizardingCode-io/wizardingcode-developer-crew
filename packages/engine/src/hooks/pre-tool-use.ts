@@ -27,6 +27,7 @@ import {
   takesNext,
   WRAPPERS,
 } from "../shell-words.ts";
+import { termsRefusal } from "../source-terms.ts";
 import { loadState, recordWorking, updateSession } from "../state.ts";
 import type { Policy } from "../types.ts";
 import { activeWork, isBeforeBuild, kindOfItem, loadWork } from "../work.ts";
@@ -2123,6 +2124,12 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
     }
     if (!watched) return {};
     return beforeBuildDenial(ctx) ?? laneDenial(ctx, "edit") ?? {};
+  }
+  // A site whose terms forbid automated reading (item 2026-12-02-004): no WebFetch reads it, whoever
+  // calls it; a session that read it for a role would reach what the terms forbid.
+  if (tool === "WebFetch") {
+    const refused = termsRefusal(typeof input.url === "string" ? input.url : "");
+    return refused ? answer("deny", refused) : {};
   }
   // The researcher's Bash (item 2026-12-01-005): one read-only command of its allowlist, or a deny;
   // an allowed command then meets the session's rules like any other.

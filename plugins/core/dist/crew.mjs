@@ -7538,6 +7538,29 @@ function sourceText(source, root, input) {
   return readText(file.file) ?? "";
 }
 
+// packages/engine/src/source-terms.ts
+var TERMS_HOSTS = [
+  {
+    domain: "trustpilot.com",
+    terms: "https://corporate.trustpilot.com/legal/for-reviewers/terms-of-use-for-consumers/oct-2026"
+  },
+  { domain: "linkedin.com", terms: "https://www.linkedin.com/legal/crawling-terms" },
+  { domain: "reddit.com", terms: "https://www.reddit.com/robots.txt" }
+];
+function termsRefusal(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const site = TERMS_HOSTS.find((s) => host === s.domain || host.endsWith(`.${s.domain}`));
+  if (!site)
+    return null;
+  return `${site.domain}'s terms forbid automated reading (${site.terms}): a person reads it, or it is read through its API with a key, or it is left out; ## Coverage says which`;
+}
+
 // packages/engine/src/research.ts
 var SECTION = /^##\s+What the documentation says\s*$/m;
 var LINE = /^-\s+(.+?)\s+·\s+["“”](.+?)["“”]\s+·\s+(.+?)\s*$/;
@@ -7597,7 +7620,7 @@ async function fetchSource(source, root, options = {}) {
     const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
     let url = source;
     for (let hop = 0;; hop++) {
-      const bad = urlRefusal(url);
+      const bad = urlRefusal(url) ?? termsRefusal(url);
       if (bad)
         return { refused: `${source}: ${bad}` };
       let response;
@@ -22582,7 +22605,7 @@ var SHAPES2 = [
     words: ["gh", "api"],
     options: {
       flags: ["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"],
-      valued: ["-q", "--jq", "-t", "--template", "--cache", "--hostname", "-p", "--preview"]
+      valued: ["-q", "--jq", "-t", "--template", "--cache", "-p", "--preview"]
     },
     graphqlRefused: true
   }
@@ -24639,6 +24662,10 @@ function onPreToolUse(ctx, payload) {
     if (!watched)
       return {};
     return beforeBuildDenial(ctx) ?? laneDenial(ctx, "edit") ?? {};
+  }
+  if (tool === "WebFetch") {
+    const refused = termsRefusal(typeof input.url === "string" ? input.url : "");
+    return refused ? answer("deny", refused) : {};
   }
   if (tool === "Bash" && roleOf(payload.agent_type) === "researcher") {
     const command = typeof input.command === "string" ? input.command : "";
@@ -27316,6 +27343,26 @@ function metricsText(m) {
 }
 
 // packages/engine/src/research-ledger.ts
+var STATES = [
+  "thin",
+  "not relevant",
+  "by hand",
+  "through its API",
+  "left out by its terms"
+];
+var ROUTES = ["by hand", "through its API", "left out by its terms"];
+function countDeclared(counts, state) {
+  if (state === "thin")
+    counts.thin++;
+  else if (state === "not relevant")
+    counts.notRelevant++;
+  else if (state === "by hand")
+    counts.byHand++;
+  else if (state === "through its API")
+    counts.api++;
+  else
+    counts.leftOut++;
+}
 function cell2(text) {
   return text.replace(/\r\n|\r|\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/`/g, "\\`").replace(/</g, "&lt;");
 }
@@ -27336,11 +27383,12 @@ function declaredCoverage(text) {
     const m = DECLARED.exec(raw);
     if (!m?.[1] || !m[2] || !m[3])
       continue;
-    if (m[2] !== "thin" && m[2] !== "not relevant") {
-      faults.push(`## Coverage line ${i + 1}: the state is neither thin nor not relevant`);
+    const state = STATES.find((s) => s === m[2]);
+    if (!state) {
+      faults.push(`## Coverage line ${i + 1}: the state is not one of ${STATES.join(", ")}`);
       continue;
     }
-    declared.push({ source: m[1], state: m[2], why: m[3] });
+    declared.push({ source: m[1], state, why: m[3] });
   }
   return { declared, faults };
 }
@@ -27372,7 +27420,10 @@ function ledgerText(id, researcherText, verification) {
     checked: 0,
     unavailable: 0,
     thin: 0,
-    notRelevant: 0
+    notRelevant: 0,
+    byHand: 0,
+    api: 0,
+    leftOut: 0
   };
   const claimRows = facts.map((f) => {
     const status = statuses.get(f.id)?.status;
@@ -27388,6 +27439,11 @@ function ledgerText(id, researcherText, verification) {
   const { declared } = declaredCoverage(researcherText);
   const sources = [...new Set(facts.map((f) => f.source))];
   const coverageRows = sources.map((source) => {
+    const route = declared.find((d) => d.source === source && ROUTES.includes(d.state));
+    if (route) {
+      countDeclared(counts, route.state);
+      return `| ${cell2(source)} | ${route.state}: ${cell2(route.why)} |`;
+    }
     const refused = facts.filter((f) => f.source === source).map((f) => statuses.get(f.id)).find((s) => s?.status === "not-found" && !notInSource(s.reason));
     if (refused) {
       counts.unavailable++;
@@ -27395,10 +27451,7 @@ function ledgerText(id, researcherText, verification) {
     }
     const said = declared.find((d) => d.source === source);
     if (said) {
-      if (said.state === "thin")
-        counts.thin++;
-      else
-        counts.notRelevant++;
+      countDeclared(counts, said.state);
       return `| ${cell2(source)} | ${said.state}: ${cell2(said.why)} |`;
     }
     counts.checked++;
@@ -27407,10 +27460,7 @@ function ledgerText(id, researcherText, verification) {
   for (const said of declared) {
     if (sources.includes(said.source))
       continue;
-    if (said.state === "thin")
-      counts.thin++;
-    else
-      counts.notRelevant++;
+    countDeclared(counts, said.state);
     coverageRows.push(`| ${cell2(said.source)} | ${said.state}: ${cell2(said.why)} |`);
   }
   const text = [
@@ -27435,7 +27485,7 @@ function ledgerText(id, researcherText, verification) {
   return { text, counts };
 }
 function ledgerLine(c) {
-  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant`;
+  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
 }
 
 // packages/engine/src/spec-publish.ts

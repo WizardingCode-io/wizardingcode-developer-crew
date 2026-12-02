@@ -96,7 +96,8 @@ const SHAPES: { words: readonly string[]; options: Options; graphqlRefused?: tru
     words: ["gh", "api"],
     options: {
       flags: ["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"],
-      valued: ["-q", "--jq", "-t", "--template", "--cache", "--hostname", "-p", "--preview"],
+      // No --hostname (item 2026-12-02-004): it would send a GET to any host.
+      valued: ["-q", "--jq", "-t", "--template", "--cache", "-p", "--preview"],
     },
     graphqlRefused: true,
   },

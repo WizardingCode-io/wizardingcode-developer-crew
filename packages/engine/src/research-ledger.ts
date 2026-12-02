@@ -16,9 +16,31 @@ export interface LedgerCounts {
   unavailable: number;
   thin: number;
   notRelevant: number;
+  /** The routes of a source its terms keep from an automated reader (item 2026-12-02-004). */
+  byHand: number;
+  api: number;
+  leftOut: number;
 }
 
-type Declared = "thin" | "not relevant";
+/** The declared states: two of a source's worth, three of the route a source its terms keep took. */
+const STATES = [
+  "thin",
+  "not relevant",
+  "by hand",
+  "through its API",
+  "left out by its terms",
+] as const;
+type Declared = (typeof STATES)[number];
+/** The routes: the researcher's statement of how the source was read, shown whatever the fetch did. */
+const ROUTES: readonly Declared[] = ["by hand", "through its API", "left out by its terms"];
+
+function countDeclared(counts: LedgerCounts, state: Declared): void {
+  if (state === "thin") counts.thin++;
+  else if (state === "not relevant") counts.notRelevant++;
+  else if (state === "by hand") counts.byHand++;
+  else if (state === "through its API") counts.api++;
+  else counts.leftOut++;
+}
 
 /** A text as one cell of a Markdown table: the backslash, the pipe and the backquote escaped, `<` as an entity, every line break a space. */
 export function cell(text: string): string {
@@ -48,11 +70,12 @@ function declaredCoverage(text: string): {
     if (/^##\s/.test(raw)) break;
     const m = DECLARED.exec(raw);
     if (!m?.[1] || !m[2] || !m[3]) continue;
-    if (m[2] !== "thin" && m[2] !== "not relevant") {
-      faults.push(`## Coverage line ${i + 1}: the state is neither thin nor not relevant`);
+    const state = STATES.find((s) => s === m[2]);
+    if (!state) {
+      faults.push(`## Coverage line ${i + 1}: the state is not one of ${STATES.join(", ")}`);
       continue;
     }
-    declared.push({ source: m[1], state: m[2], why: m[3] });
+    declared.push({ source: m[1], state, why: m[3] });
   }
   return { declared, faults };
 }
@@ -99,6 +122,9 @@ export function ledgerText(
     unavailable: 0,
     thin: 0,
     notRelevant: 0,
+    byHand: 0,
+    api: 0,
+    leftOut: 0,
   };
   const claimRows = facts.map((f) => {
     const status = statuses.get(f.id)?.status;
@@ -112,6 +138,11 @@ export function ledgerText(
   const { declared } = declaredCoverage(researcherText);
   const sources = [...new Set(facts.map((f) => f.source))];
   const coverageRows = sources.map((source) => {
+    const route = declared.find((d) => d.source === source && ROUTES.includes(d.state));
+    if (route) {
+      countDeclared(counts, route.state);
+      return `| ${cell(source)} | ${route.state}: ${cell(route.why)} |`;
+    }
     const refused = facts
       .filter((f) => f.source === source)
       .map((f) => statuses.get(f.id))
@@ -122,8 +153,7 @@ export function ledgerText(
     }
     const said = declared.find((d) => d.source === source);
     if (said) {
-      if (said.state === "thin") counts.thin++;
-      else counts.notRelevant++;
+      countDeclared(counts, said.state);
       return `| ${cell(source)} | ${said.state}: ${cell(said.why)} |`;
     }
     counts.checked++;
@@ -131,8 +161,7 @@ export function ledgerText(
   });
   for (const said of declared) {
     if (sources.includes(said.source)) continue;
-    if (said.state === "thin") counts.thin++;
-    else counts.notRelevant++;
+    countDeclared(counts, said.state);
     coverageRows.push(`| ${cell(said.source)} | ${said.state}: ${cell(said.why)} |`);
   }
   const text = [
@@ -158,5 +187,5 @@ export function ledgerText(
 
 /** The status line of a ledger's counts. */
 export function ledgerLine(c: LedgerCounts): string {
-  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant`;
+  return `  ledger: ${c.claims} claims (${c.verified} verified, ${c.notVerified} not verified, ${c.disputed} disputed); coverage: ${c.checked} checked, ${c.unavailable} unavailable, ${c.thin} thin, ${c.notRelevant} not relevant, ${c.byHand} by hand, ${c.api} through its API, ${c.leftOut} left out by its terms`;
 }
