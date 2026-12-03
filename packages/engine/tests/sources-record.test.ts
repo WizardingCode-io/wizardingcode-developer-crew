@@ -606,7 +606,7 @@ function expected(fastapi: string[], tail: string[] = [], boost: string[] = BOOS
     "rows by stack:",
     "  none",
     "error services this project shows:",
-    "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; where the credential is held and with what scope is not decided: run no line of this section before it is",
+    "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are",
     rowLine("Errors in production: Sentry"),
     HELD_CREDENTIAL,
     "left out: 7 rows of another stack, 6 rows of a framework, a tool or a product this project does not show",
@@ -782,6 +782,7 @@ test(`${ITEM} AC-14: the reference, the ADR's amendment, the help and the usage 
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
+    "Amendment of 2026-12-03 (item 2026-12-03-003)",
   ]);
   for (const phrase of [
     NAME,

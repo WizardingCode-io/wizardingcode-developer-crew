@@ -493,6 +493,7 @@ test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the A
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
+    "Amendment of 2026-12-03 (item 2026-12-03-003)",
   ]);
   for (const said of [
     "--consented <page>",

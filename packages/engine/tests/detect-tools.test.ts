@@ -47,7 +47,7 @@ const FOR_TOOLS = "rows for the tools this project shows:";
 const BY_STACK = "rows by stack:";
 const ERRORS = "error services this project shows:";
 const ERRORS_NOTE =
-  "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; where the credential is held and with what scope is not decided: run no line of this section before it is";
+  "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are";
 const NOT_TOLD =
   "not told: the rows of the table Common to every stack for source hosting and databases, which depend on a service nothing detects";
 const leftOut = (other: string, not: string) =>
@@ -710,6 +710,17 @@ function expectedForLaravel(): string[] {
     LAST_LINE,
   ];
 }
+
+test("2026-12-03-003 AC-4: crew sources backend --project on a project with a Sentry error service row prints the note of ADR 0025's amendment of 2026-12-03 and not the old words", async () => {
+  const run = await cliIo(laravelSentryAndFastapi(), testEnv())("sources", "backend", "--project");
+  expect(run.code).toBe(0);
+  const lines = run.out.trimEnd().split("\n");
+  const sentry = lines.indexOf(rowLine("Errors in production: Sentry"));
+  expect(sentry).toBeGreaterThan(0);
+  expect(lines[sentry - 1]).toBe(ERRORS_NOTE);
+  expect(ERRORS_NOTE).toContain("a credential is held in Claude Code's environment");
+  expect(run.out).not.toContain("where the credential is held and with what scope is not decided");
+});
 
 test(`${ITEM} AC-16: crew sources backend --project prints the project's tools, its rows under three headings, its error service under the engine's own warning, the count in its numbers' words and what it cannot tell`, async () => {
   const run = await cliIo(laravelSentryAndFastapi(), testEnv())("sources", "backend", "--project");

@@ -491,6 +491,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
+    "Amendment of 2026-12-03 (item 2026-12-03-003)",
   ]);
   for (const phrase of [
     "under a ready row",

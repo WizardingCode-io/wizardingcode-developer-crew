@@ -157,3 +157,39 @@ The list of forms held no form that takes a command to run, and the engine held 
 - **The version, against point 8.** Point 8 said no line pins a version. These two lines pin one, npm's `latest` of 2026-11-30, read at the registry. Only the top package is pinned: `npx -y` resolves its dependencies by their ranges.
 - **The check, against point 2.** No page gives these two lines, which are the crew's from the publishers' options. For them, the page read again (Playwright's README; Chrome DevTools' README or its configuration guide) must still give the line's package and each option it passes; a later version is said to the person and never run in its place. A line that fails the check is not run, and the session says so.
 - **What it does not say.** Playwright's `--allowed-origins` is, by its README, not a security boundary and does not affect redirects: a redirect can take it off the project's address. Chrome DevTools' configuration file can lift its bound, by its guide, and nothing here guards that file. A server already added keeps the origin it was added with when `environment.url` changes. The exemption from another team's hold passes over that row's hold whatever its reason, a server's own included. What either server returns, a page's text among it, reaches the model as the tools' answers, which the session treats as data.
+
+## Amendment of 2026-12-03 (item 2026-12-03-003)
+
+- **The user's decision.** This was answered by the user on 2026-12-03.
+  - A credential is held in an environment variable of Claude Code's environment, either the `env` block of `~/.claude/settings.json` or the shell. The engine's own Jev key, `WIZARDINGCODE_JEV_API_KEY` (`packages/engine/src/jev.ts`), is held in the same place.
+  - A line is to name the key by its variable alone, as `collect.ts`'s `OPENALEX_API_KEY` and rule 5 of the backend definition (`docs/specs/2026-11-14-backend-team-stacks-design.md`) already do.
+  - The crew never asks for, reads, prints or writes the value. The person sets the variable themselves, outside the conversation, and the crew names only the variable.
+  - This is an instruction to the session that no hook enforces, as the Consequences of this ADR say of its other rules.
+  - A key held this way is plain text in that file or that shell. It reaches every session and every subprocess, so every publisher's code the session runs can read it, not only its own server's. The user's decision accepts this place.
+  - The environment's origin, which the amendment of 2026-11-30 writes into `~/.claude.json`, is no secret, and this amendment does not change it.
+- **Against point 6 and point 8.** Point 6's "where a credential is held" is decided; "with what scope" is not. Point 8's "the credentials" now means the scope only.
+- **Against the amendments of 2026-11-26.** The consent refusal for "a token or a key in its line" (2026-11-26-001) and "held earlier, by the token order" (2026-11-26-005) stand. No hold is lifted.
+- **Against the team definitions.** Eight definitions list where a server's credential or key is held, and with what scope, as not decided:
+  - backend, `docs/specs/2026-11-14-backend-team-stacks-design.md`;
+  - architects, `docs/specs/2026-11-15-architects-team-design.md`;
+  - DevOps, `docs/specs/2026-11-15-devops-team-design.md`;
+  - ETL, `docs/specs/2026-11-15-etl-team-design.md`;
+  - QA, `docs/specs/2026-11-15-qa-team-design.md`;
+  - researchers, `docs/specs/2026-11-15-researchers-team-design.md`;
+  - security, `docs/specs/2026-11-15-security-team-design.md`;
+  - agentic-os, `docs/specs/2026-11-16-agentic-os-team-design.md`.
+
+  This amendment answers that open item for the place. It stays open for the scope. The definitions' text is not edited, so no declaration is regenerated. The researchers' definition adds that no key is written into a URL, and Tavily's first documented command puts its key in one. That is the case the decision rules out, and that row stays held.
+- **Why no hold is lifted.** This reads Claude Code's documentation, https://code.claude.com/docs/en/mcp and https://code.claude.com/docs/en/env-vars, as read on 2026-12-03.
+  - **The shell.** The session runs a line in a shell. A double-quoted or bare `$NAME` is expanded there, before `claude mcp add` sees it, and the value is then written into `~/.claude.json` or `.mcp.json`. The documentation does not say what `claude mcp add` stores for a single-quoted `'${NAME}'`.
+  - **Another environment.** The environment `crew sources` reads is not the one the server gets:
+    - The settings `env` block does not reach a plain terminal.
+    - When `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is set to 1, Claude Code removes from its subprocesses each variable whose name looks like a credential. Some GitHub token names are exempt, and the env-vars page lists them.
+    - The mcp page says a remote server's `url` and `headers` read some variables as empty: Claude Code's own credentials, the cloud provider's, and "Other credentials your environment carries, such as `HTTPS_PROXY` and `NPM_TOKEN`". It does not list the full set.
+  - **Another hold.** On 2026-12-03, every row that takes a key is also held for another reason. For example, Prowler's row is held as hosted, and SonarQube's because its line is not one of the engine's install forms.
+  - **The first real row.** The item that moves the first real row settles three things with a run in a scratch home (a temporary `HOME` directory):
+    - the quoting;
+    - whether a value set in the settings `env` block reaches `${VAR}` expansion;
+    - whether a server's configured `env` entry survives the scrub.
+
+    Until then the documentation is silent on the last two.

@@ -664,6 +664,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-11-28 (item 2026-11-28-002)",
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
+    "Amendment of 2026-12-03 (item 2026-12-03-003)",
   ]);
   for (const phrase of [
     "every team",

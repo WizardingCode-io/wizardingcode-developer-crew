@@ -28778,7 +28778,7 @@ function projectRowLines(declaration, targets, entries, now) {
     "rows by stack:",
     ...printed("by stack"),
     "error services this project shows:",
-    "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; where the credential is held and with what scope is not decided: run no line of this section before it is",
+    "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are",
     ...orNone(errorServiceRows(declaration, targets).flatMap((line) => [declarationLine(line), ...held])),
     `left out: ${rowsCount(of("other stack").length)} of another stack, ${rowsCount(of("not this project's").length)} of a framework, a tool or a product this project does not show`,
     "not told: the rows of the table Common to every stack for source hosting and databases, which depend on a service nothing detects"
