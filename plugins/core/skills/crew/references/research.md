@@ -20,6 +20,20 @@ A research item of kind voice, market or news reads people. Its knowledge-base e
 
 Then `crew research <id> verify`: each documentation fact's source is fetched and its quote looked for; Jev, when configured and asked, says whether the source supports the claim. It writes `conclave/researcher.verification.json` with its time (the access date of every source it fetched), the file's hash, and for each fact its status and Jev's state (`not-configured`, `not-asked`, `unavailable`, `answered`).
 
+`crew research <id> collect <source> "<query>"` sends one query to one source's API, and the researcher may run it from its Bash.
+- **Sources and hosts.** The engine builds the URL on the source's own host:
+  - `hn`: `hn.algolia.com`;
+  - `arxiv`: `export.arxiv.org`, at most one request every three seconds per item;
+  - `crossref`: `api.crossref.org`;
+  - `openalex`: `api.openalex.org`;
+  - `endoflife`: `endoflife.date`;
+  - `wayback`: `archive.org`.
+- **Refusals.** The engine follows no redirect, and refuses a status other than 2xx and an answer over 2 MiB.
+- **The key.** It reads only `OPENALEX_API_KEY` and sends it as a header. The key is never in the URL, the file or the output.
+- **The answer.** It is written to `research/collected/<n>-<source>.json` in the item's folder. On a voice, market or news item, that folder is in the item's `.gitignore`.
+- **The query.** Each word must be a word of the item's request. A word beyond it leaves the machine only on the user's yes, recorded with `--agreed "<who agreed, and to what>"`, which only the session runs. The command runs on the active item, in understand or in a research item's research phase.
+- **Left out.** Stack Exchange is left out until its API's page can be quoted. Run last30days only where it is installed, by its own install.
+
 ## 3. The answer
 
 Write `.crew/work/<id>/answer.md`:

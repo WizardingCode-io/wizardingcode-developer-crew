@@ -24,6 +24,8 @@ export const QUOTE_FILES: readonly string[] = [
   "evidence-map.json",
   "conclave/researcher*",
   "review/research/ledger.md",
+  // A collect's answers (item 2026-12-03-001): HN, forums and reviews carry people's words.
+  "research/collected/",
 ];
 
 export const QUOTE_GITIGNORE = [

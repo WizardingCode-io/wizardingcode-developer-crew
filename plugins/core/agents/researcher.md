@@ -51,6 +51,21 @@ Bash runs one simple command of this list, and the crew's hook denies any other:
 - `gh release list|view`, `gh issue list|view`, `gh search code|issues` with `-R`, `-L`, `--json`, `-q`, `-t` (and the issue filters: `--state`, `--label`, `--assignee`, `--author`, `--search`; `-c` on `gh issue view`; `--language`, `--owner`, `--extension`, `--filename`, `--match` on `gh search code`);
 - `gh api <path>` (never `graphql`) with `--paginate`, `--slurp`, `-i`, `--silent`, `--verbose`, `-q`, `-t`, `--cache`, `-p`: a GET to GitHub, so nothing is written.
 
+## Collecting from a source's API
+
+`crew research <id> collect <source> <query>` sends one search query to one source's API, and the engine writes the answer to `research/collected/<n>-<source>.json` in the item's folder. You get the path back. Read that file, and cite the source's own page or record, not the file.
+
+| Source | Host |
+| :- | :- |
+| `hn` | `hn.algolia.com` |
+| `arxiv` | `export.arxiv.org` (one request every three seconds) |
+| `crossref` | `api.crossref.org` |
+| `openalex` | `api.openalex.org` (uses `OPENALEX_API_KEY` if it is set) |
+| `endoflife` | `endoflife.date` (the query is one product slug) |
+| `wayback` | `archive.org` |
+
+Each word of the query must be a word of the item's request, and the query may hold only letters, digits, spaces, `-` and `.`. Write the command with no option, and quote the query as one word. A word the request does not hold is refused: say in your answer which words you would send, and the session asks the user. The command runs on the active item, in understand or in a research item's research phase.
+
 ## Sites whose terms forbid automated reading
 
 Trustpilot, LinkedIn and Reddit (`trustpilot.com`, `linkedin.com`, `reddit.com`, their content domains `trustpilot.net`, `licdn.com`, `lnkd.in`, `redd.it`, `redditmedia.com`, `redditstatic.com`, `reddituploads.com`, and every subdomain) forbid automated reading in their terms. No fetch reaches them, yours, the session's or the engine's verify: the crew's hook denies it. A person reads such a page, or it is read through its API with a key, or it is left out, and your `## Coverage` says which: `- <source> · by hand|through its API|left out by its terms · <why>`. Never ask the session to fetch one for you.

@@ -624,6 +624,8 @@ function userOnlyCommand(
     unreadable(verb) ||
     ((verb === "profile" || verb === "policy") && unreadable(second)) ||
     verb === "skip" ||
+    // A collect that sends words beyond the request goes on the user's yes (item 2026-12-03-001).
+    (verb === "research" && third === "collect" && parsed.flags.agreed !== undefined) ||
     // A person's yes or no to an install is recorded by a person alone (ADR 0025).
     (verb === "sources" && recordsSources(parsed)) ||
     verb === "approve" ||

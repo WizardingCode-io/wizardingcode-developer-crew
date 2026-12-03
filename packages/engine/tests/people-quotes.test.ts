@@ -143,6 +143,7 @@ test("2026-12-02-006 AC-11: the plan writes the item's .gitignore, git lists non
     "evidence-map.json",
     "conclave/researcher*",
     "review/research/ledger.md",
+    "research/collected/",
     "",
   ]);
   for (const f of ["answer.md", "evidence-map.json", "conclave/researcher.md"])

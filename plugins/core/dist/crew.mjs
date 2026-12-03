@@ -20305,6 +20305,117 @@ function installedPlugin(record, plugin, scope, root) {
   return { version, commit: gitCommitSha };
 }
 
+// packages/engine/src/collect.ts
+var enc = encodeURIComponent;
+var COLLECT_SOURCES = [
+  {
+    name: "hn",
+    host: "hn.algolia.com",
+    url: (q) => `https://hn.algolia.com/api/v1/search?query=${enc(q)}`
+  },
+  {
+    name: "arxiv",
+    host: "export.arxiv.org",
+    url: (q) => `https://export.arxiv.org/api/query?search_query=${enc(q.split(/\s+/).filter(Boolean).map((w) => `all:${w}`).join(" AND "))}`,
+    paceSeconds: 3
+  },
+  {
+    name: "crossref",
+    host: "api.crossref.org",
+    url: (q) => `https://api.crossref.org/works?query=${enc(q)}`
+  },
+  {
+    name: "openalex",
+    host: "api.openalex.org",
+    url: (q) => `https://api.openalex.org/works?search=${enc(q)}`,
+    key: "OPENALEX_API_KEY"
+  },
+  {
+    name: "endoflife",
+    host: "endoflife.date",
+    url: (q) => `https://endoflife.date/api/v1/products/${enc(q)}`
+  },
+  {
+    name: "wayback",
+    host: "archive.org",
+    url: (q) => `https://archive.org/wayback/available?url=${enc(q)}`
+  }
+];
+var COLLECT_NAMES = COLLECT_SOURCES.map((s) => s.name);
+var COLLECT_MAX_BYTES = 2 * 1024 * 1024;
+var COLLECT_TIMEOUT_MS = 15000;
+var ALLOWED = /^[\p{L}\p{N} .-]+$/u;
+var SLUG = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
+var piecesOf = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+function collectRequest(name, query, env) {
+  const source = COLLECT_SOURCES.find((s) => s.name === name);
+  if (!source)
+    return {
+      ok: false,
+      reason: `no collect source ${name}: the sources are ${COLLECT_NAMES.join(", ")}`
+    };
+  if (name === "endoflife" && !SLUG.test(query))
+    return {
+      ok: false,
+      reason: "an endoflife query is one product slug: letters and digits joined by . _ or -"
+    };
+  const headers = {};
+  const key = source.key ? env[source.key] : undefined;
+  if (key)
+    headers.authorization = `Bearer ${key}`;
+  return { ok: true, source, url: source.url(query.trim()), headers };
+}
+function queryCharRefusal(query) {
+  return query.trim() && ALLOWED.test(query) ? null : "a collect query holds only letters, digits, spaces, - and .";
+}
+function piecesOutside(query, request) {
+  const known = new Set(piecesOf(request));
+  return [...new Set(piecesOf(query).filter((p) => !known.has(p)))];
+}
+async function collectFetch(url, headers, doFetch = fetch) {
+  let res;
+  try {
+    res = await doFetch(url, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(COLLECT_TIMEOUT_MS)
+    });
+  } catch (e) {
+    return { ok: false, reason: `the request failed: ${e.message}` };
+  }
+  if (res.status >= 300 && res.status < 400)
+    return {
+      ok: false,
+      reason: `the source answered a redirect (${res.status}); no redirect is followed off its host`
+    };
+  if (res.status < 200 || res.status >= 300)
+    return { ok: false, reason: `the source answered ${res.status}` };
+  const reader = res.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  if (reader) {
+    for (;; ) {
+      const { done, value } = await reader.read();
+      if (done)
+        break;
+      size += value.byteLength;
+      if (size > COLLECT_MAX_BYTES) {
+        await reader.cancel();
+        return { ok: false, reason: "the answer is over 2 MiB; nothing is kept" };
+      }
+      chunks.push(value);
+    }
+  }
+  const body = new TextDecoder().decode(Buffer.concat(chunks));
+  return {
+    ok: true,
+    status: res.status,
+    contentType: (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "",
+    body
+  };
+}
+
 // packages/engine/src/config.ts
 import { join as join63 } from "node:path";
 var DEFAULT_CONFIG = { mode: "partner", decisions: { log: true } };
@@ -22590,7 +22701,7 @@ function powershellAsPosix(command) {
 }
 
 // packages/engine/src/hooks/researcher-bash.ts
-var RESEARCHER_REFUSAL = "the researcher runs one read-only command: git log, gh release list|view, gh issue list|view, gh search code|issues, gh api <path> (GET); a command that writes is not run";
+var RESEARCHER_REFUSAL = "the researcher runs one read-only command: git log, gh release list|view, gh issue list|view, gh search code|issues, gh api <path> (GET), or crew research <id> collect <source> <query> with no option; a command that writes is not run";
 var UNSAFE = /[;&|<>`$(){}\\\n\r]/;
 var NUL = String.fromCharCode(0);
 var GH_READ = {
@@ -22737,6 +22848,8 @@ function researcherCommandRefusal(command) {
   const words = wordsOf2(command.trim());
   if (!words || !words.length)
     return RESEARCHER_REFUSAL;
+  if (words[0] === "crew" && words[1] === "research" && words[3] === "collect")
+    return words.length === 6 && words.every((w) => !w.startsWith("-")) ? null : RESEARCHER_REFUSAL;
   for (const shape of SHAPES2) {
     if (!shape.words.every((w, i) => words[i] === w))
       continue;
@@ -23647,7 +23760,7 @@ function userOnlyCommand(args) {
   const presence = verb === "question" && third === "add";
   const unreadable = (word) => word !== undefined && UNREADABLE_VERB.test(word);
   const bulkPolicy = verb === "projects" && (parsed.positional.slice(1).some(unreadable) || (second === "standingE2eSkip" || second === "update") && parsed.flags["dry-run"] !== true);
-  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined || third === "read-by-hand") || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
+  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "research" && third === "collect" && parsed.flags.agreed !== undefined || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined || third === "read-by-hand") || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
   if (!userOnly && !presence)
     return null;
   return {
@@ -26875,7 +26988,8 @@ var QUOTE_FILES = [
   "answer.md",
   "evidence-map.json",
   "conclave/researcher*",
-  "review/research/ledger.md"
+  "review/research/ledger.md",
+  "research/collected/"
 ];
 var QUOTE_GITIGNORE = [
   "# Written by crew: a people-kind research item's quotes stay out of git.",
@@ -28964,7 +29078,7 @@ var KNOWN_FLAGS = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file", "kind", "depth", "mode", "reason"],
+  research: ["file", "kind", "depth", "mode", "reason", "agreed"],
   mail: [
     "to",
     "type",
@@ -31119,7 +31233,7 @@ ${notes.join(`
 }
 var countOf = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 async function researchCommand(env, parsed, args, io) {
-  const usage = "usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep]";
+  const usage = 'usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep] | crew research <id> collect <source> "<query>"';
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened))
     return opened;
@@ -31133,6 +31247,8 @@ async function researchCommand(env, parsed, args, io) {
     return skipUnderstand(env, opened.work, parsed);
   if (args[1] === "read-by-hand")
     return readByHand(env, opened.work, parsed, args[2]);
+  if (args[1] === "collect")
+    return collect2(env, opened.work, parsed, args, io);
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
@@ -31320,6 +31436,73 @@ function readByHand(env, work, parsed, factId) {
   return ok(`${factId} read by hand: ${reason} ${decisionText(env.policy, decision)}`, {
     readByHand: factId
   });
+}
+async function collect2(env, work, parsed, args, io) {
+  const [, , name, query] = args;
+  if (!name || query === undefined)
+    return refuse(`usage: crew research <id> collect <${COLLECT_NAMES.join("|")}> "<query>" [--agreed "<who agreed, and to what>"]`);
+  if (activeWork(env.paths)?.work?.id !== work.id)
+    return refuse(`${work.id} is not the active item: a collect sends only the active item's words`);
+  if (work.phase !== "understand" && work.phase !== "research")
+    return refuse(`${work.id} is in ${work.phase}: a collect runs in the understand phase or a research item's research phase`);
+  const agreed = typeof parsed.flags.agreed === "string" ? parsed.flags.agreed.trim() : undefined;
+  if (parsed.flags.agreed !== undefined && !agreed)
+    return refuse('--agreed takes "<who agreed, and to what>"');
+  const chars = queryCharRefusal(query);
+  if (chars)
+    return refuse(chars);
+  const pieces = piecesOutside(query, work.input);
+  const outside = pieces.length ? pieces : null;
+  if (outside && !agreed)
+    return refuse(`the query holds words that are not in the item's request: ${outside.join(", ")}; the user agrees to send them with --agreed "<who agreed, and to what>"`);
+  const built = collectRequest(name, query, io.env);
+  if (!built.ok)
+    return refuse(built.reason);
+  const pace = built.source.paceSeconds;
+  if (pace) {
+    const last = (work.collected ?? []).filter((c) => c.source === name).map((c) => Date.parse(c.at)).filter((t) => !Number.isNaN(t)).sort((a, b) => b - a)[0];
+    const left = last === undefined ? 0 : pace * 1000 - (Date.now() - last);
+    if (left > 0)
+      return refuse(`${name} takes one request every ${pace} seconds: wait ${Math.ceil(left / 1000)} s`);
+  }
+  const widened = outside !== null && agreed !== undefined;
+  if (widened && parsed.flags.mode !== undefined)
+    return refuse("words beyond the request are sent on a person's word alone: no --mode");
+  const decision = widened ? decisionFlag(parsed, env.policy) : undefined;
+  if (decision !== undefined && isOutcome(decision))
+    return decision;
+  if (decision !== undefined)
+    decide(env, work.id, {
+      at: nowIso(),
+      kind: "research",
+      text: `collect ${name} "${query}" sent with words beyond the request: ${agreed}`,
+      by: whoDecides(decision)
+    });
+  const fetched = await collectFetch(built.url, built.headers);
+  if (!fetched.ok)
+    return refuse(`${name}: ${fetched.reason}; nothing written`);
+  const at = nowIso();
+  const n = (work.collected ?? []).length + 1;
+  const file = `research/collected/${n}-${name}.json`;
+  const dir = workDir(env.paths, work.id);
+  if (readsPeople(work.researchPlan?.kind))
+    keepQuotesOutOfGit(env.paths, dir);
+  writeProtectedJson(env.paths, join82(dir, file), {
+    source: name,
+    host: built.source.host,
+    query,
+    url: built.url,
+    status: fetched.status,
+    contentType: fetched.contentType,
+    at,
+    body: fetched.body
+  });
+  work.collected = [
+    ...work.collected ?? [],
+    { source: name, query, file, at, ...widened ? { agreed } : {} }
+  ];
+  saveWork(env.paths, work);
+  return ok(`${name}: ${built.source.host} answered ${fetched.status}; written to ${file}${decision !== undefined ? ` ${decisionText(env.policy, decision)}` : ""}`, { collected: file });
 }
 function skipUnderstand(env, work, parsed) {
   const kind = kindOfItem(work);

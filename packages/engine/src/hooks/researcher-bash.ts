@@ -6,7 +6,7 @@
 // escape or line break denies, so no second program is reached.
 
 export const RESEARCHER_REFUSAL =
-  "the researcher runs one read-only command: git log, gh release list|view, gh issue list|view, gh search code|issues, gh api <path> (GET); a command that writes is not run";
+  "the researcher runs one read-only command: git log, gh release list|view, gh issue list|view, gh search code|issues, gh api <path> (GET), or crew research <id> collect <source> <query> with no option; a command that writes is not run";
 
 /** Characters that would make the line more than one simple command, or escape a word. */
 const UNSAFE = /[;&|<>`$(){}\\\n\r]/;
@@ -159,6 +159,11 @@ export function researcherCommandRefusal(command: string): string | null {
   if (UNSAFE.test(command) || command.includes(NUL)) return RESEARCHER_REFUSAL;
   const words = wordsOf(command.trim());
   if (!words || !words.length) return RESEARCHER_REFUSAL;
+  // A collect (item 2026-12-03-001): the engine sends the query, confined to the source's host and the
+  // request's words. Only the plugin's `crew` on PATH, never `node <path>/crew.mjs`, which a repository
+  // could hold; and no option at all, so `--agreed` (the user's) and `--mode` never pass.
+  if (words[0] === "crew" && words[1] === "research" && words[3] === "collect")
+    return words.length === 6 && words.every((w) => !w.startsWith("-")) ? null : RESEARCHER_REFUSAL;
   for (const shape of SHAPES) {
     if (!shape.words.every((w, i) => words[i] === w)) continue;
     const rest = words.slice(shape.words.length);

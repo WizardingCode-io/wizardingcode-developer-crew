@@ -854,6 +854,8 @@ export interface WorkItem {
   abandoned?: { at: string; reason: string; by: Decision };
   /** Facts a person read by hand (item 2026-12-02-007, finding 256): no quote and no source, the researcher file's hash binds them. */
   readByHand?: { fact: string; researcherHash: string; reason: string; at: string; by: Decision }[];
+  /** The queries a collect sent (item 2026-12-03-001): the source, the query, the file in the item, and the user's agreement to new words. */
+  collected?: { source: string; query: string; file: string; at: string; agreed?: string }[];
   /** Set when the item started beside other open items with uncommitted changes. Absent before 0.1.7. */
   sharedCheckout?: SharedCheckout;
   /** The gap round's decisions only the user can make, and their answers. Absent before 0.2.0. */

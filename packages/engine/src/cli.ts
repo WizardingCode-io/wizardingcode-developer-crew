@@ -45,6 +45,13 @@ import {
   validateAnswers,
 } from "./classify.ts";
 import { claudeConfigFolder } from "./claude-plugins.ts";
+import {
+  COLLECT_NAMES,
+  collectFetch,
+  collectRequest,
+  piecesOutside,
+  queryCharRefusal,
+} from "./collect.ts";
 import { loadConfig, saveConfig, setConfigValue } from "./config.ts";
 import { continuationsView, isEngineEntry } from "./continuations.ts";
 import {
@@ -675,7 +682,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   workspace: ["file"],
   question: ["channel", "ref", "mode"],
   analyse: ["paths"],
-  research: ["file", "kind", "depth", "mode", "reason"],
+  research: ["file", "kind", "depth", "mode", "reason", "agreed"],
   mail: [
     "to",
     "type",
@@ -3883,7 +3890,7 @@ async function researchCommand(
   io: CliIo,
 ): Promise<Outcome> {
   const usage =
-    "usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep]";
+    'usage: crew research <id> verify [--file <path>] | crew research <id> check | crew research <id> plan --kind <kind> [--depth quick|normal|deep] | crew research <id> collect <source> "<query>"';
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened)) return opened;
   // A people-kind research item's quote files stay out of git before verify or check reads them
@@ -3898,6 +3905,7 @@ async function researchCommand(
   if (args[1] === "plan") return researchPlan(env, opened.work, parsed);
   if (args[1] === "skip-understand") return skipUnderstand(env, opened.work, parsed);
   if (args[1] === "read-by-hand") return readByHand(env, opened.work, parsed, args[2]);
+  if (args[1] === "collect") return collect(env, opened.work, parsed, args, io);
   if (args[1] !== "verify") return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
   const file =
@@ -4142,6 +4150,100 @@ function readByHand(env: Env, work: WorkItem, parsed: Parsed, factId: string | u
   return ok(`${factId} read by hand: ${reason} ${decisionText(env.policy, decision)}`, {
     readByHand: factId,
   });
+}
+
+/**
+ * `crew research <id> collect <source> "<query>" [--agreed "<who agreed, and to what>"]` (item
+ * 2026-12-03-001): one query to one declared source (`collect.ts`), on the checkout's active item in
+ * its understand or research phase; only the request's own pieces leave the machine unless the user
+ * agrees, and the answer is written in the item's folder. Nothing is sent or written on a refusal.
+ */
+async function collect(
+  env: Env,
+  work: WorkItem,
+  parsed: Parsed,
+  args: string[],
+  io: CliIo,
+): Promise<Outcome> {
+  const [, , name, query] = args;
+  if (!name || query === undefined)
+    return refuse(
+      `usage: crew research <id> collect <${COLLECT_NAMES.join("|")}> "<query>" [--agreed "<who agreed, and to what>"]`,
+    );
+  if (activeWork(env.paths)?.work?.id !== work.id)
+    return refuse(
+      `${work.id} is not the active item: a collect sends only the active item's words`,
+    );
+  if (work.phase !== "understand" && work.phase !== "research")
+    return refuse(
+      `${work.id} is in ${work.phase}: a collect runs in the understand phase or a research item's research phase`,
+    );
+  const agreed = typeof parsed.flags.agreed === "string" ? parsed.flags.agreed.trim() : undefined;
+  if (parsed.flags.agreed !== undefined && !agreed)
+    return refuse('--agreed takes "<who agreed, and to what>"');
+  const chars = queryCharRefusal(query);
+  if (chars) return refuse(chars);
+  const pieces = piecesOutside(query, work.input);
+  const outside = pieces.length ? pieces : null;
+  if (outside && !agreed)
+    return refuse(
+      `the query holds words that are not in the item's request: ${outside.join(", ")}; the user agrees to send them with --agreed "<who agreed, and to what>"`,
+    );
+  const built = collectRequest(name, query, io.env);
+  if (!built.ok) return refuse(built.reason);
+  const pace = built.source.paceSeconds;
+  if (pace) {
+    const last = (work.collected ?? [])
+      .filter((c) => c.source === name)
+      .map((c) => Date.parse(c.at))
+      .filter((t) => !Number.isNaN(t))
+      .sort((a, b) => b - a)[0];
+    const left = last === undefined ? 0 : pace * 1000 - (Date.now() - last);
+    if (left > 0)
+      return refuse(
+        `${name} takes one request every ${pace} seconds: wait ${Math.ceil(left / 1000)} s`,
+      );
+  }
+  // Words beyond the request leave on a person's word alone (the security lead's delivery return):
+  // no --mode, and the decision is in the register before the request goes, whatever it answers.
+  const widened = outside !== null && agreed !== undefined;
+  if (widened && parsed.flags.mode !== undefined)
+    return refuse("words beyond the request are sent on a person's word alone: no --mode");
+  const decision = widened ? decisionFlag(parsed, env.policy) : undefined;
+  if (decision !== undefined && isOutcome(decision)) return decision;
+  if (decision !== undefined)
+    decide(env, work.id, {
+      at: nowIso(),
+      kind: "research",
+      text: `collect ${name} "${query}" sent with words beyond the request: ${agreed}`,
+      by: whoDecides(decision),
+    });
+  const fetched = await collectFetch(built.url, built.headers);
+  if (!fetched.ok) return refuse(`${name}: ${fetched.reason}; nothing written`);
+  const at = nowIso();
+  const n = (work.collected ?? []).length + 1;
+  const file = `research/collected/${n}-${name}.json`;
+  const dir = workDir(env.paths, work.id);
+  if (readsPeople(work.researchPlan?.kind)) keepQuotesOutOfGit(env.paths, dir);
+  writeProtectedJson(env.paths, join(dir, file), {
+    source: name,
+    host: built.source.host,
+    query,
+    url: built.url,
+    status: fetched.status,
+    contentType: fetched.contentType,
+    at,
+    body: fetched.body,
+  });
+  work.collected = [
+    ...(work.collected ?? []),
+    { source: name, query, file, at, ...(widened ? { agreed } : {}) },
+  ];
+  saveWork(env.paths, work);
+  return ok(
+    `${name}: ${built.source.host} answered ${fetched.status}; written to ${file}${decision !== undefined ? ` ${decisionText(env.policy, decision)}` : ""}`,
+    { collected: file },
+  );
 }
 
 /**
