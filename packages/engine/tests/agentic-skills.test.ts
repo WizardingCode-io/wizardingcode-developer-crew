@@ -40,7 +40,9 @@ const TOOL = "packs/agentic-os/checklists/tool.md";
 const PROMPT = "packs/agentic-os/checklists/prompt.md";
 const KNOWLEDGE = "packs/agentic-os/knowledge/agentic.md";
 const JOURNEY = "plugins/core/skills/wizardingcode-journey/SKILL.md";
-const QUOTABLE = [AGENT, TOOL, PROMPT, KNOWLEDGE, JOURNEY, DECLARATION];
+/** 2026-12-03-008: ADR 0029, the user's decisions on a client project's eval, is the seventh. */
+const EVAL_ADR = "docs/adr/0029-the-right-decision-repeated-in-a-client-project.md";
+const QUOTABLE = [AGENT, TOOL, PROMPT, KNOWLEDGE, JOURNEY, DECLARATION, EVAL_ADR];
 
 const ROUTING = "wizardingcode-agentic-routing-measurement";
 const AGENTS = "wizardingcode-agentic-agents-tools-prompts";
@@ -447,9 +449,9 @@ test(`${ITEM} AC-11: each skill that holds subjects quotes the crew's files, car
       expect({ where, cells: row.length }).toEqual({ where, cells: 3 });
       expect({ where, rule: (row[0] ?? "").length > 0 }).toEqual({ where, rule: true });
       const file = /^`([^`]+)`$/.exec(row[1] ?? "")?.[1] ?? "";
-      expect({ where, file: QUOTABLE.includes(file) ? "one of the six" : file }).toEqual({
+      expect({ where, file: QUOTABLE.includes(file) ? "one of the seven" : file }).toEqual({
         where,
-        file: "one of the six",
+        file: "one of the seven",
       });
       expect({ where, exists: existsSync(join(ROOT, file)) }).toEqual({ where, exists: true });
       const words = thirds[at] ?? "";
