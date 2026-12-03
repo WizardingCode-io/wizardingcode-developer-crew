@@ -31,6 +31,8 @@ const RULE = "| :- | :- | :- | :- |";
 const NOT_TOLD =
   // 2026-11-24-002: a line under a ready row says it where a manifest or a file can.
   "not told: whether this project uses the tool or the service of a held row, and of a ready row save where the line under it says; the heading over a row says when it applies";
+/** 2026-12-03-007: the line of the tests' ready row as the session runs it (ADR 0028). */
+const SKILLS_RUN = "    runs: DISABLE_TELEMETRY=1 npx skills add a/b";
 const NO_ENTRY = "  project: not told, nothing in a manifest or a file shows what this row is for";
 const NO_PROJECT =
   "this folder is in no project (no .git at or above it, no .crew in it): nothing was read of it";
@@ -45,7 +47,7 @@ const OWED = "its row says what is still owed or to be checked before it enters"
 const OTHER_TEAM = "another team's declaration holds a row at its page";
 const heldLine = (reason: string) => `  install: held, ${reason}`;
 const SKILLS_NOTE =
-  "    npx skills add: downloads and runs the npm package `skills` first, which the row does not say is its publisher's";
+  "    npx skills add: downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)";
 const noRow = (team: string) =>
   `no row of this project is read at that page: crew sources ${team} --project prints the rows and their pages`;
 const MORE =
@@ -240,6 +242,7 @@ test(`${ITEM} AC-11: a heading of two hashes, a table of another header, an esca
     row("Red[0m", "https://a.test/one", READY),
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     NO_ENTRY,
     "Three hashes:",
     row("Hosted", "https://a.test/two", READY, "a server, hosted"),
@@ -558,9 +561,10 @@ test(`${ITEM} AC-14: a ready row of any team is recorded by its page, and the re
     "    version: not told, the row's lines install no Claude Code plugin",
     NO_ENTRY,
   ]);
-  expect(before.slice(before.indexOf(mine) + 1, before.indexOf(mine) + 4)).toEqual([
+  expect(before.slice(before.indexOf(mine) + 1, before.indexOf(mine) + 5)).toEqual([
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     NO_ENTRY,
   ]);
   // Another team's row at the same page is not shown the entry.

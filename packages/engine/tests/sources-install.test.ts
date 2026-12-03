@@ -38,7 +38,7 @@ const NOTES: Record<string, string> = {
     "runs Boost's installer in the project; it may add Laravel Herd's server, a held row: that part is declined",
   "vendor/bin/mate": "runs the project's own Mate binary",
   "npx skills add":
-    "downloads and runs the npm package `skills` first, which the row does not say is its publisher's",
+    "downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
   "npx --no-install drizzle-kit skills": "runs the project's own drizzle-kit",
   "uvx library-skills install":
     "downloads and runs the PyPI package `library-skills` first, which the row does not say is its publisher's",
@@ -54,6 +54,13 @@ const noteOf = (form: string) => {
 const ready = (...forms: string[]): RowInstall => ({
   state: "ready",
   forms: forms.map((form) => ({ form, note: noteOf(form) })),
+});
+/** 2026-12-03-007: a ready row of `npx skills add` lines, each run with its carrier's telemetry off (ADR 0028). */
+const SKILLS = "npx skills add";
+const skillsReady = (...lines: string[]): RowInstall => ({
+  state: "ready",
+  forms: [{ form: SKILLS, note: noteOf(SKILLS), quiet: "DISABLE_TELEMETRY=1" }],
+  runs: lines.map((line) => `DISABLE_TELEMETRY=1 ${line}`),
 });
 const held = (reason: string): RowInstall => ({ state: "held", reason });
 /** 2026-11-28-001: the forms of the two lines typed at the prompt, with their own notes. */
@@ -194,9 +201,9 @@ test(`${ITEM} AC-10: a made row is ready only where no condition holds it, each 
       is: held(NOT_STABLE),
     });
   }
-  expect(state("`npx skills add @next/mdx`")).toEqual(ready("npx skills add"));
-  expect(state("`npx skills add x@nextgen`")).toEqual(ready("npx skills add"));
-  expect(state("`npx skills add @rc`")).toEqual(ready("npx skills add"));
+  expect(state("`npx skills add @next/mdx`")).toEqual(skillsReady("npx skills add @next/mdx"));
+  expect(state("`npx skills add x@nextgen`")).toEqual(skillsReady("npx skills add x@nextgen"));
+  expect(state("`npx skills add @rc`")).toEqual(skillsReady("npx skills add @rc"));
   // Order 3: an address in a line, or the word in the second cell; an address elsewhere holds nothing.
   for (const address of ["http://a.test/mcp", "https://a.test/mcp"])
     expect({ address, is: state(`\`claude plugin install x ${address}\``) }).toEqual({
@@ -272,7 +279,10 @@ test(`${ITEM} AC-10: a made row is ready only where no condition holds it, each 
   };
   expect(Object.keys(lineOf)).toEqual(Object.keys(NOTES));
   for (const [form, text] of Object.entries(lineOf)) {
-    expect({ form, is: state(`\`${text}\``) }).toEqual({ form, is: ready(form) });
+    expect({ form, is: state(`\`${text}\``) }).toEqual({
+      form,
+      is: form === SKILLS ? skillsReady(text) : ready(form),
+    });
     expect(installLines(ready(form))).toEqual(readyLines(form));
   }
   // Where two conditions hold, the lower order decides.
@@ -329,13 +339,16 @@ test(`${ITEM} AC-11: the seventeen rows of the backend's declaration take the st
     ["Laravel Herd's", held(A_VALUE)],
     ["Symfony AI Mat", ready("composer require", "vendor/bin/mate")],
     ["API Platform's", promptReady("api-platform/skillset", "api-platform@api-platform-skillset")],
-    ["WordPress Agen", ready("npx skills add")],
+    [
+      "WordPress Agen",
+      skillsReady("npx skills add WordPress/agent-skills --skill wp-plugin-development"),
+    ],
     ["WordPress MCP ", held(NO_COMMAND)],
     ["Drizzle Kit's ", held(NOT_STABLE)],
     ["Drizzle's skil", ready("npx --no-install drizzle-kit skills")],
     ["Prisma's MCP s", held(HOSTED)],
-    ["Prisma's skill", ready("npx skills add")],
-    ["Deno's skills.", ready("npx skills add")],
+    ["Prisma's skill", skillsReady("npx skills add prisma/skills")],
+    ["Deno's skills.", skillsReady("npx skills add denoland/skills")],
     ["FastAPI's skil", ready("uvx library-skills install")],
     ["Litestar's ski", plugin],
     ["Astral's plugi", promptReady("astral-sh/agent-plugins", "astral@astral-sh")],

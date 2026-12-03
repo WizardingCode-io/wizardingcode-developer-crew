@@ -37,7 +37,9 @@ const offer = (team: string, page: string) =>
 const consentedOn = (day: string) =>
   `    hosted: consented on ${day}; what a session asks of this server leaves the machine`;
 const SKILLS_NOTE =
-  "    npx skills add: downloads and runs the npm package `skills` first, which the row does not say is its publisher's";
+  "    npx skills add: downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)";
+/** 2026-12-03-007: the line of the tests' ready row as the session runs it (ADR 0028). */
+const SKILLS_RUN = "    runs: DISABLE_TELEMETRY=1 npx skills add a/b";
 const NO_ENTRY = "  project: not told, nothing in a manifest or a file shows what this row is for";
 const AT = "2026-11-26T10:00:00.000Z";
 const LATER = "2026-11-27T10:00:00.000Z";
@@ -190,6 +192,7 @@ test(`${ITEM} AC-8: a consent of the row's own team lifts the hosted hold and no
   expect(under(lifted, "| Hosted one |")).toEqual([
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     consentedOn("2026-11-26"),
     NO_ENTRY,
   ]);
@@ -199,6 +202,7 @@ test(`${ITEM} AC-8: a consent of the row's own team lifts the hosted hold and no
   expect(under(form(only, "qa", alone), "| Plain |")).toEqual([
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     NO_ENTRY,
   ]);
   // An install whose lines are the row's prints as an installed row does.
@@ -267,6 +271,7 @@ test(`${ITEM} AC-8: the backend's form lifts its own row by a consent, and never
   expect(under(form(root, "backend", cwd), "| PHP |")).toEqual([
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     consentedOn("2026-11-26"),
   ]);
   // An error service is no row of the form's, and an entry at its page changes nothing.
@@ -320,6 +325,7 @@ test(`${ITEM} AC-9: each team's row takes its own consent, and a lifted row is r
     expect(under(form(root, team, cwd), name)).toEqual([
       "  install: ready",
       SKILLS_NOTE,
+      SKILLS_RUN,
       consentedOn("2026-11-26"),
       NO_ENTRY,
     ]);
@@ -328,6 +334,7 @@ test(`${ITEM} AC-9: each team's row takes its own consent, and a lifted row is r
   expect(under(form(root, "qa", cwd), "| Ready by itself |")).toEqual([
     "  install: ready",
     SKILLS_NOTE,
+    SKILLS_RUN,
     NO_ENTRY,
   ]);
   expect(counts(form(root, "qa", cwd))).toBe("ready: 2 rows; held: 0 rows");

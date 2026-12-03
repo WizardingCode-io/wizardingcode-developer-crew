@@ -201,6 +201,8 @@ export type RowMark = "framework" | "tool" | "by stack" | "not this project's" |
 export interface InstallForm {
   form: string;
   note: string;
+  /** The words put before a line of the form so that its carrier sends no telemetry (ADR 0028). */
+  quiet?: string;
 }
 
 /** Whether a row may be installed by a session, as the engine reads it from the row's own cells (ADR 0025). */
@@ -208,7 +210,7 @@ export type RowInstall =
   | {
       state: "ready";
       forms: InstallForm[];
-      /** Where a line of the row is typed at the prompt: every line of the row as the session runs it, in the row's order. */
+      /** Where a line of the row is not run as its page gives it: every line of the row as the session runs it, in the row's order. */
       runs?: string[];
     }
   | { state: "in the project already" }
@@ -244,7 +246,8 @@ export const INSTALL_FORMS: readonly InstallForm[] = [
   { form: "vendor/bin/mate", note: "runs the project's own Mate binary" },
   {
     form: "npx skills add",
-    note: "downloads and runs the npm package `skills` first, which the row does not say is its publisher's",
+    note: "downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
+    quiet: "DISABLE_TELEMETRY=1",
   },
   { form: "npx --no-install drizzle-kit skills", note: "runs the project's own drizzle-kit" },
   {
@@ -614,6 +617,17 @@ function requiresShown(line: string, stack: string, shown: ReadonlySet<string>):
 }
 
 /**
+ * A ready line as the session runs it: a browser server's with the project's origin filled in, one
+ * typed at the prompt as its command-line form, one of a form with `quiet` after those words, any
+ * other as its page gives it.
+ */
+function runOf(line: string, origin: string | undefined): string {
+  if (origin !== undefined && browserServer(line)) return line.replace(ORIGIN_WORD, origin);
+  const quiet = formOf(line)?.quiet;
+  return promptLine(line)?.runs ?? (quiet === undefined ? line : `${quiet} ${line}`);
+}
+
+/**
  * The state of a row of the per-stack table, from its own cells and the ids of `TOOLS` that the
  * project's targets of the row's stack show: held with the reason of the first order that holds,
  * in the project already, or ready with the forms of its lines, each once, in their order.
@@ -644,13 +658,11 @@ export function rowInstall(
   const stack = STACK_OF.get(cells[0] ?? "");
   if (stack !== undefined && lines.some((line) => requiresShown(line, stack, shown)))
     return { state: "in the project already" };
-  if ("origin" in bound && browser) {
-    const { origin } = bound;
-    const runs = (line: string) => (browserServer(line) ? line.replace(ORIGIN_WORD, origin) : line);
-    return { state: "ready", forms, runs: lines.map(runs) };
-  }
-  if (!lines.some((line) => promptLine(line) !== undefined)) return { state: "ready", forms };
-  return { state: "ready", forms, runs: lines.map((line) => promptLine(line)?.runs ?? line) };
+  const origin = "origin" in bound && browser ? bound.origin : undefined;
+  const runs = lines.map((line) => runOf(line, origin));
+  return runs.every((run, at) => run === lines[at])
+    ? { state: "ready", forms }
+    : { state: "ready", forms, runs };
 }
 
 /** The lines printed after a row for its state: the engine's own words alone. */

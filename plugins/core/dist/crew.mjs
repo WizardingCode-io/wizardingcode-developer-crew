@@ -28274,7 +28274,8 @@ var INSTALL_FORMS = [
   { form: "vendor/bin/mate", note: "runs the project's own Mate binary" },
   {
     form: "npx skills add",
-    note: "downloads and runs the npm package `skills` first, which the row does not say is its publisher's"
+    note: "downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
+    quiet: "DISABLE_TELEMETRY=1"
   },
   { form: "npx --no-install drizzle-kit skills", note: "runs the project's own drizzle-kit" },
   {
@@ -28557,6 +28558,12 @@ function requiresShown(line, stack, shown) {
   const required = words.find((word) => !word.startsWith("-"));
   return TOOLS.some((tool) => shown.has(tool.id) && onlyPackageOf(tool, stack) === required);
 }
+function runOf(line, origin) {
+  if (origin !== undefined && browserServer(line))
+    return line.replace(ORIGIN_WORD, origin);
+  const quiet = formOf(line)?.quiet;
+  return promptLine(line)?.runs ?? (quiet === undefined ? line : `${quiet} ${line}`);
+}
 function rowInstall(cells, shown, hostedLifted = false, bound = NO_BOUND) {
   const lines = installSpans(cells);
   const reason = holdOf(cells, lines, hostedLifted);
@@ -28577,14 +28584,9 @@ function rowInstall(cells, shown, hostedLifted = false, bound = NO_BOUND) {
   const stack = STACK_OF.get(cells[0] ?? "");
   if (stack !== undefined && lines.some((line) => requiresShown(line, stack, shown)))
     return { state: "in the project already" };
-  if ("origin" in bound && browser) {
-    const { origin } = bound;
-    const runs = (line) => browserServer(line) ? line.replace(ORIGIN_WORD, origin) : line;
-    return { state: "ready", forms, runs: lines.map(runs) };
-  }
-  if (!lines.some((line) => promptLine(line) !== undefined))
-    return { state: "ready", forms };
-  return { state: "ready", forms, runs: lines.map((line) => promptLine(line)?.runs ?? line) };
+  const origin = "origin" in bound && browser ? bound.origin : undefined;
+  const runs = lines.map((line) => runOf(line, origin));
+  return runs.every((run, at) => run === lines[at]) ? { state: "ready", forms } : { state: "ready", forms, runs };
 }
 function installLines(install) {
   if (install.state === "held")
