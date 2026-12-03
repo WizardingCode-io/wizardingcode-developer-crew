@@ -249,3 +249,15 @@ The item that builds this definition settles each of these:
 - The eleven skills of the team's own: a later item writes them, with a row in the sources ledger (`docs/sources/ledger.json`) for Mozilla's plugin and for the article wherever a skill takes a rule from them.
 - What stays of the tools the research found changed: Atlas's paid `migrate lint`, reladiff in data-diff's place, the dbt names.
 - The ETL team itself: its members beyond `review-data`, when it sits beyond a data migration, and whether the eight subjects the data gate does not ask about enter the rubric.
+
+### Re-read on 2026-12-03 (item 2026-12-03-006)
+
+The servers this section holds until a reading switch or a command is shown were read again on 2026-12-03.
+- **Confluent, managed.** Its page, which section 6 lists as not opened on 2026-11-15 and which was read on 2026-12-03: "Most managed MCP server tools are read-only." and "A few tools can restart a connector, update a connector's configuration, or create or delete a Flink SQL statement." It now gives `claude mcp add --transport http --client-id claude-cli confluent-mcp-global "https://api.confluent.cloud/mcp/v1"`, and no form carries a read-only switch.
+- **Looker, managed.** Its page, which section 6 lists as not opened on 2026-11-15, names no read-only mode. Its tools are enabled by an administrator, and it gives a `.mcp.json` and no `claude mcp add`.
+- **Azure MCP Server.** https://learn.microsoft.com/en-us/azure/developer/azure-mcp-server/tools/: "**Read only** | Optional | Whether the MCP server should be read-only. If true, no write operations are allowed. Default: `false`." The flag's spelling is still not given, and there is no `claude mcp add`.
+- **Google's MCP Toolbox.** https://raw.githubusercontent.com/googleapis/genai-toolbox/main/README.md names no read-only mode.
+- **Neon.** https://raw.githubusercontent.com/neondatabase/mcp-server-neon/main/README.md: "uncheck **Allow writes** on the authorization page" and "readonly=true is the way to enable read-only mode". No `claude mcp add` carries it.
+- **Astronomer.** https://raw.githubusercontent.com/astronomer/agents/main/astro-airflow-mcp/README.md: `AF_READ_ONLY` "Set to `true` to block all write operations". Its three `claude mcp add` commands do not carry it.
+
+As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). The lines a page gives are recorded here and not run, the rows' cells are unchanged, and every row stays held, each by the reason the engine reads in its own cells or its table. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.

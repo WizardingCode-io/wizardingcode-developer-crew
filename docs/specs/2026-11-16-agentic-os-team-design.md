@@ -469,3 +469,16 @@ Nineteen addresses in this document are marked "(not opened)", each wherever it 
 - https://blog.arcade.dev/anthropic-tool-search-4000-tools-test (not opened): Arcade's test, known by a search result.
 - https://stacklok.com/blog/stackloks-mcp-optimizer-vs-anthropics-tool-search-tool-a-head-to-head-comparison/ (not opened): Stacklok's comparison, a competitor's claim, known by a search result.
 - https://www.usefini.com/guides/good-ai-support-resolution-rate-vendors-tested (not opened): an independent test of resolution rates, known by a search result.
+
+### Re-read on 2026-12-03 (item 2026-12-03-006)
+
+The rows this section holds under rule 3, and Elastic's endpoint, were read again on 2026-12-03.
+- **Claude docs.** https://code.claude.com/docs/en/mcp-quickstart.md gives `claude mcp add --transport http claude-code-docs https://code.claude.com/docs/mcp`, "a hosted server with full-text search over the Claude Code docs", and no reading statement. The Platform endpoint still has no page of Anthropic's: https://platform.claude.com/docs/en/mcp.md redirects to modelcontextprotocol.io.
+- **Mastra docs.** https://mastra.ai/reference/build-with-ai/llms.txt gives `claude mcp add --scope project mastra -- npx -y @mastra/mcp-docs-server@latest`, and no tool names.
+- **Langfuse docs.** https://mcp.reference.langfuse.com: `submitFeedback`, "Submit explicit user-approved feedback to the Langfuse team." No `claude mcp add` is given.
+- **OpenSearch.** https://raw.githubusercontent.com/opensearch-project/opensearch-mcp-server-py/main/USER_GUIDE.md: `OPENSEARCH_SETTINGS_ALLOW_WRITE` and `OPENSEARCH_DISABLED_TOOLS`. Whether the write setting binds `GenericOpenSearchApiTool` is not said, and no `claude mcp add` is given.
+- **Zep Context.** https://help.getzep.com/context-mcp-server.md: "A connection allows writes by default; an administrator can switch it to read-only". How is not said, and no `claude mcp add` is given.
+- **Typesense Cloud.** https://typesense.org/docs/guide/typesense-cloud/mcp-server.md: "Search only" and "Build (default)". Its `claude mcp add` commands carry no preset.
+- **Elastic.** https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server.md: "Built-in and custom tools, limited by the authorizing user's permissions." No read-only mode and no `claude mcp add`.
+
+As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). The lines a page gives are recorded here and not run, the rows' cells are unchanged, and every row stays held, each by the reason the engine reads in its own cells or its table. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.

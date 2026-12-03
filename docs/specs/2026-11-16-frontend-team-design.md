@@ -473,3 +473,17 @@ Sixteen addresses in this document are marked "(not opened)", each wherever it s
 - https://www.doi.org/10.1027/1864-9335/A000178 (not opened): Many Labs 1, a DOI the first-round perception note cites from a search result and the register did not check; the row says so.
 - https://www.yorku.ca/mack/hci1992.html (not opened): MacKenzie on Fitts's law, cited by the first-round perception note from a search result and not checked by the register; the row says so.
 - https://www2.webkit.org/show_bug.cgi?id=154437 (not opened): known by a search result; the hairline advice of the row "Retina and pixel precision" rests on it and is said to be of low confidence.
+
+### Re-read on 2026-12-03 (item 2026-12-03-006)
+
+The servers of the table "Held until the building item shows the reading" were read again on 2026-12-03.
+- **Figma.** https://developers.figma.com/docs/figma-mcp-server/ names no read-only mode, and says the remote server needs "a Full seat to write outside your drafts". `claude mcp add --transport http figma https://mcp.figma.com/mcp` (https://raw.githubusercontent.com/figma/mcp-server-guide/main/README.md) carries no switch.
+- **Framer.** https://www.framer.com/help/articles/getting-started-with-framer-mcp/: "When it's ready, publish it yourself or ask your agent to publish." No reading mode. The command was read cut off after `--scope`.
+- **Webflow, local.** https://raw.githubusercontent.com/webflow/mcp-server/main/README.md: "This repository — Webflow's open-source (OSS) MCP server — is being archived". No reading mode and no scope.
+- **Rive.** https://rive.app/docs/editor/ai/mcp.md gives `claude mcp add --transport http rive http://127.0.0.1:9791/mcp`, with no reading mode.
+- **LottieFiles Creator.** https://docs.lottiefiles.com/en/creator-mcp/connect.md gives `claude mcp add --transport http --scope user creator-mcp https://creator.mcp.lottiefiles.com/mcp`, with no reading mode.
+- **Expo.** https://docs.expo.dev/mcp.md gives `claude mcp add --transport http expo https://mcp.expo.dev/mcp`. No reading mode. Its review-reply tools need "user confirmation".
+- **Xcode.** https://developer.apple.com/tutorials/data/documentation/xcode/giving-external-agents-access-to-xcode.json: "You can give permission for external agents ... to modify your Xcode project and perform actions, such as building your app." It gives `claude mcp add --transport stdio xcode -- xcrun mcpbridge`, with no reading mode.
+- **Dart and Flutter.** https://raw.githubusercontent.com/dart-lang/ai/main/pkgs/dart_mcp_server/README.md: "Use the `--enable` and `--disable` flags to control which tools are available, by tool name or by category." and "WIP. This package is still experimental". No `claude mcp add` and no reading preset.
+
+As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). The lines a page gives are recorded here and not run, the rows' cells are unchanged, and every row stays held, each by the reason the engine reads in its own cells or its table. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.

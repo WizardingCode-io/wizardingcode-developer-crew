@@ -261,3 +261,128 @@ test("2026-12-03-005 AC-4: crew sources prints each of the thirty re-read DevOps
     consentLine("architects", "https://github.com/laravel/boost"),
   );
 });
+
+// Item 2026-12-03-006 (inventory item 17): the same re-read for the ETL, agentic-os and frontend teams.
+const HEADING_17 = "### Re-read on 2026-12-03 (item 2026-12-03-006)";
+const TABLE_HELD = "  install: held, its table is left out or held by the definition";
+
+function subsection17(definition: string): string {
+  const text = readFileSync(join(ROOT, "docs", "specs", definition), "utf8");
+  const start = text.indexOf(HEADING_17);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const rest = text.slice(start + HEADING_17.length);
+  const next = rest.search(/^#{2,3} /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+const holds = (text: string, phrases: string[]) => {
+  for (const phrase of phrases) expect(text, phrase).toContain(phrase);
+};
+
+test("2026-12-03-006 AC-1: the ETL definition records the re-read of 2026-12-03, server by server", () => {
+  holds(subsection17("2026-11-15-etl-team-design.md"), [
+    "Confluent, managed",
+    "which section 6 lists as not opened on 2026-11-15",
+    'claude mcp add --transport http --client-id claude-cli confluent-mcp-global "https://api.confluent.cloud/mcp/v1"',
+    "Looker, managed",
+    "Its page, which section 6 lists as not opened on 2026-11-15, names no read-only mode",
+    "Azure MCP Server",
+    "https://learn.microsoft.com/en-us/azure/developer/azure-mcp-server/tools/",
+    "Google's MCP Toolbox",
+    "https://raw.githubusercontent.com/googleapis/genai-toolbox/main/README.md",
+    "Neon",
+    "https://raw.githubusercontent.com/neondatabase/mcp-server-neon/main/README.md",
+    "Astronomer",
+    "https://raw.githubusercontent.com/astronomer/agents/main/astro-airflow-mcp/README.md",
+    "no command is composed",
+  ]);
+});
+
+test("2026-12-03-006 AC-2: the agentic-os definition records the re-read of 2026-12-03, server by server", () => {
+  holds(subsection17("2026-11-16-agentic-os-team-design.md"), [
+    "Claude docs",
+    "https://code.claude.com/docs/en/mcp-quickstart.md",
+    "Mastra docs",
+    "https://mastra.ai/reference/build-with-ai/llms.txt",
+    "Langfuse docs",
+    "https://mcp.reference.langfuse.com",
+    "OpenSearch",
+    "https://raw.githubusercontent.com/opensearch-project/opensearch-mcp-server-py/main/USER_GUIDE.md",
+    "Zep Context",
+    "https://help.getzep.com/context-mcp-server.md",
+    "Typesense Cloud",
+    "https://typesense.org/docs/guide/typesense-cloud/mcp-server.md",
+    "Elastic",
+    "https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server.md",
+    "no command is composed",
+  ]);
+});
+
+test("2026-12-03-006 AC-3: the frontend definition records the re-read of 2026-12-03, server by server", () => {
+  holds(subsection17("2026-11-16-frontend-team-design.md"), [
+    "Figma",
+    "https://developers.figma.com/docs/figma-mcp-server/",
+    "Framer",
+    "https://www.framer.com/help/articles/getting-started-with-framer-mcp/",
+    "Webflow, local",
+    "https://raw.githubusercontent.com/webflow/mcp-server/main/README.md",
+    "is being archived",
+    "Rive",
+    "https://rive.app/docs/editor/ai/mcp.md",
+    "LottieFiles Creator",
+    "https://docs.lottiefiles.com/en/creator-mcp/connect.md",
+    "Expo",
+    "https://docs.expo.dev/mcp.md",
+    "Xcode",
+    "https://developer.apple.com/tutorials/data/documentation/xcode/giving-external-agents-access-to-xcode.json",
+    "Dart and Flutter",
+    "https://raw.githubusercontent.com/dart-lang/ai/main/pkgs/dart_mcp_server/README.md",
+    "no command is composed",
+  ]);
+});
+
+test("2026-12-03-006 AC-5: crew sources prints each of the twenty-one re-read ETL, agentic-os and frontend rows held, each with its own reason", async () => {
+  const table: [string, [string, string][]][] = [
+    [
+      "etl",
+      [
+        ["| Confluent | Confluent's managed server", HOSTED],
+        ["| Looker | The Looker-managed server", WORDY],
+        ["| Azure (SQL, Cosmos DB) | The Azure MCP Server", WORDY],
+        ["| PostgreSQL, MySQL and others | Google's MCP Toolbox", NOT_STABLE],
+        ["| Neon | Neon's server", HOSTED],
+        ["| Apache Airflow | `astro-airflow-mcp`", WORDY],
+      ],
+    ],
+    [
+      "agentic-os",
+      [
+        ["| Claude Platform docs and Claude Code docs |", TABLE_HELD],
+        ["| Mastra docs |", TABLE_HELD],
+        ["| Langfuse docs |", TABLE_HELD],
+        ["| OpenSearch | The OpenSearch project's server", TABLE_HELD],
+        ["| Zep Context |", TABLE_HELD],
+        ["| Typesense Cloud |", TABLE_HELD],
+        ["| Elasticsearch | Elastic's Agent Builder MCP endpoint", NOT_STABLE],
+      ],
+    ],
+    [
+      "frontend",
+      [
+        ["| Figma | Figma's two servers", TABLE_HELD],
+        ["| Framer | Framer's own server", TABLE_HELD],
+        ["| Webflow, the local server |", TABLE_HELD],
+        ["| Rive | Rive's own server", TABLE_HELD],
+        ["| LottieFiles Creator |", TABLE_HELD],
+        ["| Expo | Expo's own server", TABLE_HELD],
+        ["| Xcode | Apple's own server", TABLE_HELD],
+        ["| Dart and Flutter |", TABLE_HELD],
+      ],
+    ],
+  ];
+  for (const [team, rows] of table) {
+    const lines = await sources(team);
+    for (const [prefix, state] of rows)
+      expect(stateOf(lines, prefix), `${team} ${prefix}`).toBe(state);
+  }
+});
