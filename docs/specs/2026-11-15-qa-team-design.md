@@ -320,3 +320,13 @@ Five pages were not read on 2026-11-15, and each is marked wherever it stands:
 - https://www.iso.org/standard/72089.html (not opened): iso.org answered 403.
 - https://dl.acm.org/doi/10.1145/351240.351266 (not opened): ACM answered 403.
 - https://medium.com/@kentbeck_7670/test-desiderata-94150638a4b3 (not opened): Medium answered 403.
+
+### Re-read on 2026-12-03 (item 2026-12-03-004)
+
+The CI and quality servers' pages were read again on 2026-12-03, for the reading switch each needs and the command that carries it.
+- **GitHub.** As in the security definition's re-read of the same day. The switches are `--read-only` or `GITHUB_READ_ONLY` locally and `/readonly` or `X-MCP-Readonly` hosted, and tools are removed with `--exclude-tools`, but no `claude mcp add` command carries them. Hosted, `/x/{toolset}/readonly` takes one toolset alone (https://raw.githubusercontent.com/github/github-mcp-server/main/docs/remote-server.md).
+- **SonarQube.** `SONARQUBE_READ_ONLY` "disables all write operations", and the Claude Code command does not carry it (https://raw.githubusercontent.com/SonarSource/sonarqube-mcp-server/master/README.md).
+- **Buildkite.** https://buildkite.com/docs/apis/mcp-server says "only MCP tools whose required token scope begins with read_ are available". Its configuring page gives the read-only command whole: `claude mcp add --transport http buildkite-read-only-toolsets https://mcp.buildkite.com/mcp/readonly --header "X-Buildkite-Toolsets: user,pipelines,builds"`. It is hosted and takes a header.
+- **Sentry.** https://raw.githubusercontent.com/getsentry/sentry-mcp/main/README.md: "You can narrow the exposed tools with `?skills=inspect,triage` or `?disable-skills=seer`." The README never says "read-only", and it does not say which skill holds writing tools.
+
+As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). Every row stays held, each by the reason the engine reads in its own cells. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.

@@ -144,3 +144,23 @@ The item that builds this definition settles each of these:
 - How everything that sends requests to a running application is held to the project's own local or test environment: the tools of the running application in section 4, the Penetration Testing and Network Security skills, and promptfoo's red-team runs from the command line, which call their target. The two servers that send requests themselves, OWASP ZAP's add-on and Burp Suite's extension, are left out by rules 2 and 3.
 - How the six-phase audit is seated: which roles run it, what "the change touches one of the ten subjects" reads from when the engine detects six risk areas, the sandbox it needs to run the target's code, and its cost per item.
 - The security team itself: its members beyond `review-security`, and whether the four subjects the engine does not detect become risk areas.
+
+### Re-read on 2026-12-03 (item 2026-12-03-004)
+
+The servers' pages were read again on 2026-12-03, for the reading switch each needs and the command that carries it.
+- **GitHub.** https://raw.githubusercontent.com/github/github-mcp-server/main/docs/server-configuration.md gives the switches:
+  - read-only mode is "`X-MCP-Readonly` header or `/readonly` URL" hosted and "`--read-only` flag or `GITHUB_READ_ONLY` env var" locally;
+  - tools are removed with "`--exclude-tools` flag or `GITHUB_EXCLUDE_TOOLS` env var".
+
+  `hide_secret` is a parameter of each secret scanning call, "Defaults to false", and no server setting forcing it is named. `secret_protection`, the toolset of the secret scanning tools, is not in the default set. The README's and the install guide's `claude mcp add` commands carry neither switch (https://raw.githubusercontent.com/github/github-mcp-server/main/README.md, `docs/installation-guides/install-claude.md`).
+- **Semgrep, local.** https://raw.githubusercontent.com/semgrep/semgrep/develop/README.md: "Run `semgrep mcp` to start it locally". It names "`--metrics=off`" for scans only. Whether a scan returns a secret's matched string is not said.
+- **Semgrep AppSec Platform.** https://docs.semgrep.dev/mcp/authentication.md: "The read-only URL provides only the tools that read data". Its one command, `claude mcp add --transport http --scope user semgrep-read-only https://semgrep.dev/api/mcp/read-only`, carries no token header. The overview's title says "beta". Whether a tool returns a secret's value is not said.
+- **OSV-Scanner.** https://google.github.io/osv-scanner/usage/ and its experimental page name no MCP server, no reading mode and no Claude Code command.
+- **Trivy.** https://raw.githubusercontent.com/aquasecurity/trivy-mcp/main/README.md gives `trivy plugin install mcp` and `trivy mcp`, and names no `--use-aqua-platform`, no reading mode, no pinned install and no Claude Code command.
+- **SonarQube.** https://raw.githubusercontent.com/SonarSource/sonarqube-mcp-server/master/README.md says `SONARQUBE_READ_ONLY` "enables read-only mode which disables all write operations". Its Claude Code command does not carry it, and the command takes `$SONAR_TOKEN`.
+- **Infisical.** https://raw.githubusercontent.com/Infisical/infisical-mcp-server/main/README.md: "For a read-only server, list the read-only tools: `list-projects,list-secrets,get-secret,list-folders`". Masking replaces values with `<masked>`. The allow-list still holds `get-secret` and `list-secrets`, which return secret values unless masking is on. The page gives Claude Desktop's config, and no `claude mcp add` command.
+- **GitGuardian.** https://raw.githubusercontent.com/GitGuardian/ggmcp/main/README.md: "For headless use, add `GITGUARDIAN_PERSONAL_ACCESS_TOKEN` and `ENABLE_LOCAL_OAUTH=false` to `env`." It names no reading switch and no Claude Code command, and says nothing on tools hidden by scope or on secret values.
+- **Prowler.** https://docs.prowler.com/user-guide/ai-agents/claude-code.md: "**Preview**". Its command takes `$PROWLER_API_KEY` in a header. No reading switch, nothing on key roles or secret values.
+- **Stripe.** https://docs.stripe.com/mcp names no reading switch and does not say whether `stripe_api_write` is hidden under a key that only reads. "Starting January 11, 2027, Stripe MCP will no longer accept full-access secret keys or non-agent restricted API keys", where the row says "after 2026-11-30".
+
+No page gives a `claude mcp add` command that carries the server's reading switch, and no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). Every row stays held, each by the reason the engine reads in its own cells. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.
