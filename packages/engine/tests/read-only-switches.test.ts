@@ -117,3 +117,147 @@ test("2026-12-03-004 AC-5: crew sources prints each of the fourteen re-read rows
   ];
   for (const [prefix, state] of qaRows) expect(stateOf(qa, prefix), prefix).toBe(state);
 });
+
+// Item 2026-12-03-005 (inventory item 16): the same re-read for the DevOps and architects teams.
+const HEADING_16 = "### Re-read on 2026-12-03 (item 2026-12-03-005)";
+const NO_COMMAND = "  install: held, its row gives no command";
+const consentLine = (team: string, page: string) =>
+  `    a person's consent for this project lifts this hold: crew sources ${team} --consented ${page}`;
+
+function subsection16(definition: string): string {
+  const text = readFileSync(join(ROOT, "docs", "specs", definition), "utf8");
+  const start = text.indexOf(HEADING_16);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const rest = text.slice(start + HEADING_16.length);
+  const next = rest.search(/^#{2,3} /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+test("2026-12-03-005 AC-1: the DevOps definition records the re-read of 2026-12-03, server by server, with its pages", () => {
+  const text = subsection16("2026-11-15-devops-team-design.md");
+  for (const phrase of [
+    "Argo CD",
+    "https://raw.githubusercontent.com/argoproj-labs/mcp-for-argocd/main/README.md",
+    "Flux",
+    "https://fluxoperator.dev/docs/mcp/config/",
+    "GitHub",
+    "Buildkite",
+    "https://buildkite.com/docs/apis/mcp-server/remote/configuring-ai-tools.md",
+    "Azure DevOps",
+    "https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops",
+    "Harness",
+    "https://raw.githubusercontent.com/harness/mcp-server/main/README.md",
+    "Rootly",
+    "https://raw.githubusercontent.com/rootlyhq/rootly-mcp-server/main/README.md",
+    "incident.io",
+    "https://docs.incident.io/ai/remote-mcp",
+    "Grafana",
+    "https://raw.githubusercontent.com/grafana/mcp-grafana/main/README.md",
+    "Sentry",
+    "Datadog",
+    "https://docs.datadoghq.com/bits_ai/mcp_server/setup/",
+    "Prometheus",
+    "https://raw.githubusercontent.com/prometheus/prometheus-mcp/main/README.md",
+    "Kubecost",
+    "https://raw.githubusercontent.com/kubecost/mcp-kubecost/main/docs/clients/README.md",
+    "claude mcp add --transport http kubecost https://kubecost.example.com/mcp",
+    "claude mcp add kubecost --env KUBECOST_BASE_URL=http://localhost:9090",
+    "https://raw.githubusercontent.com/kubecost/mcp-kubecost/main/README.md",
+    "No page but Buildkite's gives",
+    "OpenCost",
+    "https://raw.githubusercontent.com/opencost/opencost/develop/README.md",
+    "Infracost",
+    "Its AI skills page, which the list of this section marks not opened on 2026-11-15",
+    "Terraform",
+    "https://raw.githubusercontent.com/hashicorp/terraform-mcp-server/main/README.md",
+    "Ansible AAP",
+    "https://raw.githubusercontent.com/ansible/aap-mcp-server/main/README.md",
+    "no command is composed",
+  ])
+    expect(text, phrase).toContain(phrase);
+});
+
+test("2026-12-03-005 AC-2: the architects definition records the re-read of 2026-12-03, server by server, with its pages", () => {
+  const text = subsection16("2026-11-15-architects-team-design.md");
+  for (const phrase of [
+    "SmartBear",
+    "https://raw.githubusercontent.com/SmartBear/smartbear-mcp/main/README.md",
+    "Miro",
+    "https://developers.miro.com/docs/miro-mcp",
+    "New Relic",
+    "https://docs.newrelic.com/docs/agentic-ai/mcp/setup/",
+    "Sentry",
+    "Apollo",
+    "https://www.apollographql.com/docs/apollo-mcp-server/config-file",
+    "mutation_mode",
+    "Structurizr",
+    "https://docs.structurizr.com/ai/mcp",
+    "Jaeger",
+    "https://www.jaegertracing.io/docs/latest/ai/mcp-server/",
+    "Redocly",
+    "https://raw.githubusercontent.com/Redocly/redocly-plugin/main/README.md",
+    "Excalidraw",
+    "https://raw.githubusercontent.com/excalidraw/excalidraw-mcp/main/README.md",
+    "AWS Knowledge",
+    "https://raw.githubusercontent.com/awslabs/mcp/main/src/aws-knowledge-mcp-server/README.md",
+    "Cloudflare Documentation",
+    "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+    "Lucid",
+    "https://help.lucid.co/hc/en-us/articles/42578801807508",
+    "Laravel Boost",
+    "https://laravel.com/docs/boost",
+    "claude mcp add -s local -t stdio laravel-boost php artisan boost:mcp",
+    "no command is composed",
+  ])
+    expect(text, phrase).toContain(phrase);
+});
+
+test("2026-12-03-005 AC-4: crew sources prints each of the thirty re-read DevOps and architects rows held, each with its own reason", async () => {
+  const devops = await sources("devops");
+  const devopsRows: [string, string][] = [
+    ["| Terraform | HashiCorp's server", HOSTED],
+    ["| Prometheus | The Prometheus project's server", NO_COMMAND],
+    ["| Kubecost | Kubecost's server", NO_COMMAND],
+    ["| OpenCost | The OpenCost project's server", NO_COMMAND],
+    ["| Infracost | Infracost's server", NO_COMMAND],
+    ["| Ansible AAP | The `ansible` organisation's server", HOSTED],
+    ["| Argo CD | The server of argoproj-labs", WORDY],
+    ["| Flux | ControlPlane's server", VALUE],
+    ["| GitHub | GitHub's server", NOT_STABLE],
+    ["| Buildkite | Buildkite's server", HOSTED],
+    ["| Azure DevOps | Microsoft's remote server", NOT_STABLE],
+    ["| Harness | Harness's server", HOSTED],
+    ["| Rootly | Rootly's server", HOSTED],
+    ["| incident.io | incident.io's server", HOSTED],
+    ["| Grafana | Grafana Labs' server", WORDY],
+    ["| Sentry | Sentry's server", NOT_STABLE],
+    ["| Datadog | Datadog's server", HOSTED],
+  ];
+  for (const [prefix, state] of devopsRows) expect(stateOf(devops, prefix), prefix).toBe(state);
+  const architects = await sources("architects");
+  const architectsRows: [string, string][] = [
+    ["| SmartBear (PactFlow and Swagger) | SmartBear's server", NO_COMMAND],
+    ["| Miro | Miro's server", HOSTED],
+    ["| New Relic | New Relic's server", HOSTED],
+    ["| Sentry | Sentry's server", HOSTED],
+    ["| Apollo | The Apollo MCP Server", HOSTED],
+    ["| Structurizr | Structurizr's MCP server", HOSTED],
+    ["| Jaeger | Jaeger's MCP server", VALUE],
+    ["| Redocly | Redocly's server", HOSTED],
+    ["| Excalidraw | Excalidraw's server", HOSTED],
+    ["| AWS | The AWS Knowledge MCP Server", HOSTED],
+    ["| Cloudflare | Cloudflare's Documentation server", HOSTED],
+    ["| Lucid | Lucid's server", HOSTED],
+    ["| Laravel Boost | Laravel's own server", HOSTED],
+  ];
+  for (const [prefix, state] of architectsRows)
+    expect(stateOf(architects, prefix), prefix).toBe(state);
+  const after = (prefix: string) =>
+    architects[architects.findIndex((l) => l.startsWith(prefix)) + 2];
+  expect(after("| Miro | Miro's server")).toBe(
+    consentLine("architects", "https://developers.miro.com/docs/miro-mcp"),
+  );
+  expect(after("| Laravel Boost | Laravel's own server")).toBe(
+    consentLine("architects", "https://github.com/laravel/boost"),
+  );
+});

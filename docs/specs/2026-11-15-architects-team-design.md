@@ -270,3 +270,22 @@ Twelve pages were not read on 2026-11-15, and each is marked wherever it stands:
 - https://clinicjs.org/ (not opened): it answered with an empty page.
 - https://docs.sentry.io/product/sentry-mcp (not opened): it redirects to the server's own site, whose page was not read.
 - https://docs.moderne.io/user-documentation/agent-tools/mcp/remote-server (not opened): known from a search result.
+
+### Re-read on 2026-12-03 (item 2026-12-03-005)
+
+The servers this section names were read again on 2026-12-03, for a reading switch and the command that carries it.
+- **SmartBear.** https://raw.githubusercontent.com/SmartBear/smartbear-mcp/main/README.md: "Set `MCP_CLIENTS` to a comma-separated, case-insensitive list of product names". No reading switch and no Claude Code command.
+- **Miro.** https://developers.miro.com/docs/miro-mcp: "Respects all existing board permissions and access controls". No read-only mode: the server writes. The only line is `claude plugin install miro@claude-plugins-official`. The row is hosted, so it is ready on a person's consent alone (ADR 0025, amendment of 2026-11-26).
+- **New Relic.** https://docs.newrelic.com/docs/agentic-ai/mcp/setup/: "your AI will take actions in your New Relic account on your behalf". No read-only mode.
+- **Sentry.** As in the QA definition's re-read of the same day: the README never says "read-only".
+- **Apollo.** https://www.apollographql.com/docs/apollo-mcp-server/config-file: `overrides.mutation_mode` "Controls which GraphQL mutation operation types the MCP server exposes", default `"none"`. No `claude mcp add` is given.
+- **Structurizr.** https://docs.structurizr.com/ai/mcp: `-server-read` "Enable Structurizr server read tools.", beside `-server-create`, `-server-update` and `-server-delete`. It gives Claude Desktop JSON only.
+- **Jaeger.** https://www.jaegertracing.io/docs/latest/ai/mcp-server/ says nothing on writing or on Claude Code.
+- **Redocly.** https://raw.githubusercontent.com/Redocly/redocly-plugin/main/README.md: "No tool changes your Redocly account or your projects." Plugin lines only.
+- **Excalidraw.** https://raw.githubusercontent.com/excalidraw/excalidraw-mcp/main/README.md gives Claude Desktop only.
+- **AWS Knowledge.** https://raw.githubusercontent.com/awslabs/mcp/main/src/aws-knowledge-mcp-server/README.md: "does not require authentication but is subject to rate limits". No `claude mcp add` is given.
+- **Cloudflare Documentation.** https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/ gives `https://docs.mcp.cloudflare.com/mcp` and no `claude mcp add`.
+- **Lucid.** https://help.lucid.co/hc/en-us/articles/42578801807508: "Lucid read-only MCP server: Provide AI tools with search and view-only permissions for your Lucid data." The page's only command, `claude mcp add --transport http lucid https://mcp.lucid.app/mcp`, uses the writing address.
+- **Laravel Boost.** https://laravel.com/docs/boost now gives `claude mcp add -s local -t stdio laravel-boost php artisan boost:mcp`, and "Execute a query against the database" among its tools. No read-only switch.
+
+As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). The lines a page now gives that its row does not (Laravel Boost's) are recorded here and not run. The rows' cells are unchanged, and every row stays held, each by the reason the engine reads in its own cells. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.
