@@ -22864,6 +22864,91 @@ function researcherCommandRefusal(command) {
   return RESEARCHER_REFUSAL;
 }
 
+// packages/engine/src/hooks/researcher-browser.ts
+var BROWSER_ALLOWED = [
+  "browser_navigate",
+  "browser_navigate_back",
+  "browser_tabs",
+  "browser_snapshot",
+  "browser_take_screenshot",
+  "browser_find",
+  "browser_wait_for",
+  "browser_click",
+  "browser_hover",
+  "browser_press_key",
+  "browser_select_option",
+  "browser_type",
+  "browser_fill_form",
+  "browser_handle_dialog",
+  "browser_resize",
+  "browser_close",
+  "browser_console_messages",
+  "browser_network_requests",
+  "browser_network_request"
+];
+var NAVIGATING = new Set(["browser_navigate", "browser_tabs"]);
+function browserTool(name) {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m && m[1]?.includes("playwright") ? m[2] ?? null : null;
+}
+function stringsOf(value) {
+  if (typeof value === "string")
+    return [value];
+  if (Array.isArray(value))
+    return value.flatMap(stringsOf);
+  if (value && typeof value === "object")
+    return Object.values(value).flatMap(stringsOf);
+  return [];
+}
+function asUrlParserReads(value) {
+  return value.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "").replace(/[\t\n\r]/g, "");
+}
+function navigationTarget(text) {
+  const value = asUrlParserReads(text);
+  if (!value)
+    return null;
+  try {
+    return new URL(value);
+  } catch {
+    try {
+      return new URL(`https://${value}`);
+    } catch {
+      return null;
+    }
+  }
+}
+function browserNavigationRefusal(tool, input) {
+  for (const text of stringsOf(input)) {
+    const folded = asUrlParserReads(text);
+    const candidates = [...folded.match(/https?:\/\/[^\s"'<>]+/gi) ?? []];
+    if (NAVIGATING.has(tool)) {
+      const target = navigationTarget(folded);
+      if (target && /^https?:$/.test(target.protocol))
+        candidates.push(target.href);
+    }
+    for (const url of candidates) {
+      const refused = termsRefusal(url);
+      if (refused)
+        return refused;
+    }
+  }
+  return null;
+}
+var RESEARCHER_BROWSER_REFUSAL = `the researcher's browser reads and captures only: ${BROWSER_ALLOWED.join(", ")}; no file name of its own, and no address but http(s) or about:blank`;
+function researcherBrowserRefusal(tool, input) {
+  if (!BROWSER_ALLOWED.includes(tool))
+    return RESEARCHER_BROWSER_REFUSAL;
+  if (input && typeof input === "object" && "filename" in input)
+    return RESEARCHER_BROWSER_REFUSAL;
+  if (NAVIGATING.has(tool))
+    for (const text of stringsOf(input)) {
+      const target = navigationTarget(text);
+      if (target && !/^https?:$/.test(target.protocol) && target.href !== "about:blank")
+        return RESEARCHER_BROWSER_REFUSAL;
+    }
+  return null;
+}
+
 // packages/engine/src/hooks/subagent-stop.ts
 import { existsSync as existsSync26, readdirSync as readdirSync16, statSync as statSync13 } from "node:fs";
 import { join as join67 } from "node:path";
@@ -24802,6 +24887,11 @@ function namesEngineFile(written, unquoted, command) {
 function onPreToolUse(ctx, payload) {
   const tool = payload.tool_name ?? "";
   const input = payload.tool_input ?? {};
+  const browser = browserTool(tool);
+  if (browser !== null) {
+    const refused = browserNavigationRefusal(browser, input) ?? (roleOf(payload.agent_type) === "researcher" ? researcherBrowserRefusal(browser, input) : null);
+    return refused ? answer("deny", refused) : {};
+  }
   if (tool === "Agent") {
     const role = roleOf(typeof input.subagent_type === "string" ? input.subagent_type : undefined);
     if (!role)

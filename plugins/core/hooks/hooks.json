@@ -10,6 +10,10 @@
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|Agent|WebFetch",
         "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/crew.mjs", "hook", "pre-tool-use"], "timeout": 5 }]
+      },
+      {
+        "matcher": "^mcp__.*playwright.*__.*$",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/crew.mjs", "hook", "pre-tool-use"], "timeout": 5 }]
       }
     ],
     "PostToolUse": [

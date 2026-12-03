@@ -36,6 +36,11 @@ import { actingAsk, actingDeny, actingIn, actingList } from "./acting.ts";
 import { lane } from "./context.ts";
 import { POWERSHELL_HOOK, powershellAsPosix, unreadablePowershell } from "./powershell.ts";
 import { researcherCommandRefusal } from "./researcher-bash.ts";
+import {
+  browserNavigationRefusal,
+  browserTool,
+  researcherBrowserRefusal,
+} from "./researcher-browser.ts";
 import { LEADING_KEYWORDS, OPERATOR_PREFIX, type Piece, readCommand, type Token } from "./shell.ts";
 import { roleOf, teamOf } from "./subagent-stop.ts";
 import type { HookContext, HookPayload, HookResponse } from "./types.ts";
@@ -2085,6 +2090,17 @@ function namesEngineFile(written: string, unquoted: string, command: string): bo
 export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookResponse {
   const tool = payload.tool_name ?? "";
   const input = payload.tool_input ?? {};
+  // A Playwright MCP server's tool (item 2026-12-03-002): the sources' terms for every caller, and the
+  // researcher's allowlist; any other caller's browser call is no concern of the hook's.
+  const browser = browserTool(tool);
+  if (browser !== null) {
+    const refused =
+      browserNavigationRefusal(browser, input) ??
+      (roleOf(payload.agent_type) === "researcher"
+        ? researcherBrowserRefusal(browser, input)
+        : null);
+    return refused ? answer("deny", refused) : {};
+  }
   if (tool === "Agent") {
     // A role of this plugin launched: recorded as working until its SubagentStop (SP7 §14). Nothing
     // is ever denied here; a record that fails leaves the hook open like every other.

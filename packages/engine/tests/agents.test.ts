@@ -125,7 +125,8 @@ test("SP2b: the judge rules the gates, rules the debate and acts as validator, o
 
 test("SP2b: the debate roles run on opus; the devil's advocate and the fault-finder read the proposals file only", () => {
   for (const role of DEBATE_ROLES) expect(agent(role).meta.model).toBe("opus");
-  expect(tools(agent("researcher").meta)).toEqual([
+  // The browser's tools follow, one by one (item 2026-12-03-002, researcher-browser.test.ts).
+  expect(tools(agent("researcher").meta).slice(0, 6)).toEqual([
     "Read",
     "Grep",
     "Glob",
@@ -133,6 +134,11 @@ test("SP2b: the debate roles run on opus; the devil's advocate and the fault-fin
     "WebSearch",
     "Bash",
   ]);
+  expect(
+    tools(agent("researcher").meta)
+      .slice(6)
+      .every((t) => t.startsWith("mcp__playwright__browser_")),
+  ).toBe(true);
   expect(tools(agent("expert").meta)).toEqual(["Read", "Grep", "Glob"]);
   for (const role of ["devils-advocate", "fault-finder"]) {
     const { meta, body } = agent(role);
