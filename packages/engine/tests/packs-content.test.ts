@@ -420,6 +420,9 @@ test("SP6-T3 AC-2: the agentic-os pack is complete: the template with its six gl
   expect(readme).toContain('"template": "agentic-os"');
   expect(readme).toContain(`"specialists": ["${AGENTIC}:agentic"]`);
   expectKnowledgeShape(join(root, "knowledge", "agentic.md"), "# Agentic systems");
+  // Item 2026-12-04-004 adds this: the expert's launch carries this file as the other packs' files.
+  const sources = sourcesOf(root);
+  for (const rel of Object.values(m.knowledge)) expectKnowledgeFactsOnly(join(root, rel), sources);
   for (const rel of m.checklists) expectChecklistShape(join(root, rel));
   // Registered through the copy: the template served, the seats, the expert's file.
   const env = testEnv();

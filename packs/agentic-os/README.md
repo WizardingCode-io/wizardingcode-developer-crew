@@ -13,6 +13,7 @@ Verified against: OWASP Top 10 for LLM Applications 2025; Claude Code and Anthro
 { "team": { "template": "agentic-os", "specialists": ["wizardingcode-pack-agentic-os:agentic"] } }
 ```
 
+- **The other subjects.** The knowledge file covers seven of the team's nineteen subjects and names, for each of the twelve others, the core skill that holds the crew's rule; the pack copies no rule of theirs and has no checklist for them.
 - **The gap round.** `crew pack files checklists agent | tool | prompt` prints the checklist of that kind beside the core's.
 - **What it never does.** The template adds globs and nothing else: no cap, no team removed, nothing seated always; the engine refuses a template that would (`crew pack add` says which field). A pack's gate command, where a pack has one, runs only once a person confirmed it (`crew profile confirm <gate>`); this pack has none.
 
@@ -40,7 +41,7 @@ Every URL the pack's files name, with the claim it supports.
 
 - https://genai.owasp.org/llmrisk/llm01-prompt-injection/ · LLM01:2025 Prompt Injection: indirect injection through external sources such as websites or files; the mitigations (the minimum privileges, a human in the loop for privileged operations, untrusted content separated and marked).
 - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/ · LLM06:2025 Excessive Agency: excessive functionality, permissions and autonomy; minimise extensions and their permissions, run in the user's context, require approval for high-impact actions.
-- https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/ · the OWASP Top 10 for Agentic Applications (published 2025-12-09) is a download; its entries are not quoted in this pack.
+- https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/ · the page of the OWASP Top 10 for Agentic Applications for 2026 (published 2025-12-09). The list was read in its PDF on 2026-11-16, by the readings of that day for the agentic-os team's definition and not for this pack; this pack quotes none of its entries, and the core skill `wizardingcode-agentic-agents-tools-prompts` holds in its `sources.md` where it was read.
 - https://code.claude.com/docs/en/security · prompt injection defined; WebFetch runs a separate model call and Claude receives its answer, not the raw page; avoid piping untrusted content to Claude.
 - https://code.claude.com/docs/en/permissions · rules evaluated deny, then ask, then allow, the first match decides and specificity changes nothing; a deny rule does not match the same program by path or inside `sh -c`.
 - https://code.claude.com/docs/en/sub-agents · a subagent's own context window, system prompt, tools and permissions; `tools` omitted inherits every tool available to subagents; `disallowedTools`; limiting a subagent's tools as a way to enforce a constraint.

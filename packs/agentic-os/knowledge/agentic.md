@@ -1,6 +1,6 @@
 # Agentic systems
 
-What a model gets wrong when it writes agents, tools and prompts, how such work is verified and where the documentation is. Each line is a fact read on 2026-10-24 from the pages listed at the end; the OWASP Top 10 for Agentic Applications is a download whose entries are not quoted here.
+What a model gets wrong when it writes agents, tools and prompts, how such work is verified and where the documentation is. Each line of the first two sections is a fact read on 2026-10-24 from the pages listed at the end. The OWASP Top 10 for Agentic Applications for 2026 was read in its PDF on 2026-11-16, by the readings of that day for the agentic-os team's definition; this pack quotes none of its entries, and the core skill `wizardingcode-agentic-agents-tools-prompts` holds in its `sources.md` where it was read.
 
 ## What the model gets wrong
 
@@ -27,3 +27,16 @@ What a model gets wrong when it writes agents, tools and prompts, how such work 
 - OWASP: https://genai.owasp.org/llmrisk/llm01-prompt-injection/ · https://genai.owasp.org/llmrisk/llm062025-excessive-agency/ · the agentic top 10 (a download): https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
 - Claude Code: https://code.claude.com/docs/en/security · https://code.claude.com/docs/en/permissions · https://code.claude.com/docs/en/sub-agents · https://code.claude.com/docs/en/hooks · https://code.claude.com/docs/en/plugins · https://code.claude.com/docs/en/plugin-evals
 - Anthropic: https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents · https://www.anthropic.com/engineering/writing-tools-for-agents · https://platform.claude.com/docs/en/test-and-evaluate/develop-tests · https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview · https://platform.claude.com/docs/en/build-with-claude/context-windows · https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+- The crew's own skills hold the rules of the twelve subjects this file does not cover (of plugins and distribution it holds one line above), one line each below; they come with the core plugin this pack requires, and the entry skill `wizardingcode-agentic` lists all nineteen subjects.
+- Orchestration: `wizardingcode-agentic-routing-measurement`.
+- Frameworks, SDKs, runtimes and models: `wizardingcode-agentic-watch`.
+- Skills: `wizardingcode-agentic-skills-plugins`.
+- Plugins and distribution: `wizardingcode-agentic-skills-plugins`.
+- MCP servers: `wizardingcode-agentic-mcp-servers`.
+- Memory: `wizardingcode-agentic-memory`.
+- Knowledge: `wizardingcode-agentic-knowledge`.
+- Learning and improvement: `wizardingcode-agentic-improvement-loop`.
+- Unattended work: `wizardingcode-agentic-proactivity-unattended`.
+- Proactivity and responsiveness: `wizardingcode-agentic-proactivity-unattended`.
+- Keeping current: `wizardingcode-agentic-watch`.
+- The reference assistants' engineering: `wizardingcode-agentic-watch`.

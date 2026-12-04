@@ -482,3 +482,7 @@ The rows this section holds under rule 3, and Elastic's endpoint, were read agai
 - **Elastic.** https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server.md: "Built-in and custom tools, limited by the authorizing user's permissions." No read-only mode and no `claude mcp add`.
 
 As in the security definition, no command is composed from a page's flag, since a line runs only as its page gives it (ADR 0025, point 2). The lines a page gives are recorded here and not run, the rows' cells are unchanged, and every row stays held, each by the reason the engine reads in its own cells or its table. `packages/engine/tests/read-only-switches.test.ts` pins those reasons.
+
+### Answered on 2026-12-04 (item 2026-12-04-004)
+
+The pack's bullet of this section was answered by the user on 2026-12-04. The twelve subjects the pack does not cover enter it as the names of the core's skills: `packs/agentic-os/knowledge/agentic.md` names, for each of them, the skill that holds the crew's rule, as the entry skill `wizardingcode-agentic` gives it. No rule is copied into the pack and no checklist is added. The knowledge file and the pack's README now say that the OWASP Top 10 for Agentic Applications for 2026 was read in its PDF on 2026-11-16 and that the pack quotes none of its entries; what sections 2 and 3 of this document say of those two files describes them as they stood on 2026-11-16. The manifest's `verifiedAgainst` is unchanged: the pack's content was not checked against that list.
