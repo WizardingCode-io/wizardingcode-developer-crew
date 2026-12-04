@@ -49,7 +49,7 @@ const NOT_OPENED_SENTENCE = "Six pages were not read on 2026-11-15";
 
 const ENVIRONMENT = "the project's own local or test environment";
 const AUDIT = "The `security-audit` skill";
-const AUDIT_WHEN = "one of the ten subjects";
+const AUDIT_WHEN = "only at the person's word";
 const LIBRARY = "A community library by Mahipal Jangra";
 const DISCLAIMER = "Not affiliated with Anthropic PBC";
 const DOMAINS = [
