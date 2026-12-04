@@ -45,7 +45,20 @@ const EVAL_ADR = "docs/adr/0029-the-right-decision-repeated-in-a-client-project.
 /** The user's decisions on rule 11, a learned item's record and approval, quoted the same way. */
 const LEARNED_ADR =
   "docs/adr/0030-a-learned-item-enters-use-with-its-record-and-a-persons-approval.md";
-const QUOTABLE = [AGENT, TOOL, PROMPT, KNOWLEDGE, JOURNEY, DECLARATION, EVAL_ADR, LEARNED_ADR];
+/** The user's decisions on keeping current, who reads the watch lists and when, quoted the same way. */
+const WATCH_ADR =
+  "docs/adr/0031-the-watch-lists-are-read-by-a-research-item-at-the-persons-word.md";
+const QUOTABLE = [
+  AGENT,
+  TOOL,
+  PROMPT,
+  KNOWLEDGE,
+  JOURNEY,
+  DECLARATION,
+  EVAL_ADR,
+  LEARNED_ADR,
+  WATCH_ADR,
+];
 
 const ROUTING = "wizardingcode-agentic-routing-measurement";
 const AGENTS = "wizardingcode-agentic-agents-tools-prompts";
@@ -452,9 +465,9 @@ test(`${ITEM} AC-11: each skill that holds subjects quotes the crew's files, car
       expect({ where, cells: row.length }).toEqual({ where, cells: 3 });
       expect({ where, rule: (row[0] ?? "").length > 0 }).toEqual({ where, rule: true });
       const file = /^`([^`]+)`$/.exec(row[1] ?? "")?.[1] ?? "";
-      expect({ where, file: QUOTABLE.includes(file) ? "one of the eight" : file }).toEqual({
+      expect({ where, file: QUOTABLE.includes(file) ? "one of the nine" : file }).toEqual({
         where,
-        file: "one of the eight",
+        file: "one of the nine",
       });
       expect({ where, exists: existsSync(join(ROOT, file)) }).toEqual({ where, exists: true });
       const words = thirds[at] ?? "";
