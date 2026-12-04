@@ -3934,7 +3934,7 @@ var EXPANSION_CHARS = String.raw`$\x60`;
 var PATTERN_CHARS = String.raw`{[(*?`;
 
 // packages/engine/src/version.ts
-var VERSION = "0.42.0";
+var VERSION = "0.42.1";
 function compareVersions(a, b) {
   const x = a.split(".").map(Number);
   const y = b.split(".").map(Number);
