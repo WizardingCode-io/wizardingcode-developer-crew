@@ -28,7 +28,8 @@ const PHRASES = [
   "accepted (the user, 2026-12-03)",
   "docs/specs/2026-11-16-agentic-os-team-design.md",
   "the user chose five over the three",
-  "the session's, taken under the crew's rule",
+  "the session took this point under the crew's rule",
+  "the user confirmed it on 2026-12-03",
   "no hook enforces",
   "adr 0026",
   "actingcommands",
@@ -61,6 +62,7 @@ test(`${ITEM} AC-1: ADR 0029 holds the five sentences as written and says what t
   for (const sentence of SENTENCES) expect(text, sentence).toContain(sentence);
   const folded = text.toLowerCase();
   for (const phrase of PHRASES) expect(folded, phrase).toContain(phrase);
+  expect(folded).not.toContain("the user may replace it");
 });
 
 test(`${ITEM} AC-2: the skill's last five rows quote the ADR's five sentences in its order under the five first cells, after the seven rows it held`, () => {
