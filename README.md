@@ -154,7 +154,7 @@ The harness improves by itself ([ADR 0015](docs/adr/0015-the-loop-runs-always-an
 ```bash
 bun install && bun run build
 claude --plugin-dir ./plugins/core      # loads the plugin for one session, instead of the installed one
-bun run plugin:check      # validate --strict and the mod tests
+bun run plugin:check      # the validator (every warning an error but the core's bin/ folder) and the mod tests
 ```
 
 Development note: `bun run check` runs the engine tests under `packages/`; the mod's tests need the plugin runtime and run only through `bun run plugin:check`.
