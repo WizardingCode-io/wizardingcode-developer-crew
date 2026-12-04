@@ -149,15 +149,14 @@ test("verification AC-4: no third party's skill set is a source or is named", ()
   expect(skill()).toContain("`design-detect`");
 });
 
-test("verification AC-12: what is not decided, five lines: each open value with whose it is, and a session that fixes none", () => {
+test("verification AC-12: what is not decided, four lines: each open value with whose it is, and a session that fixes none", () => {
   const section = sections(skill()).get("What is not decided") ?? [];
   expect(section.length).toBeGreaterThan(0);
   expect(section.some((l) => l.startsWith("|"))).toBe(false);
   const lines = section.filter((l) => l.startsWith("- "));
-  expect(lines).toHaveLength(5);
+  expect(lines).toHaveLength(4);
   const said: RegExp[] = [
     /tolerance of the screenshot comparison.*where the project writes it.*item that builds the comparison.*no value stands on this page/i,
-    /jury's protocol.*how many jurors.*blind pairing.*outliers.*the user's to say/i,
     /QA team's definition takes Storybook's server.*not decided here/i,
     /which measure pixelmatch uses.*version Playwright bundles.*checked before a value is carried from one tool to another/i,
     /fixes none of them.*asks the user or leaves the value to the item its line names.*records the answer it is given and no choice of its own.*writes no value and claims nothing that rests on it.*tool's default is no answer/i,
@@ -173,7 +172,7 @@ test("verification AC-6: what the team never claims, each on its own line", () =
   );
   expect(lines).toHaveLength(5);
   const claims: RegExp[] = [
-    /one model's verdict counts as one juror's.*never called a jury's/i,
+    /a model's verdict is no juror's vote.*never called a jury/i,
     /8\.5.*one model's reading of the captures.*no proof that a person prefers the page/i,
     /defaults of Playwright, pixelmatch and Chromatic.*never compared as one scale.*no page read recommends a value/i,
     /how often a skill is invoked.*a vendor's eval or one person's measurement.*never quoted as the crew's rate/i,

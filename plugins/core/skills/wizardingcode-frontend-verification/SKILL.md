@@ -57,7 +57,12 @@ The three tools' defaults are not comparable, and no page read recommends a valu
 | The build is made from the contract, with captures that prove it | `hypothesis` | `plugins/core/skills/wizardingcode-design-build/SKILL.md` | The crew's own file |
 | The review reads the captures with no inherited context, in fourteen passes and a score, and a site under its bar is not proven: the references' level on each dimension where the user approved references for it, 8.5 overall where there are none | `hypothesis` | `plugins/core/skills/wizardingcode-design-review/SKILL.md` | The crew's own file |
 | The finish review of a new site judges only the captures and holds the change to its contract, promise by promise | `hypothesis` | `plugins/core/skills/crew/rubrics/design-finish.md` | The crew's own file, the finish rubric |
-| One model's verdict counts as one juror's | `hypothesis` | `docs/specs/2026-11-16-frontend-team-design.md` | The crew's own file, the team's definition, section 5, rule 9, where it is the session's reading from the research |
+| A model's verdict is no juror's vote: it is said beside the jury's result | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the user's decision of 2026-12-04, which replaces the session's reading in rule 9 of the team's definition |
+| The jury of the proof on a real project is three to five people: the user and the people the user names; with no person present there is no jury | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the user's decision of 2026-12-04 |
+| The same brief and the same real photographs are built twice, without the frontend team's skills and with them | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the user's decision of 2026-12-04 |
+| Each juror sees the pair unlabelled, in an order drawn at random, and votes alone before seeing another's vote; a juror who knows which build is which says so, and that vote is not counted | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the user's decision of 2026-12-04; that a vote not blind is not counted is the session's own point, which the user may replace |
+| The new team's build is preferred when a strict majority of the counted votes prefer it; no vote is dropped, and a tie, a minority or fewer than three counted votes is not preferred | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the user's decision of 2026-12-04; that a vote not blind is not counted is the session's own point, which the user may replace |
+| The votes are written in a file of the real project's repository, one line a juror, named by the name or the label the user gives and nothing else of a person; the file that says which side was which build is opened only after the last vote, and the result written outside that repository is the count for each build and whether the new team's build was preferred, with no juror's name or label | `hypothesis` | `docs/adr/0032-the-jury-of-the-frontend-proof-is-three-to-five-people.md` | The crew's own file, ADR 0032, the session's own point, which the user may replace |
 | A single evaluator found about 35 percent of the usability problems, over six projects, and three to five evaluators are recommended | `published-study` | https://www.nngroup.com/articles/how-to-conduct-a-heuristic-evaluation/theory-heuristic-evaluations/ | Jakob Nielsen's "Theory behind heuristic evaluations"; that the figures are the author's own measurements is this page's reading of the row, and replication is unknown, the research naming none |
 | A single evaluator's severity ratings are "too unreliable to be trusted" | `hypothesis` | https://www.nngroup.com/articles/how-to-rate-the-severity-of-usability-problems/ | NN/g's "Severity Ratings for Usability Problems", a practitioner's page |
 | Evaluators work apart until each is done | `hypothesis` | https://www.nngroup.com/articles/how-to-conduct-a-heuristic-evaluation/ | NN/g's "How to Conduct a Heuristic Evaluation", a procedure |
@@ -78,14 +83,13 @@ The session opens no gallery and drives no browser against one: the study of a g
 ## What is not decided
 
 - The tolerance of the screenshot comparison and where the project writes it are fixed by the item that builds the comparison, and no value stands on this page.
-- The jury's protocol (how many jurors, the blind pairing, how outliers are treated) is the user's to say.
 - Whether the QA team's definition takes Storybook's server is not decided here.
 - Which measure pixelmatch uses in the version Playwright bundles is to be checked before a value is carried from one tool to another.
 - A session that meets one of these fixes none of them: it asks the user or leaves the value to the item its line names, records the answer it is given and no choice of its own, and until there is an answer writes no value and claims nothing that rests on it; a tool's default is no answer.
 
 ## What the team never claims
 
-- One model's verdict counts as one juror's and is never called a jury's.
+- A model's verdict is no juror's vote, and the review's three readers are never called a jury.
 - The review's 8.5 is one model's reading of the captures and no proof that a person prefers the page. The figures set against references are the same one reader's, of the references and of the site.
 - The defaults of Playwright, pixelmatch and Chromatic are never compared as one scale, and no page read recommends a value.
 - A figure on how often a skill is invoked is a vendor's eval or one person's measurement and is never quoted as the crew's rate.
