@@ -2092,3 +2092,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a fact a person read by hand is recorded as such, with the person's decision, and the check accepts it as it accepts a verified fact, the coverage table saying `by hand`.
 - Evidence: `.crew/work/2026-12-02-006-the-teams-build-personal-data-in-the-use/spec-review/` (the design reviewer's and the readiness reviewer's round 2 findings); `packages/engine/src/research.ts` `fetchSource`, `packages/engine/src/research-answer.ts` `verificationFault`.
 - Outcome: closed by item `2026-12-02-007`. `crew research <id> read-by-hand <fact id> --reason` records a person's word that they read the page and found the quote, for a not-found fact whose source the terms refuse; the check then accepts it, the ledger says read by a person, and a new verify undoes it. The record holds no quote and no source.
+
+### 257. Two install routes joined by "or" in a row's last cell would be printed as one sequence to run
+
+- Date: 2026-12-05. Project: this repository, found while item `2026-12-05-002` ran the rewritten QA rows through `crew sources qa --project` on a copy of the declaration. Category: `defect`. Severity: low.
+- What happened: superpowers' row gives two routes, `/plugin install superpowers@claude-plugins-official`; or `/plugin marketplace add obra/superpowers-marketplace`, then `/plugin install superpowers@superpowers-marketplace`. With its "to be checked" words gone and nothing else beside its lines, the engine called the row ready and printed three `runs` lines, the first route and the second, as one list for the session to run in order. The page means one route or the other.
+- Cause: `wordsBeside` (`packages/engine/src/team-sources.ts`) leaves `then`, `and` and `or` out as joining words, and `installLines` takes every span of the last cell as a line of one sequence, so "or" joins alternatives exactly as "then" joins steps.
+- Expected: a last cell whose lines are alternatives is either presented as alternatives, the person choosing one route, or held as a cell that says more than its lines.
+- Evidence: no ready row of the nine declarations has two routes joined by "or" on 2026-12-05 (each team's `crew sources <team> --project`). Item `2026-12-05-002` keeps superpowers held by saying in its last cell that the two routes are alternatives (`docs/specs/2026-11-15-qa-team-design.md`, the superpowers row).
+- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
