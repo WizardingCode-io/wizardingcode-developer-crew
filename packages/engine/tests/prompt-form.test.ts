@@ -288,7 +288,8 @@ test(`${ITEM} AC-11: the bundle prints the fifteen rows and the backend's two as
   );
   // Over the nine forms, in a project with no manifest.
   const all = [...forms.values()].flat();
-  expect(all.filter((l) => l === "  install: ready")).toHaveLength(30);
+  // 2026-12-05-006: two more, Playwright's skill row and Allure of QA.
+  expect(all.filter((l) => l === "  install: ready")).toHaveLength(32);
   const atThePrompt = all.flatMap((l, at) =>
     l === `  install: held, ${PROMPT}` ? [spansOf(cells(all[at - 1] ?? ""))] : [],
   );

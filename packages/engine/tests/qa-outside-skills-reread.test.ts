@@ -26,7 +26,7 @@ const CONFIDENT = "| Confident AI | Confident AI's eval-skills";
 const SUPERPOWERS = "| superpowers | obra's superpowers";
 
 const WORDY = "  install: held, its last cell says more than its lines";
-const NO_FORM = "  install: held, its line is not one of the engine's install forms";
+const READY = "  install: ready";
 const OWED = "  install: held, its row says what is still owed or to be checked before it enters";
 
 const OWED_WORDS = /to be checked|still owed/i;
@@ -123,8 +123,9 @@ test("2026-12-05-002 AC-2: crew sources qa --project prints the seven rows' stat
   const lines = await sources("qa");
   expect(stateOf(lines, WEBAPP)).toBe(WORDY);
   expect(stateOf(lines, SUPERPOWERS)).toBe(WORDY);
-  expect(stateOf(lines, PLAYWRIGHT)).toBe(NO_FORM);
-  expect(stateOf(lines, ALLURE)).toBe(NO_FORM);
+  // 2026-12-05-006: npm install -g, playwright-cli install --skills and npx -y skills add are forms.
+  expect(stateOf(lines, PLAYWRIGHT)).toBe(READY);
+  expect(stateOf(lines, ALLURE)).toBe(READY);
   expect(stateOf(lines, CHECKLY)).toBe(OWED);
   expect(stateOf(lines, PROMPTFOO)).toBe(OWED);
   expect(stateOf(lines, CONFIDENT)).toBe(OWED);

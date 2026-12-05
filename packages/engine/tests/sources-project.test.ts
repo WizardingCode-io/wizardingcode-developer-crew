@@ -335,7 +335,8 @@ test(`${ITEM} AC-13: --project takes a team, no value and no section number (202
   // 2026-11-24-001: the QA team's form, where a refusal stood.
   expect(qa.code).toBe(0);
   expect(qa.out.split("\n")[0]).toBe(join(pluginRoot(), "teams", "qa.md"));
-  expect(qa.out).toContain("\nready: 3 rows; held: 24 rows\n");
+  // 2026-12-05-006: Playwright's skill row and Allure are ready.
+  expect(qa.out).toContain("\nready: 5 rows; held: 22 rows\n");
   for (const args of [
     ["sources", "backend", "5", "--project"],
     ["sources", "backend", "--project", "5"],

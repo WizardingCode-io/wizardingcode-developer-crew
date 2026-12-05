@@ -39,6 +39,13 @@ const NOTES: Record<string, string> = {
   "vendor/bin/mate": "runs the project's own Mate binary",
   "npx skills add":
     "downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
+  // 2026-12-05-006: three forms, in INSTALL_FORMS' order.
+  "npx -y skills add":
+    "downloads and runs the npm package `skills` first, without npx asking (`-y`), which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
+  "npm install -g":
+    "installs the npm package named after it, from npm's registry, for the person's whole machine, in npm's global folder, running the package's install scripts; the engine does not read the package's telemetry: the session reads its page and says it before the yes (ADR 0028, point 4)",
+  "playwright-cli install --skills":
+    "runs the `playwright-cli` binary that `npm install -g @playwright/cli` installs; it writes the CLI's skill into the project's `.claude/skills`",
   "npx --no-install drizzle-kit skills": "runs the project's own drizzle-kit",
   "uvx library-skills install":
     "downloads and runs the PyPI package `library-skills` first, which the row does not say is its publisher's",
@@ -272,16 +279,31 @@ test(`${ITEM} AC-10: a made row is ready only where no condition holds it, each 
     "php artisan boost:install": "php artisan boost:install",
     "vendor/bin/mate": "vendor/bin/mate init",
     "npx skills add": "npx skills add a/b --skill c",
+    "npx -y skills add": "npx -y skills add a/b --skill c",
+    "npm install -g": "npm install -g @a/b@1.2.3",
+    "playwright-cli install --skills": "playwright-cli install --skills",
     "npx --no-install drizzle-kit skills": "npx --no-install drizzle-kit skills",
     "uvx library-skills install": "uvx library-skills install --skill a --yes --claude",
     "claude plugin marketplace add": "claude plugin marketplace add a/b",
     "claude plugin install": "claude plugin install a@b",
   };
   expect(Object.keys(lineOf)).toEqual(Object.keys(NOTES));
+  // 2026-12-05-006: a form's `rest` is how it reads a line, not what it prints, so it is left out here.
+  const printed = (read: RowInstall): RowInstall =>
+    read.state === "ready"
+      ? { ...read, forms: read.forms.map(({ rest: _rest, ...shown }) => shown) }
+      : read;
   for (const [form, text] of Object.entries(lineOf)) {
-    expect({ form, is: state(`\`${text}\``) }).toEqual({
+    const quiet = form === SKILLS || form === "npx -y skills add";
+    expect({ form, is: printed(state(`\`${text}\``)) }).toEqual({
       form,
-      is: form === SKILLS ? skillsReady(text) : ready(form),
+      is: quiet
+        ? {
+            state: "ready",
+            forms: [{ form, note: noteOf(form), quiet: "DISABLE_TELEMETRY=1" }],
+            runs: [`DISABLE_TELEMETRY=1 ${text}`],
+          }
+        : ready(form),
     });
     expect(installLines(ready(form))).toEqual(readyLines(form));
   }

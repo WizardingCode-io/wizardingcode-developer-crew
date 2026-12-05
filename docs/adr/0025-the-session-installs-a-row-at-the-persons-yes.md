@@ -193,3 +193,27 @@ The list of forms held no form that takes a command to run, and the engine held 
     - whether a server's configured `env` entry survives the scrub.
 
     Until then the documentation is silent on the last two.
+
+## Amendment of 2026-12-05 (item 2026-12-05-006)
+
+On 2026-12-05 three rows were held first because "its line is not one of the engine's install forms": Playwright of the QA declaration (`npm install -g @playwright/cli@latest`, then `playwright-cli install --skills`), Allure of the QA declaration (`npx -y skills add allure-framework/skills --agent claude-code --skill '*' --yes --full-depth`) and Letta of the researchers' declaration (`npm install -g @letta-ai/letta-code`). Finding 257 was open: "or" was a joining word of a last cell, so two routes joined by "or" would have been printed as one sequence to run. The user chose this item on 2026-12-05. This amendment adds three forms to the closed list and stops reading "or" as a join.
+
+- **`npm install -g`.** A line of this form is read only with one word after it: one package of npm's registry, `name` or `@scope/name`, with an optional `@` version or tag. Any other line that opens this way is no form and stays held:
+  - a source that is not the registry: `github:a/b`, `git+ssh://…`, `file:./a`, `./a.tgz`, an address;
+  - a second word, or an option such as `--registry`, `--force` or `-f`: a word that opens with a hyphen is never read as the package;
+  - the form with nothing after it.
+
+  No other spelling of npm's global install is read: `npm i -g` and `npm install --global` are no form, and `npm i` stays among the lines that are none. The note printed under `ready` says that the line installs the package from npm's registry for the person's whole machine, in npm's global folder, running the package's install scripts. It also says the engine does not read the package's telemetry: the session reads the package's page and says it before the yes (ADR 0028, point 4).
+- **`playwright-cli install --skills`.** This form is named for its tool, as `php artisan boost:install` and `uvx library-skills install` are. It is read only as that line, with nothing after it. Its note says that it runs the `playwright-cli` binary that `npm install -g @playwright/cli` installs, and that it writes the CLI's skill into the project's `.claude/skills`, by the reading of 2026-12-05 (K-323).
+- **`npx -y skills add`.** This is the form `npx skills add` with npx's `-y`, which makes npx install the package `skills` without asking. It takes the same `quiet` words, so its `runs` line is `DISABLE_TELEMETRY=1` followed by the line as its page gives it (ADR 0028). Its note is the note of `npx skills add`, with what `-y` does.
+- **"or".** "or" is no longer a joining word of a last cell; "then" and "and" still are. A last cell whose lines are joined by "or" holds the word beside its lines, so the row is held as "its last cell says more than its lines" (finding 257, closed). Presenting the routes for the person to choose was rejected. It would change `RowInstall`, the printed lines, `--installed` and the record, and on 2026-12-05 every install row of the nine declarations whose lines are joined by "or" also has other words beside its lines, so no row would become ready by it.
+- **Telemetry of the two packages, as read on 2026-12-05.**
+  - `@playwright/cli` is version 0.1.25 by the `package.json` of `microsoft/playwright-cli` at commit `bca79d3`. It has no install script. GitHub's code search of the repository finds no `telemetry`. Its dependencies were not read.
+  - `@letta-ai/letta-code` is version 0.34.90 at commit `dc72f34`. It runs a `postinstall` script. Its `src/telemetry/index.ts` sends telemetry when `letta` runs. Telemetry is on by default, and it is off with `LETTA_CODE_TELEM=0` (or `false`) or with `DO_NOT_TRACK=1`.
+
+  That telemetry is sent when the tool runs, not when the install line runs, so the form takes no `quiet` words: a variable set for the install line does not reach a later run.
+- **The counts.** Measured on 2026-12-05 through `crew sources <team> --project` in a project that shows no stack.
+  - The QA form goes from 3 ready and 24 held to 5 ready and 22 held: Playwright's skill row and Allure are ready.
+  - Letta of the researchers stays held, now first by "another team's declaration holds a row at its page": the agentic-os declaration holds a row "Letta" under a heading that leaves it out.
+  - Every other team is as before: security 3 ready, ETL 18, researchers 1, architects 5, DevOps, agentic-os and the frontend 0.
+- **What stays.** The list of forms stays closed. No form takes a command to run. No line pins a version unless its page does (point 8): `@latest` is a tag and is read.

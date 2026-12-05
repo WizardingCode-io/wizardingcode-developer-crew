@@ -28265,6 +28265,7 @@ function indexLine(section) {
   const tail = counts.length ? ` (${counts.join(", ")})` : "";
   return `${section.number}. ${section.level === 3 ? "  " : ""}${title}${tail}`;
 }
+var NPM_PACKAGE = /^(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(?:@[A-Za-z0-9._~^-]+)?$/;
 var INSTALL_FORMS = [
   { form: "composer require", note: "adds a dependency to the project's `composer.json`" },
   {
@@ -28276,6 +28277,21 @@ var INSTALL_FORMS = [
     form: "npx skills add",
     note: "downloads and runs the npm package `skills` first, which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
     quiet: "DISABLE_TELEMETRY=1"
+  },
+  {
+    form: "npx -y skills add",
+    note: "downloads and runs the npm package `skills` first, without npx asking (`-y`), which the row does not say is its publisher's; the package sends usage data to skills.sh unless `DISABLE_TELEMETRY` is set, so the session runs the line under `runs`, which also turns off the package's security-audit requests (ADR 0028)",
+    quiet: "DISABLE_TELEMETRY=1"
+  },
+  {
+    form: "npm install -g",
+    note: "installs the npm package named after it, from npm's registry, for the person's whole machine, in npm's global folder, running the package's install scripts; the engine does not read the package's telemetry: the session reads its page and says it before the yes (ADR 0028, point 4)",
+    rest: NPM_PACKAGE
+  },
+  {
+    form: "playwright-cli install --skills",
+    note: "runs the `playwright-cli` binary that `npm install -g @playwright/cli` installs; it writes the CLI's skill into the project's `.claude/skills`",
+    rest: /^$/
   },
   { form: "npx --no-install drizzle-kit skills", note: "runs the project's own drizzle-kit" },
   {
@@ -28410,7 +28426,7 @@ var NOT_STABLE_PHRASES = [
   "pre-release",
   "alpha"
 ];
-var JOINING_WORDS = ["then", "and", "or"];
+var JOINING_WORDS = ["then", "and"];
 var NOT_STABLE_TAG = /.@(?:rc|beta|alpha|next|canary)$/;
 var VALUE_MARKS = [
   "$",
@@ -28430,7 +28446,11 @@ function installSpans(cells) {
   return [...(cells.at(-1) ?? "").matchAll(/`([^`]*)`/g)].map((match) => match[1] ?? "");
 }
 function formOf(line) {
-  return INSTALL_FORMS.find(({ form }) => line === form || line.startsWith(`${form} `));
+  return INSTALL_FORMS.find(({ form, rest }) => {
+    if (line !== form && !line.startsWith(`${form} `))
+      return false;
+    return rest === undefined || rest.test(line.slice(form.length + 1));
+  });
 }
 function promptLine(line) {
   for (const { shape, form } of PROMPT_FORMS) {

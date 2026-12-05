@@ -43,6 +43,9 @@ const NO_SIGN = [
   "https://github.com/cloudflare/security-audit-skill",
   "https://github.com/datacontract/datacontract-skills",
   "https://github.com/currents-dev/playwright-best-practices-skill",
+  // 2026-12-05-006: two rows ready since npm install -g, playwright-cli install --skills and npx -y skills add are forms.
+  "https://github.com/microsoft/playwright-cli",
+  "https://github.com/allure-framework/skills",
   // 2026-11-28-001: fifteen rows ready since a plugin line typed at the prompt is read as its command-line form.
   "https://code.claude.com/docs/en/claude-security",
   "https://code.claude.com/docs/en/security-guidance",
@@ -265,7 +268,8 @@ test(`${ITEM} AC-1: the table holds the ten entries of the Design, and its pages
       line.startsWith("| ") && lines[at + 1] === "  install: ready" ? [cells(line)[2] ?? ""] : [],
     );
   });
-  expect(ready).toHaveLength(30);
+  // 2026-12-05-006: two more, Playwright's skill row and Allure of QA.
+  expect(ready).toHaveLength(32);
   expect(ready.slice().sort()).toEqual([...EXPECTED.map((entry) => entry.page), ...NO_SIGN].sort());
 });
 
@@ -492,6 +496,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
+    "Amendment of 2026-12-05 (item 2026-12-05-006)",
   ]);
   for (const phrase of [
     "under a ready row",

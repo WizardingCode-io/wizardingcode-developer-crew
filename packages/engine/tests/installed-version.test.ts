@@ -606,6 +606,7 @@ test(`${ITEM} AC-15: the reference tells the session what --installed records fo
   expect(later.map((part) => part.split("\n")[0])).toEqual([
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
+    "Amendment of 2026-12-05 (item 2026-12-05-006)",
   ]);
   for (const words of [
     "installed_plugins.json",

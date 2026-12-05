@@ -138,7 +138,7 @@ test(`${ITEM} AC-3: ADR 0028 records the user's four decisions on outside skills
 });
 
 const SENTENCES =
-  "A ready row whose line opens with `npx skills add` prints, under `runs`, that line with `DISABLE_TELEMETRY=1` before it: the page, read again, must still give the line without those words, the ask says that the package's telemetry and its security-audit requests are off, and the session runs the `runs` line as printed. At any install of an outside skill (ADR 0028): a part of a library is installed only by a line its page gives for that part alone; a set by a community or by one person has its page and its skills' files read again, the commit read said to the person and what changed since the last read said before the yes; a tool that sends telemetry and cannot turn it off is said before the yes.";
+  "A ready row whose line opens with `npx skills add` or `npx -y skills add` prints, under `runs`, that line with `DISABLE_TELEMETRY=1` before it: the page, read again, must still give the line without those words, the ask says that the package's telemetry and its security-audit requests are off, and the session runs the `runs` line as printed. At any install of an outside skill (ADR 0028): a part of a library is installed only by a line its page gives for that part alone; a set by a community or by one person has its page and its skills' files read again, the commit read said to the person and what changed since the last read said before the yes; a tool that sends telemetry and cannot turn it off is said before the yes.";
 
 test(`${ITEM} AC-4: the understand reference tells a session what ADR 0028 asks of it at an install`, () => {
   const text = readFileSync(

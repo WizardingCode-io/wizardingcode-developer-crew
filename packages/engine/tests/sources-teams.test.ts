@@ -145,11 +145,15 @@ const READY_PAGES: Record<Team, string[]> = {
   ],
   researchers: ["https://github.com/WizardingCode-io/wizardingcode-mem"],
   qa: [
+    // 2026-12-05-006: npm install -g and playwright-cli install --skills are forms.
+    "https://github.com/microsoft/playwright-cli",
     "https://github.com/cypress-io/ai-toolkit",
     // 2026-11-28-001
     "https://github.com/testcontainers/claude-skills",
     // 2026-11-26-002: a repository's address in a line is no hosted server.
     "https://github.com/currents-dev/playwright-best-practices-skill",
+    // 2026-12-05-006: npx -y skills add is a form.
+    "https://github.com/allure-framework/skills",
   ],
   architects: [
     // 2026-11-28-001
@@ -169,7 +173,8 @@ const HELD_COUNT: Record<Team, number> = {
   security: 26,
   etl: 53,
   researchers: 24,
-  qa: 24,
+  // 2026-12-05-006: Playwright's skill row and Allure are ready.
+  qa: 22,
   architects: 44,
   devops: 32,
   "agentic-os": 80,
@@ -318,18 +323,19 @@ test(`${ITEM} AC-12: a row that names beta, preview, pre-release or alpha as a w
     `${line}. Then ${line}`,
     `${line}, And ${line}`,
     `${line} Or ${line}`,
+    // 2026-12-05-006 (finding 257): "or" joins alternatives, which say more than the lines.
+    `${line} or ${line}`,
     `${line}: the line that keeps the two out was not read`,
     `not installed; the page's command is ${line}`,
     `${line} (once)`,
     `${line} after ${line}`,
   ])
     expect({ last, is: reasonOf(state(last)) }).toEqual({ last, is: WORDY });
-  // Lines joined by the three words and punctuation alone.
+  // Lines joined by the two words and punctuation alone.
   for (const last of [
     line,
     `${line}, then ${line}`,
     `${line}; and ${line}.`,
-    `${line} or ${line}`,
     `${line}:  ${line} , then  ${line}`,
   ])
     expect({ last, is: state(last) }).toEqual({ last, is: ready });
@@ -669,6 +675,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     // 2026-11-30-001: the browser servers' amendment follows.
     "Amendment of 2026-11-30 (item 2026-11-30-001)",
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
+    "Amendment of 2026-12-05 (item 2026-12-05-006)",
   ]);
   for (const phrase of [
     "every team",
