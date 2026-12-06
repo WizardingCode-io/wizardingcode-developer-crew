@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rest as restOf } from "./stage-rest.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const DIR = "plugins/core/skills/wizardingcode-design-stage";
@@ -604,16 +605,16 @@ live(
       page.waitForFunction(`document.documentElement.classList.contains("${mark}")`, null, {
         timeout: 20_000,
       });
-    /** The stage at rest: the count of draws has held for 300 ms. */
-    const rest = async (page: Page): Promise<number> => {
-      for (let last = -1, tries = 0; tries < 60; tries += 1) {
-        const now = await draws(page);
-        if (now === last) return now;
-        last = now;
-        await page.waitForTimeout(300);
-      }
-      throw new Error("the stage never came to rest");
-    };
+    /** The stage at rest, at the beat's own state where one is given (`stage-rest.ts`). */
+    const rest = (page: Page, expected?: string) =>
+      restOf(
+        {
+          draws: () => draws(page),
+          state: () => attribute(page, "data-stage-state"),
+          wait: (ms) => page.waitForTimeout(ms),
+        },
+        expected,
+      );
     const scroll = (page: Page, top: number) => page.evaluate<void>(`window.scrollTo(0, ${top})`);
     const stageAsks = () =>
       asked.filter((url) => /stage\.js|\/vendor\/three\/|model\.glb/.test(url));
@@ -625,11 +626,11 @@ live(
       expect(await classes(page)).toBe("stage-armed stage-ready");
       for (const [index, beat] of BEATS.entries()) {
         await scroll(page, index * 900);
-        await rest(page);
+        await rest(page, beat);
         expect(await attribute(page, "data-stage-state"), `beat ${index + 1}`).toBe(beat);
       }
       await scroll(page, 0);
-      const arrived = await rest(page);
+      const arrived = await rest(page, BEATS[0]);
       const drawnAtRest = await calls(page);
       expect(drawnAtRest).toBeGreaterThan(0);
       expect(await attribute(page, "data-stage-state")).toBe(BEATS[0] ?? "");
@@ -648,7 +649,7 @@ live(
       await page.evaluate<void>(
         `Object.defineProperty(document, "hidden", { get: () => false, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`,
       );
-      await rest(page);
+      await rest(page, BEATS[1]);
       expect(await attribute(page, "data-stage-state")).toBe(BEATS[1] ?? "");
       // The page proper covers the stage: scrolling within it draws nothing.
       await scroll(page, 4500);
@@ -713,7 +714,11 @@ live(
       expect(await classes(page)).toContain("stage-armed");
       await rest(page);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.waitForTimeout(300);
+      await page.waitForFunction(
+        `!document.documentElement.classList.contains("stage-armed")`,
+        null,
+        { timeout: 20_000 },
+      );
       expect(await classes(page)).not.toContain("stage-armed");
       const still = await draws(page);
       await scroll(page, 900);
