@@ -1678,7 +1678,7 @@ test("SP3-T6 AC-4: crew config jev.endpoint and jev.model with a value are the u
   expect(bash(prompt.ctx, "crew config decisions.log false")).toEqual({});
 });
 
-test("SP8-T1 AC-2 (finding 94): crew resume is the user's while a jev dispute is held on the item, and when the hook cannot read the id or the record; free otherwise", () => {
+test("SP8-T1 AC-2 (findings 94 and 254): crew resume --clear-dispute is the user's, and a resume whose id or record the hook cannot read; a bare resume is free, a dispute held or not", () => {
   const { ctx } = setup();
   const bash = (command: string, permission_mode?: string) =>
     onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
@@ -1688,14 +1688,16 @@ test("SP8-T1 AC-2 (finding 94): crew resume is the user's while a jev dispute is
   disputed.validatorDispute = { at: "2026-10-19T10:00:00.000Z", condition: "q", confidence: 0.97 };
   saveWork(ctx.paths, disputed);
   expect(bash(`crew resume ${clean.id}`)).toEqual({});
-  expect(decision(bash(`crew resume ${disputed.id}`))).toBe("ask");
+  expect(bash(`crew resume ${disputed.id}`)).toEqual({});
+  expect(decision(bash(`crew resume ${disputed.id} --clear-dispute`))).toBe("ask");
   expect(decision(bash("crew resume $ID"))).toBe("ask");
   expect(decision(bash("crew resume 2026-01-01-099-no-such-item"))).toBe("ask");
   for (const mode of ["bypassPermissions", "dontAsk"]) {
-    const bare = bash(`crew resume ${disputed.id}`, mode);
-    expect(decision(bare)).toBe("deny");
-    expect(reason(bare)).toContain(`--mode ${mode}`);
-    expect(bash(`crew resume ${disputed.id} --mode ${mode}`, mode)).toEqual({});
+    expect(bash(`crew resume ${disputed.id}`, mode)).toEqual({});
+    const flagged = bash(`crew resume ${disputed.id} --clear-dispute`, mode);
+    expect(decision(flagged)).toBe("deny");
+    expect(reason(flagged)).toContain(`--mode ${mode}`);
+    expect(bash(`crew resume ${disputed.id} --clear-dispute --mode ${mode}`, mode)).toEqual({});
     expect(bash(`crew resume ${clean.id}`, mode)).toEqual({});
   }
 });

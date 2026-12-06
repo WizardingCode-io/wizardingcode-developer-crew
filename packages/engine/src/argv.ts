@@ -31,6 +31,8 @@ export const BOOLEAN_FLAGS = new Set([
   "here",
   // `crew sources backend --project`: the rows of this project, never a value.
   "project",
+  // `crew resume <id> --clear-dispute` (finding 254): the user's word, in either position.
+  "clear-dispute",
 ]);
 
 /** A comma-separated flag as its trimmed non-empty words; a flag absent, boolean or empty gives none (finding 88). */

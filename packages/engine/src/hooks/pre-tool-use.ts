@@ -687,8 +687,11 @@ function userOnlyCommand(
   };
 }
 /**
- * `crew resume <id>` is the user's while a jev dispute is held on the item (finding 94), and when
- * the id or the record cannot be read: the conservative form, as for an unreadable verb.
+ * `crew resume <id> --clear-dispute` is the user's: it clears a held jev dispute (findings 94 and
+ * 254). So is a resume with a word after the verb the hook cannot read, a positional, a flag's name
+ * or a flag's value, which the shell may turn into the flag at run time (the precedent of finding
+ * 86), and one whose id or record cannot be read: the conservative form. A bare resume of a
+ * readable item clears the wait alone and is free, a dispute held or not.
  */
 function resumeDecision(
   ctx: HookContext,
@@ -697,10 +700,17 @@ function resumeDecision(
   const parsed = parse(args);
   const [verb, id] = parsed.positional;
   if (verb !== "resume") return null;
-  const readable = id !== undefined && !UNREADABLE_VERB.test(id);
-  const work = readable ? loadWork(ctx.paths, id).work : null;
-  if (work && !work.validatorDispute) return null;
-  return { parsed, policyCommand: false, presence: false };
+  const deciding = { parsed, policyCommand: false, presence: false };
+  const words = [
+    ...parsed.positional.slice(1),
+    ...Object.entries(parsed.flags).flatMap(([name, value]) =>
+      typeof value === "string" ? [name, value] : [name],
+    ),
+  ];
+  if (words.some((word) => UNREADABLE_VERB.test(word))) return deciding;
+  if (parsed.flags["clear-dispute"] !== undefined) return deciding;
+  const work = id !== undefined ? loadWork(ctx.paths, id).work : null;
+  return work ? null : deciding;
 }
 /**
  * `crew approve <id> audit`, or an unreadable word where `audit` would be, has no unattended form

@@ -669,8 +669,9 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   approve: ["mode", "validator"],
   phase: [],
   await: ["here", "seconds"],
-  // A resume that clears a jev dispute is a decision (finding 94): --mode where nobody watches.
-  resume: ["mode"],
+  // A resume with --clear-dispute clears a jev dispute, a decision (findings 94 and 254): --mode
+  // where nobody watches, refused by the command; a bare resume clears the wait alone.
+  resume: ["mode", "clear-dispute"],
   tdd: ["reason"],
   gate: ["only"],
   judgement: ["ruling", "not-run", "reason", "task"],
@@ -2291,36 +2292,48 @@ function takeActiveSlot(paths: CrewPaths, work: WorkItem): string {
 
 /**
  * `crew resume <id>`: the wait cleared, the origin in progress again. A jev dispute held on the
- * item is a person's to clear (finding 94): the hook asks for this resume, and with nobody present
- * it is refused.
+ * item stays held and is printed (finding 254); `--clear-dispute` is the person's word that clears
+ * it (finding 94): the hook asks for that form, and with nobody present it is refused.
  */
 function resumeCommand(env: Env, parsed: Parsed, args: string[]): Outcome {
   const opened = openForChange(env, args[0]);
   if (isOutcome(opened)) return opened;
   let cleared = "";
-  if (opened.work.validatorDispute) {
+  const held = opened.work.validatorDispute;
+  // A held dispute is cleared only on the user's word, the flag (finding 254); a bare resume clears
+  // the wait alone and says the dispute, so it is shown before anyone clears it.
+  if (parsed.flags["clear-dispute"] !== undefined) {
     const decided = decisionFlag(parsed, env.policy);
     if (isOutcome(decided)) return decided;
     if (decided.by !== "user")
       return refuse(
         "the validator's verdict was disputed by jev; a person clears it: the item waits",
       );
+    if (!held) return refuse(`no jev dispute is held on ${opened.work.id}`);
     const by = whoDecides(decided);
     decide(env, opened.work.id, {
       kind: "dispute",
-      text: `jev dispute cleared (${opened.work.validatorDispute.condition})`,
+      text: `jev dispute cleared (${held.condition})`,
       by,
     });
     delete opened.work.validatorDispute;
     cleared = `; the jev dispute cleared by ${by}`;
   }
+  const stays =
+    held && opened.work.validatorDispute
+      ? `; the jev dispute stays held: ${held.condition} (${
+          held.confidence === null
+            ? "jev confidence not given"
+            : `jev ${held.confidence.toFixed(2)}`
+        }); show it to the user, and on their word crew resume ${opened.work.id} --clear-dispute (or crew approve ${opened.work.id} spec)`
+      : "";
   opened.work.awaiting = null;
   delete opened.work.awaitingMessage;
   saveWork(env.paths, opened.work);
   const slot = takeActiveSlot(env.paths, opened.work);
   const notes: string[] = [];
   moveOriginMail(env, opened.work, "in-progress", notes);
-  return ok(withNotes(`${opened.work.id}: resumed${cleared}${slot}`, notes), {
+  return ok(withNotes(`${opened.work.id}: resumed${cleared}${slot}${stays}`, notes), {
     awaiting: null,
     awaitingMessage: null,
   });
@@ -6326,7 +6339,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const held = opened.work.validatorDispute;
       if (decision.by === "validator" && held)
         return refuse(
-          `the validator's verdict was disputed by jev on ${held.at} (${held.condition}); a person clears it: crew resume ${opened.work.id} or crew approve ${opened.work.id} spec`,
+          `the validator's verdict was disputed by jev on ${held.at} (${held.condition}); a person clears it: crew resume ${opened.work.id} --clear-dispute or crew approve ${opened.work.id} spec`,
         );
       let jevNote = "";
       if (decision.by === "validator") {
@@ -8442,7 +8455,7 @@ const HELP = `crew ${VERSION}
   phase <id> next                       advance when the guard holds
   await <id> user | role | mail <mid>   mark the turn's wait: for the user, for the roles, or for a reply to a message
   await <id> role --here [--seconds <n>]   where nobody watches: wait inside the turn for the roles this session launched (540 s, 590 at most); sets no wait
-  resume <id>                           clear the wait and make the item the active one (asks the user while a jev dispute is held on it)
+  resume <id> [--clear-dispute]         clear the wait and make the item the active one; a held jev dispute stays held and is printed; --clear-dispute clears a held jev dispute, the user's word
   question <id> add "<text>" [--mode m] | posted Q-n --channel <c> --ref <r> | answer Q-n "<answer>" | list   a doubt on record, posted where it can; answered by a person (asks the user)
   mail send --to <project|.> --type question|change-request|notice|blocker "<text>"   send mail inside the workspace
       [--priority blocker|high|normal|low] [--thread <root>] [--agent <session|T-n|role>] [--item <id>] [--reply-to <mid>] [--subject <text>] [--file <path>]

@@ -6424,18 +6424,23 @@ test("SP8-T1 AC-2 (finding 94): a Jev dispute of the validator's rule is held on
   const again = await c.run("approve", id, "spec", "--validator", "complete-gap-round");
   expect(again.code).toBe(1);
   expect(again.err.trim()).toBe(
-    `the validator's verdict was disputed by jev on ${dispute?.at} (${dispute?.condition}); a person clears it: crew resume ${id} or crew approve ${id} spec`,
+    `the validator's verdict was disputed by jev on ${dispute?.at} (${dispute?.condition}); a person clears it: crew resume ${id} --clear-dispute or crew approve ${id} spec`,
   );
   await c.run("continue", id, "validation");
   expect((loadWork(paths, id).work as WorkItem).validatorDispute).toEqual(dispute);
-  const agent = await c.run("resume", id, "--mode", "dontAsk");
+  // A bare resume clears the wait alone and leaves the dispute held (finding 254).
+  const bare = await c.run("resume", id);
+  expect(bare.code).toBe(0);
+  expect((loadWork(paths, id).work as WorkItem).validatorDispute).toEqual(dispute);
+  await c.run("await", id, "user");
+  const agent = await c.run("resume", id, "--clear-dispute", "--mode", "dontAsk");
   expect(agent.code).toBe(1);
   expect(agent.err.trim()).toBe(
     "the validator's verdict was disputed by jev; a person clears it: the item waits",
   );
   expect((loadWork(paths, id).work as WorkItem).validatorDispute).toEqual(dispute);
   expect((await c.json("status")).data.awaiting).toBe("user");
-  const resumed = await c.run("resume", id);
+  const resumed = await c.run("resume", id, "--clear-dispute");
   expect(resumed.code).toBe(0);
   expect(resumed.out.trim()).toBe(
     `${id}: resumed; the jev dispute cleared by the user, relayed by the agent`,
