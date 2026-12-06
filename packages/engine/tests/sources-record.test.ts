@@ -354,7 +354,10 @@ test(`${ITEM} AC-11: the form records a ready row of the project by its page, an
     expect(unknown.code).toBe(1);
     // The refusal names the flags the command takes, the two that record among them.
     expect(`${unknown.out}${unknown.err}`.trim()).toBe(
-      `unknown flag ${flag} for sources (it takes --project, --installed, --declined, --consented, --mode, --validator, --json)`,
+      flag.includes("=")
+        ? // Refused before any command runs (finding 258).
+          "--name=value is not read: write --name value"
+        : `unknown flag ${flag} for sources (it takes --project, --installed, --declined, --consented, --mode, --validator, --json)`,
     );
     expect(held(root)).toBe(before);
   }

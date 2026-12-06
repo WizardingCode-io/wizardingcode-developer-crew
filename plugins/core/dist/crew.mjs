@@ -23888,8 +23888,9 @@ function userOnlyCommand(args) {
   const [verb, second, third] = parsed.positional;
   const presence = verb === "question" && third === "add";
   const unreadable = (word) => word !== undefined && UNREADABLE_VERB.test(word);
+  const unreadableFlag = Object.keys(parsed.flags).some(unreadable);
   const bulkPolicy = verb === "projects" && (parsed.positional.slice(1).some(unreadable) || (second === "standingE2eSkip" || second === "update") && parsed.flags["dry-run"] !== true);
-  const userOnly = bulkPolicy || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "research" && third === "collect" && parsed.flags.agreed !== undefined || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined || third === "read-by-hand") || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
+  const userOnly = bulkPolicy || unreadableFlag || unreadable(verb) || (verb === "profile" || verb === "policy") && unreadable(second) || verb === "skip" || verb === "research" && third === "collect" && parsed.flags.agreed !== undefined || verb === "sources" && recordsSources(parsed) || verb === "approve" || verb === "accept" || verb === "decide" || verb === "continue" || verb === "abandon" || verb === "objection" && (parsed.positional.includes("waive") || unreadable(third)) || verb === "journey" && (second === "start" || unreadable(second)) || verb === "spec-review" && (third === "accept" || third === "answer" || unreadable(third)) || verb === "research" && (unreadable(third) || third === "plan" && parsed.flags.depth !== undefined || third === "read-by-hand") || verb === "profile" && (second === "confirm" || second === "set" || second === "unset") || verb === "policy" && (second === "accept" || second === "set") || verb === "workspace" && (unreadable(second) || second === "priorities" && (parsed.positional.includes("accept") || unreadable(third))) || verb === "question" && (third === "answer" || unreadable(third)) || verb === "config" && typeof second === "string" && second.startsWith("jev.") && third !== undefined || verb === "knowledge" && (second === "unmark" || unreadable(second)) || verb === "task" && (parsed.positional.includes("merge") && parsed.flags.force === true || parsed.positional.includes("drop") || unreadable(third));
   if (!userOnly && !presence)
     return null;
   return {
@@ -35019,7 +35020,9 @@ async function main(argv, io) {
   try {
     const first = argv[0] ?? "";
     const leadingFlag = first.startsWith("--") && first !== "--version" || (first === "profile" || first === "policy") && (argv[1] ?? "").startsWith("--");
-    outcome = leadingFlag ? refuse("the command comes first: crew <command> [arguments] [--flags]") : await dispatch(parsed, io);
+    const end = argv.indexOf("--");
+    const joined = parsed.positional[0] !== "hook" && (end < 0 ? argv : argv.slice(0, end)).some((word) => /^--[^=]+=/.test(word));
+    outcome = leadingFlag ? refuse("the command comes first: crew <command> [arguments] [--flags]") : joined ? refuse("--name=value is not read: write --name value") : await dispatch(parsed, io);
   } catch (error) {
     if (parsed.positional[0] === "hook") {
       io.stdout(`{}

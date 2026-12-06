@@ -617,6 +617,10 @@ function userOnlyCommand(
   // where nobody watches the command must say so with --mode, as a decision must.
   const presence = verb === "question" && third === "add";
   const unreadable = (word: string | undefined) => word !== undefined && UNREADABLE_VERB.test(word);
+  // A flag name the hook cannot read (finding 258): before the verb it takes the verb as its value
+  // in this parse, and the shell may turn it into any flag at run time, so the command is the
+  // user's wherever it stands. A value the hook cannot read changes no verb and is not by itself one.
+  const unreadableFlag = Object.keys(parsed.flags).some(unreadable);
   // The commands that write into every registered project (finding 223's standing skip; item
   // 2026-11-08-002's adapter update): asked as a policy command unless it is a dry run, and any
   // word the hook cannot read after `projects` takes the conservative form.
@@ -626,6 +630,7 @@ function userOnlyCommand(
       ((second === "standingE2eSkip" || second === "update") && parsed.flags["dry-run"] !== true));
   const userOnly =
     bulkPolicy ||
+    unreadableFlag ||
     unreadable(verb) ||
     ((verb === "profile" || verb === "policy") && unreadable(second)) ||
     verb === "skip" ||

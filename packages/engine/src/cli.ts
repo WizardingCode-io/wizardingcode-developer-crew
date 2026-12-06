@@ -8507,9 +8507,17 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     const leadingFlag =
       (first.startsWith("--") && first !== "--version") ||
       ((first === "profile" || first === "policy") && (argv[1] ?? "").startsWith("--"));
+    // A `--name=value` word is one flag named `name=value` here, while the hook reads it as
+    // `--name value` (finding 258): the two would read different verbs, so it is never run.
+    const end = argv.indexOf("--");
+    const joined =
+      parsed.positional[0] !== "hook" &&
+      (end < 0 ? argv : argv.slice(0, end)).some((word) => /^--[^=]+=/.test(word));
     outcome = leadingFlag
       ? refuse("the command comes first: crew <command> [arguments] [--flags]")
-      : await dispatch(parsed, io);
+      : joined
+        ? refuse("--name=value is not read: write --name value")
+        : await dispatch(parsed, io);
   } catch (error) {
     if (parsed.positional[0] === "hook") {
       io.stdout("{}\n");
