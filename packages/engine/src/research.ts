@@ -57,6 +57,8 @@ export interface FetchOptions {
 }
 
 const TEXT_TYPES = /^(?:text\/|application\/json|application\/xhtml\+xml)/i;
+/** The content types whose text is a page's markup, read by its visible text (finding 253). */
+const HTML_TYPES = /^(?:text\/html|application\/xhtml\+xml)\b/i;
 const MAX_HOPS = 3;
 
 /**
@@ -103,7 +105,7 @@ export async function fetchSource(
   source: string,
   root: string,
   options: FetchOptions = {},
-): Promise<{ text: string } | { refused: string }> {
+): Promise<{ text: string; html?: true } | { refused: string }> {
   if (/^https?:\/\//i.test(source)) {
     const doFetch = options.fetch ?? fetch;
     const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
@@ -142,13 +144,15 @@ export async function fetchSource(
       } catch (error) {
         return { refused: `${source}: ${errorText(error)}` };
       }
-      return { text: text.length > maxBytes ? text.slice(0, maxBytes) : text };
+      const cut = text.length > maxBytes ? text.slice(0, maxBytes) : text;
+      return HTML_TYPES.test(type) ? { text: cut, html: true } : { text: cut };
     }
   }
   if (checkPath(root, source) !== null) return { refused: `${source}: not a tracked file` };
   const file = confinedDocument(root, source);
   if ("refused" in file) return { refused: `${source}: not a tracked file` };
-  return { text: readText(file.file) ?? "" };
+  const read = readText(file.file) ?? "";
+  return /\.x?html?$/i.test(source) ? { text: read, html: true } : { text: read };
 }
 
 /**
@@ -169,16 +173,62 @@ function normalise(text: string): string {
 
 const EXCERPT = 300;
 
-/** Whether the source holds the quote (whitespace, quotes and dashes normalised), with the 600 characters around the first match. */
-export function findQuote(quote: string, text: string): { excerpt: string } | null {
+/** Whether the source holds the quote (whitespace, quotes and dashes normalised), with the 600 characters around the first match; an HTML source (`html`, from its content type or its file's name) is read by its visible text alone (finding 253). */
+export function findQuote(quote: string, text: string, html = false): { excerpt: string } | null {
   const needle = normalise(quote);
   if (!needle) return null;
-  const hay = normalise(text);
+  return excerptOf(needle, normalise(html ? visibleText(text) : text));
+}
+
+function excerptOf(needle: string, hay: string): { excerpt: string } | null {
   const at = hay.indexOf(needle);
   if (at === -1) return null;
   const from = Math.max(0, at - EXCERPT);
   const to = Math.min(hay.length, at + needle.length + EXCERPT);
   return { excerpt: hay.slice(from, to) };
+}
+
+/** The tags that open a new block on the page: each stands as a space, every other tag as nothing. */
+const BLOCK_TAG =
+  /^(?:address|article|aside|blockquote|br|dd|details|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/i;
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+};
+
+/**
+ * The text a reader sees of an HTML page (finding 253): comments, `<script>` and `<style>` dropped
+ * with their content, a block tag read as a space and any other tag as nothing, then the named,
+ * decimal and hex entities decoded; an entity it does not know is left as written.
+ */
+export function visibleText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (_tag, name: string) =>
+      BLOCK_TAG.test(name) ? " " : "",
+    )
+    .replace(/<![^>]*>/g, " ")
+    .replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (entity, dec, hex, name) => {
+      if (name !== undefined) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
+      const code = dec !== undefined ? Number(dec) : Number.parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    });
 }
 
 /** A letter or a digit: a quote matches only where neither neighbour is one. */

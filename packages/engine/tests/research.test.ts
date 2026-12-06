@@ -67,7 +67,7 @@ test("SP3-T6 AC-1: fetchSource reads a tracked path under the root and refuses .
     await fetchSource("https://docs.invalid/flags", root, {
       fetch: fake({ "https://docs.invalid/flags": text("<p>A flag</p>") }),
     }),
-  ).toEqual({ text: "<p>A flag</p>" });
+  ).toEqual({ text: "<p>A flag</p>", html: true });
   expect(
     await fetchSource("https://docs.invalid/bin", root, {
       fetch: fake({ "https://docs.invalid/bin": text("x", "application/octet-stream") }),
@@ -103,7 +103,7 @@ test("SP3-T6 AC-1: fetchSource reads a tracked path under the root and refuses .
         "https://docs.invalid/here": text("here"),
       }),
     }),
-  ).toEqual({ text: "here" });
+  ).toEqual({ text: "here", html: true });
   expect(urlRefusal("http://metadata.google.internal/x")).toBe(
     "refused host metadata.google.internal",
   );

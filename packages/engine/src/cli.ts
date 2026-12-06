@@ -3951,7 +3951,7 @@ async function researchCommand(
       });
       continue;
     }
-    const quote = findQuote(f.quote, source.text);
+    const quote = findQuote(f.quote, source.text, "html" in source);
     if (!quote) {
       statuses.set(f.id, {
         id: f.id,

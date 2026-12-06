@@ -7611,6 +7611,7 @@ function parseFacts(text) {
   return factsWithLines(text).map(({ line: _line, ...fact }) => fact);
 }
 var TEXT_TYPES = /^(?:text\/|application\/json|application\/xhtml\+xml)/i;
+var HTML_TYPES = /^(?:text\/html|application\/xhtml\+xml)\b/i;
 var MAX_HOPS = 3;
 function urlRefusal(raw) {
   let url;
@@ -7671,7 +7672,8 @@ async function fetchSource(source, root, options = {}) {
       } catch (error) {
         return { refused: `${source}: ${errorText(error)}` };
       }
-      return { text: text.length > maxBytes ? text.slice(0, maxBytes) : text };
+      const cut = text.length > maxBytes ? text.slice(0, maxBytes) : text;
+      return HTML_TYPES.test(type) ? { text: cut, html: true } : { text: cut };
     }
   }
   if (checkPath(root, source) !== null)
@@ -7679,7 +7681,8 @@ async function fetchSource(source, root, options = {}) {
   const file = confinedDocument(root, source);
   if ("refused" in file)
     return { refused: `${source}: not a tracked file` };
-  return { text: readText(file.file) ?? "" };
+  const read = readText(file.file) ?? "";
+  return /\.x?html?$/i.test(source) ? { text: read, html: true } : { text: read };
 }
 var QUOTE_FOLD = Object.fromEntries([
   ...[..."“”„«»"].map((c) => [c, '"']),
@@ -7691,17 +7694,46 @@ function normalise(text) {
   return [...text].map(fold).join("").replace(/\s+/g, " ").trim();
 }
 var EXCERPT = 300;
-function findQuote(quote, text) {
+function findQuote(quote, text, html = false) {
   const needle = normalise(quote);
   if (!needle)
     return null;
-  const hay = normalise(text);
+  return excerptOf(needle, normalise(html ? visibleText(text) : text));
+}
+function excerptOf(needle, hay) {
   const at = hay.indexOf(needle);
   if (at === -1)
     return null;
   const from = Math.max(0, at - EXCERPT);
   const to = Math.min(hay.length, at + needle.length + EXCERPT);
   return { excerpt: hay.slice(from, to) };
+}
+var BLOCK_TAG = /^(?:address|article|aside|blockquote|br|dd|details|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/i;
+var NAMED_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  copy: "©",
+  reg: "®",
+  trade: "™"
+};
+function visibleText(html) {
+  return html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ").replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ").replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (_tag, name) => BLOCK_TAG.test(name) ? " " : "").replace(/<![^>]*>/g, " ").replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (entity, dec, hex, name) => {
+    if (name !== undefined)
+      return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
+    const code = dec !== undefined ? Number(dec) : Number.parseInt(hex, 16);
+    return code > 0 && code <= 1114111 ? String.fromCodePoint(code) : entity;
+  });
 }
 var WORD_CHAR = /[\p{L}\p{N}]/u;
 function withoutQuotes(text, quotes) {
@@ -31391,7 +31423,7 @@ async function researchCommand(env, parsed, args, io) {
       });
       continue;
     }
-    const quote = findQuote(f.quote, source.text);
+    const quote = findQuote(f.quote, source.text, "html" in source);
     if (!quote) {
       statuses.set(f.id, {
         id: f.id,
