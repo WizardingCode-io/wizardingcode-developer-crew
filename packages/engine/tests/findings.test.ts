@@ -109,7 +109,7 @@ function openFindings(text: string): number[] {
 // 206 (the loop's shell at the sync, its any-build check, its commands with no bound, an errored baseline measured)
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
-const OPEN = [77, 114, 210, 213, 214, 215, 222, 224, 246, 247, 248, 249, 250, 251, 252, 254]; // 253 closed by 2026-12-06-002
+const OPEN = [77, 114, 210, 213, 214, 215, 222, 224, 246, 248, 249, 250, 251, 252, 254]; // 253 closed by 2026-12-06-002, 247 by 2026-12-06-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
@@ -272,18 +272,18 @@ test("2026-11-13-001 AC-7 and 2026-11-14-005 AC-2 (finding 244): the record hold
     expect(section, sentence).toContain(sentence);
 });
 
-test("2026-11-14-005 AC-2 (finding 247): the second stop of a role the runtime saw is on record, open, with what the readers then say and what was not traced", () => {
+test("2026-11-14-005 AC-2 (finding 247): the second stop of a role the runtime saw is on record, closed by 2026-12-06-003, with what the readers then said and what was not traced", () => {
   const text = readFileSync(FINDINGS, "utf8");
   const start = text.indexOf("\n### 247. ");
   expect(start).toBeGreaterThan(-1);
   const section = text.slice(start);
-  expect(openFindings(text)).toContain(247);
+  expect(openFindings(text)).not.toContain(247);
   for (const sentence of [
     "Category: `friction`. Severity: low.",
     "a second record 3.05 seconds after the first, with the same agent id and the same answer (one hash)",
     "`answers with no runtime witness: devils-advocate`",
     "Why the runtime stopped that role twice and the two others once was not traced",
-    "Outcome: open.",
+    "Outcome: closed by item `2026-12-06-003`",
   ])
     expect(section, sentence).toContain(sentence);
 });

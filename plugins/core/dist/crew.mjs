@@ -23268,6 +23268,7 @@ function onSubagentStop(ctx, payload) {
     const input = {
       answer,
       ...payload.agent_id ? { agentId: payload.agent_id } : {},
+      ...payload.stop_hook_active === true ? { stopHookActive: true } : {},
       filedBy: "hook",
       tokens: transcript.tokens,
       model: transcript.model
@@ -23339,6 +23340,15 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
   if (input.as && !earlier)
     throw new Error(`no record ${input.as} to resume (crew evidence ${id})`);
   const agent = earlier?.agent ?? agentName(role, roles);
+  if (input.filedBy === "hook" && input.stopHookActive && input.agentId && answer) {
+    const latest = roles.filter((r) => r.agentId === input.agentId && r.file !== null).at(-1);
+    if (latest?.file && latest.fileHash === fileHash(`${answer}
+`)) {
+      progress.saved = { file: latest.file, agent };
+      progress.recorded = true;
+      return null;
+    }
+  }
   const newSite = agent === "review-ui-ux" && isNewSite(readSurface(ctx.paths, id));
   const fingerprint = evidence.fingerprint ?? null;
   const resumedReader = !!earlier && newSite && input.filedBy === "hook" && !!input.agentId && fingerprint !== null;

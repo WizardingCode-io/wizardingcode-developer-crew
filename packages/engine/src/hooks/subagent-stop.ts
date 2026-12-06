@@ -456,6 +456,7 @@ export function onSubagentStop(ctx: HookContext, payload: HookPayload): HookResp
     const input: AnswerInput = {
       answer,
       ...(payload.agent_id ? { agentId: payload.agent_id } : {}),
+      ...(payload.stop_hook_active === true ? { stopHookActive: true as const } : {}),
       filedBy: "hook",
       tokens: transcript.tokens,
       model: transcript.model,
@@ -569,6 +570,8 @@ export interface AnswerInput {
   tokens: { tokens: number; from: "transcript" | "none" };
   /** The model the role ran on, from its transcript (the hook, finding 152); the session has none. */
   model?: string;
+  /** The runtime's mark of a stop that continues the run it already stopped (the hook's `stop_hook_active`, finding 247). */
+  stopHookActive?: true;
 }
 
 /**
@@ -609,6 +612,17 @@ export function fileAnswer(
   if (input.as && !earlier)
     throw new Error(`no record ${input.as} to resume (crew evidence ${id})`);
   const agent = earlier?.agent ?? agentName(role, roles);
+  // The runtime's second stop of one run (`stop_hook_active`), carrying the answer this agent id
+  // already filed (finding 247): nothing new is on disk or on record, so a reader names no gap that
+  // is not one. A role resumed for another round stops with no such mark and is filed as before.
+  if (input.filedBy === "hook" && input.stopHookActive && input.agentId && answer) {
+    const latest = roles.filter((r) => r.agentId === input.agentId && r.file !== null).at(-1);
+    if (latest?.file && latest.fileHash === fileHash(`${answer}\n`)) {
+      progress.saved = { file: latest.file, agent };
+      progress.recorded = true;
+      return null;
+    }
+  }
   // A new site, by the engine's one test of it, read only where a design reader is being filed
   // (items 2026-11-18-011 and 012): no other role's filing depends on the surface's record.
   const newSite = agent === "review-ui-ux" && isNewSite(readSurface(ctx.paths, id));

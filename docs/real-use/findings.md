@@ -2009,7 +2009,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: the hook was run twice for one run of that role, and the engine files a second stop of a known agent id as a resumed role's reply. Why the runtime stopped that role twice and the two others once was not traced. The probe of item `2026-11-12-007` (`probes/spawn-and-stop.md` in its folder) saw the same on a role that ends with text: two stops, the second with `stop_hook_active: true`.
 - Expected: a second stop that carries the answer already filed adds no record, or its record is not named as an answer with no witness.
 - Evidence: `.crew/work/2026-11-14-005-close-finding-244-with-the-record-of-a-l/evidence.json` (the four role records) and the two files under its `conclave/`.
-- Outcome: open. The line names a filing that is the first one's copy, so no proof is wrong and a reader is told of a gap that is not one. Recorded under the user's rule of 2026-11-14, with no item opened.
+- Outcome: closed by item `2026-12-06-003`: a hook stop the runtime marks as continuing the run it already stopped (`stop_hook_active: true`), of an agent id whose latest filed record holds the same answer (the record's `fileHash` is the hash of the answer as filed), adds no role record and writes no reply file, so the readers' witness lines stay as the first filing left them; a second stop with another answer, and a role resumed for another round (no such mark), are filed as before. Why the runtime stops one run twice was not traced.
 
 ### 248. A row of the release's tests failed once under the whole suite and passed every other time
 

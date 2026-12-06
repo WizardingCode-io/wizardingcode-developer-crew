@@ -705,3 +705,46 @@ test("2026-11-13-001 AC-5: on an item whose hook filings are none witnessed, the
   expect(recorded.code, recorded.err).toBe(0);
   expect(recorded.out.split("\n")).toContain(NO_WITNESS_ON_ITEM);
 });
+
+test("2026-12-06-003 AC-1 (finding 247): a second stop of an agent id that carries the answer it already filed adds no record and no reply file, and no reader names the role; another answer is still filed as a reply", async () => {
+  const t = await item();
+  const answer = leadAnswerText(t.id, "lead-qa", "spec");
+  await t.spawned("lead-1");
+  await t.stopped("lead-1", "tech-lead", answer);
+  const first = t.roles();
+  expect(first.at(-1)).toMatchObject({ file: "conclave/lead-qa.md", witnessed: true });
+  // The runtime stops the same run again, with the same last message.
+  await t.stopped("lead-1", "tech-lead", answer, { stop_hook_active: true });
+  expect(t.roles()).toEqual(first);
+  expect(existsSync(join(t.root, ".crew", "work", t.id, "conclave", "lead-qa-reply.md"))).toBe(
+    false,
+  );
+  const taken = await t.validate("lead-qa", "conclave/lead-qa.md");
+  expect(taken.code, taken.err).toBe(0);
+  expect(taken.out).not.toContain("no runtime witness");
+  const report = await t.run(["evidence", t.id]);
+  expect(report.out).not.toContain("no runtime witness");
+  // Another answer from the same agent id is a resumed role's reply, as before.
+  await t.stopped(
+    "lead-1",
+    "tech-lead",
+    leadAnswerText(t.id, "lead-qa", "spec", { note: "again" }),
+    { stop_hook_active: true },
+  );
+  expect(t.roles().length).toBe(first.length + 1);
+  expect(t.roles().at(-1)).toMatchObject({ file: "conclave/lead-qa-reply.md" });
+  // The same answer with no mark of a continued run is a role resumed for another round: filed.
+  const again = leadAnswerText(t.id, "lead-qa", "spec", { note: "again" });
+  await t.stopped("lead-1", "tech-lead", again);
+  expect(t.roles().length).toBe(first.length + 2);
+});
+
+test("2026-12-06-003 AC-2: finding 247 reads closed by this item", () => {
+  const findings = readFileSync(
+    join(import.meta.dir, "..", "..", "..", "docs", "real-use", "findings.md"),
+    "utf8",
+  );
+  const start = findings.indexOf("### 247.");
+  const finding = findings.slice(start, findings.indexOf("\n### ", start + 1));
+  expect(finding).toContain("- Outcome: closed by item `2026-12-06-003`");
+});
