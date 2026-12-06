@@ -650,6 +650,13 @@ export function fileAnswer(
   // A resumed judge's ruling goes where a launched judge's does, the ruling it replaces archived
   // (finding 145); its other answers keep the reply file.
   const resumedRuling = !!earlier?.file && agent === "judge" && gatesRuling(answer) !== null;
+  // A resumed researcher's answer takes its own file, the one the research path reads, the earlier
+  // answer archived as a round (finding 252); an audit's researcher keeps its findings file.
+  const resumedResearcher =
+    !!earlier?.file &&
+    agent === "researcher" &&
+    !!answer &&
+    answerFile(agent, answer, kindOfItem(work)) === "conclave/researcher.md";
   // A tech lead's answer with no heading names no team: it is filed under a number of its own,
   // never a team's file, and counts as no team's validation (finding 143).
   const headless = !!answer && agent === "tech-lead" && !leadAnswer(answer);
@@ -658,7 +665,7 @@ export function fileAnswer(
     // written, and the session is told, so an earlier round's file is not read as this answer.
     saved = { file: null, agent };
     note = `Crew: ${agent} stopped with no answer (no hand-back in its last turn): its end is recorded with no file; an earlier file of this role, if any, is not this round's answer. Run the role again or save its answer from the transcript${transcriptNote}.`;
-  } else if (joinTo && !resumedRuling && !newReading) {
+  } else if (joinTo && !resumedRuling && !resumedResearcher && !newReading) {
     // A resumed role's answer: its reply file holds this answer alone, the earlier reply archived
     // first; a failed archive leaves the plain file, records nothing and is said.
     const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles);

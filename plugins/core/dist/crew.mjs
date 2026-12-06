@@ -23360,11 +23360,12 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
   let keptAs = null;
   const keptNote = (archived, word) => `Crew: ${agent}'s answer ${whereSaved(saved)} (the earlier ${word} kept as ${archived}).`;
   const resumedRuling = !!earlier?.file && agent === "judge" && gatesRuling(answer) !== null;
+  const resumedResearcher = !!earlier?.file && agent === "researcher" && !!answer && answerFile(agent, answer, kindOfItem(work)) === "conclave/researcher.md";
   const headless = !!answer && agent === "tech-lead" && !leadAnswer(answer);
   if (!answer) {
     saved = { file: null, agent };
     note = `Crew: ${agent} stopped with no answer (no hand-back in its last turn): its end is recorded with no file; an earlier file of this role, if any, is not this round's answer. Run the role again or save its answer from the transcript${transcriptNote}.`;
-  } else if (joinTo && !resumedRuling && !newReading) {
+  } else if (joinTo && !resumedRuling && !resumedResearcher && !newReading) {
     const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles);
     if ("failed" in joined)
       return `Crew: ${agent}'s earlier reply could not be archived at ${joined.failed} (${joined.error}): the plain reply file was left as it was; save this answer from the transcript${transcriptNote} and run the role again if it is needed.`;

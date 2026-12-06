@@ -2055,7 +2055,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: the stop hook files a second stop of a known agent id as the role's reply (`replyFile`, `packages/engine/src/validation.ts:97`), the leads' convention, and the research path has no reader of a reply.
 - Expected: the reference and the engine agree. Either a resumed researcher's answer becomes `conclave/researcher.md`, the earlier one kept as a round as the judge's is, or the reference says to launch a new researcher.
 - Evidence: `.crew/work/2026-11-30-002-lighthouse-in-the-frontends-e2e-gate-how/conclave/` (`researcher.round2.md`, `researcher-reply.md`, `researcher.md`) and the role records in its `evidence.json`.
-- Outcome: open. Recorded under the user's rule of 2026-11-14, with no item opened.
+- Outcome: closed by item `2026-12-06-004`: a resumed researcher's answer, whose own file is `conclave/researcher.md`, is filed there as a resumed judge's ruling is, the earlier answer archived first as `conclave/researcher.round<n>.md` with the records that named it following it, and a new role record holds the new content's hash, so `crew research verify` and `crew research check` read the corrected answer; `references/research.md` says so. An audit's researcher and every other role's resumed reply are filed as before.
 
 ### 253. The research verifier looks for a quote in a web page's raw HTML
 

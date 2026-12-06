@@ -1592,3 +1592,48 @@ test("2026-12-02-008 AC-7: a second reading of a fact replaces the first record"
   const records = (loadWork(repoPaths(root, c.env), id).work as WorkItem).readByHand ?? [];
   expect(records.map((r) => r.reason)).toEqual(["Rui read it again on 2026-12-03"]);
 });
+
+test("2026-12-06-004 AC-1 (finding 252): a resumed researcher's new answer is filed as conclave/researcher.md, the earlier one kept as a round with its record, and the research check takes it as filed", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await startResearch(c);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("research");
+  expect((await c.run("research", id, "plan", "--kind", "documentation")).code).toBe(0);
+  const dir = join(root, ".crew", "work", id);
+  const first = `${RESEARCHER.trimEnd()}\n- docs/notes.md · "lives one hour" · the window again\n`;
+  expect(fileByHook(c, root, id, "researcher", first.trimEnd(), "researcher-1")).toBe(
+    join(dir, "conclave", "researcher.md"),
+  );
+  // Resumed with SendMessage: the same agent id, a corrected answer.
+  expect(fileByHook(c, root, id, "researcher", RESEARCHER.trimEnd(), "researcher-1")).toBe(
+    join(dir, "conclave", "researcher.md"),
+  );
+  expect(readFileSync(join(dir, "conclave", "researcher.md"), "utf8")).toBe(RESEARCHER);
+  expect(readFileSync(join(dir, "conclave", "researcher.round2.md"), "utf8")).toBe(first);
+  expect(existsSync(join(dir, "conclave", "researcher-reply.md"))).toBe(false);
+  const roles = loadEvidence(repoPaths(root, c.env), id).evidence.roles ?? [];
+  expect(roles.map((r) => [r.agentId, r.file])).toEqual([
+    ["researcher-1", "conclave/researcher.round2.md"],
+    ["researcher-1", "conclave/researcher.md"],
+  ]);
+  expect((await c.run("research", id, "verify")).code).toBe(0);
+  write(root, `.crew/work/${id}/answer.md`, ANSWER);
+  const checked = await c.run("research", id, "check");
+  expect(checked.err).not.toContain("is not the researcher's filed answer");
+  expect(checked.code, checked.err).toBe(0);
+});
+
+test("2026-12-06-004 AC-2: finding 252 reads closed by this item, and references/research.md says the resumed answer replaces conclave/researcher.md", () => {
+  const top = join(import.meta.dir, "..", "..", "..");
+  const findings = readFileSync(join(top, "docs", "real-use", "findings.md"), "utf8");
+  const start = findings.indexOf("### 252.");
+  const finding = findings.slice(start, findings.indexOf("\n### ", start + 1));
+  expect(finding).toContain("- Outcome: closed by item `2026-12-06-004`");
+  const reference = readFileSync(
+    join(top, "plugins", "core", "skills", "crew", "references", "research.md"),
+    "utf8",
+  );
+  expect(reference).toContain(
+    "its new answer replaces `conclave/researcher.md`, the earlier one kept beside it as `conclave/researcher.round<n>.md`",
+  );
+});
