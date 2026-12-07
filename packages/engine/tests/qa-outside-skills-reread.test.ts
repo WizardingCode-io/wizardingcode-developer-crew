@@ -1,6 +1,6 @@
 // Item 2026-12-05-002: the seven outside skills rows of the QA definition that were held as "to be
-// checked", rewritten from the reading of their pages on 2026-12-05 (K-323). No row turns ready:
-// behind those words stand the engine's other reasons, and the states are pinned here.
+// checked", rewritten from the reading of their pages on 2026-12-05 (K-323). Two rows read ready
+// since item 2026-12-05-006; behind the other five stand the engine's reasons, pinned here.
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -151,8 +151,19 @@ test("2026-12-05-002 AC-3: the definition ends section 6 with the re-read of 202
     "https://raw.githubusercontent.com/confident-ai/eval-skills/main/skills/eval-run/templates/upload_results.py",
     "**superpowers.**",
     "https://raw.githubusercontent.com/obra/superpowers/main/skills/systematic-debugging/find-polluter.sh",
-    "No row turns ready",
     "`packages/engine/tests/qa-outside-skills-reread.test.ts`",
+  ])
+    expect(rest, phrase).toContain(phrase);
+});
+
+test("2026-12-07-004 AC-1: the re-read ends with the states the engine reads today", () => {
+  const rest = DEFINITION.slice(DEFINITION.indexOf(HEADING));
+  expect(rest).not.toContain("No row turns ready");
+  expect(rest).not.toContain("are not among the engine's install forms");
+  for (const phrase of [
+    "Two rows read ready since item 2026-12-05-006: playwright-cli's and Allure's",
+    "Checkly, promptfoo and Confident AI stay held by what they still owe",
+    "webapp-testing and superpowers stay held because the last cell of each says more than its lines",
   ])
     expect(rest, phrase).toContain(phrase);
 });
