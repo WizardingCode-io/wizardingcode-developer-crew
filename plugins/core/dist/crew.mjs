@@ -4425,8 +4425,11 @@ function load(paths) {
   const entries = Array.isArray(read.data?.entries) ? read.data.entries : [];
   return { register: { version: 1, entries }, tampered: read.tampered };
 }
+var REGISTER_HELD = "state changed outside the engine: .crew/decisions.json; the user can accept it with crew accept decisions";
 function appendDecision(paths, entry) {
-  const { register } = load(paths);
+  const { register, tampered } = load(paths);
+  if (tampered)
+    throw new Error(REGISTER_HELD);
   register.entries.push(entry);
   writeProtectedJson(paths, registerPath(paths), register);
 }
@@ -29399,6 +29402,27 @@ function skipRefusal(step) {
     return `a red is traced to its origin, never skipped: ${base}. A criterion that can have no red run is observed (crew criteria <id> add "<text>" --kind observed, proven with crew tdd observed); a check that cannot fail belongs in code the test drives; a person may list tdd in policy.json allowSkips.`;
   return base;
 }
+function passesHeldRegister(command, args, parsed) {
+  switch (command) {
+    case "status":
+      return args.length <= 1;
+    case "metrics":
+      return args.length === 0;
+    case "knowledge":
+      return args[0] === "list" && args.length === 1 || args[0] === "show" && args.length === 2;
+    case "detect":
+      return parsed.flags.refresh === undefined && args.length === 0;
+    case "accept":
+      return args.length === 1 && args[0] !== "mail";
+    case "decisions":
+    case "evidence":
+      return true;
+    case "projects":
+      return args[0] === "update" || args[0] === "standingE2eSkip";
+    default:
+      return false;
+  }
+}
 function accept(env, target, parsed) {
   if (target === "profile" || target === "policy" || target === "decisions") {
     if (!recordIntegrity(env.paths, join82(env.paths.crewDir, `${target}.json`)))
@@ -32435,6 +32459,9 @@ async function dispatch(parsed, io) {
 `);
   }
   const env = load2(paths, io.env);
+  const registerHeld = registerTampered(env.paths);
+  if (registerHeld && !passesHeldRegister(command, args, parsed))
+    return refuse(REGISTER_HELD);
   switch (command) {
     case "detect": {
       if (parsed.flags.refresh) {
@@ -34837,9 +34864,9 @@ ${lines.join(`
       const last = lastEntryText(env.paths, "adapters");
       const adapters = last === null ? null : quoted(last.startsWith("adapters: ") ? last.slice("adapters: ".length) : last);
       const reminder = uncommittedAdapters(env.paths, { clear: false });
-      if (adapters === null && reminder === null)
+      if (adapters === null && reminder === null && !registerHeld)
         return outcome;
-      const text = [outcome.text];
+      const text = [...registerHeld ? [REGISTER_HELD] : [], outcome.text];
       if (adapters !== null)
         text.push(`adapters: ${adapters}`);
       const own = canonical(pluginRoot());

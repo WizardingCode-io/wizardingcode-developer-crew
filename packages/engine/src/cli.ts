@@ -61,6 +61,7 @@ import {
   decisionsCount,
   lastEntryText,
   listDecisions,
+  REGISTER_HELD,
   registerTampered,
 } from "./decisions.ts";
 import {
@@ -904,6 +905,33 @@ function skipRefusal(step: string): string {
   if (step.startsWith("tdd:"))
     return `a red is traced to its origin, never skipped: ${base}. A criterion that can have no red run is observed (crew criteria <id> add "<text>" --kind observed, proven with crew tdd observed); a check that cannot fail belongs in code the test drives; a person may list tdd in policy.json allowSkips.`;
   return base;
+}
+
+/**
+ * The forms let past a register changed outside the engine (finding 246): the exact forms that only
+ * read, the accepts that record no entry, and the commands that check the register themselves
+ * (`decisions`, `evidence`, `accept <item>`, and the fleet's two, which leave a tampered project out).
+ */
+function passesHeldRegister(command: string, args: string[], parsed: Parsed): boolean {
+  switch (command) {
+    case "status":
+      return args.length <= 1;
+    case "metrics":
+      return args.length === 0;
+    case "knowledge":
+      return (args[0] === "list" && args.length === 1) || (args[0] === "show" && args.length === 2);
+    case "detect":
+      return parsed.flags.refresh === undefined && args.length === 0;
+    case "accept":
+      return args.length === 1 && args[0] !== "mail";
+    case "decisions":
+    case "evidence":
+      return true;
+    case "projects":
+      return args[0] === "update" || args[0] === "standingE2eSkip";
+    default:
+      return false;
+  }
 }
 
 /** The user trusts the current content of a target's protected files again. Asks the user (PreToolUse). */
@@ -5229,6 +5257,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
     );
   }
   const env = load(paths, io.env);
+  // A register changed outside the engine stops every command before it acts (finding 246), but
+  // the exact forms that only read, the accepts that record nothing, and the commands that check
+  // it themselves; a deciding command added later is covered by construction.
+  const registerHeld = registerTampered(env.paths);
+  if (registerHeld && !passesHeldRegister(command, args, parsed)) return refuse(REGISTER_HELD);
 
   switch (command) {
     case "detect": {
@@ -8299,8 +8332,9 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       // What the not-committed mark says is still to commit (item 2026-11-09-001, AC-7), whether
       // or not the register holds an entry: read here, never written.
       const reminder = uncommittedAdapters(env.paths, { clear: false });
-      if (adapters === null && reminder === null) return outcome;
-      const text = [outcome.text];
+      if (adapters === null && reminder === null && !registerHeld) return outcome;
+      // The register's own lines are shown under its state when a hand changed it (finding 246).
+      const text = [...(registerHeld ? [REGISTER_HELD] : []), outcome.text];
       if (adapters !== null) text.push(`adapters: ${adapters}`);
       const own = canonical(pluginRoot());
       if (reminder) text.push(notCommittedLine(reminder, own));

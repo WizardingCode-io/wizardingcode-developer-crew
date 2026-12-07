@@ -55,9 +55,18 @@ function load(paths: CrewPaths): { register: Register; tampered: boolean } {
   return { register: { version: 1, entries }, tampered: read.tampered };
 }
 
-/** Appends one entry; the file is engine-owned and protected like the ledger. */
+/** What a register changed outside the engine says: the person accepts it before anything is appended. */
+export const REGISTER_HELD =
+  "state changed outside the engine: .crew/decisions.json; the user can accept it with crew accept decisions";
+
+/**
+ * Appends one entry; the file is engine-owned and protected like the ledger. A register that reads
+ * changed outside the engine is never written over (finding 246): the append throws, so no caller
+ * passes a hand edit off as the engine's under a fresh hash.
+ */
 export function appendDecision(paths: CrewPaths, entry: DecisionEntry): void {
-  const { register } = load(paths);
+  const { register, tampered } = load(paths);
+  if (tampered) throw new Error(REGISTER_HELD);
   register.entries.push(entry);
   writeProtectedJson(paths, registerPath(paths), register);
 }
