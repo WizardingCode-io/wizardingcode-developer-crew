@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { exists, readTextQuietly } from "../fs.ts";
+import { exists, readRegularText } from "../fs.ts";
 import type { GateName } from "../types.ts";
+import { MANIFEST_MAX_BYTES } from "./frameworks.ts";
 import type { DetectedTarget, Detector } from "./types.ts";
 
 const PREFIX: Record<string, string> = {
@@ -13,7 +14,7 @@ export const pythonDetector: Detector = {
   stack: "python",
   detect(dir: string): DetectedTarget | null {
     // A marker that cannot be read is no marker: detection runs in the hooks too (finding 30).
-    const pyproject = readTextQuietly(join(dir, "pyproject.toml"));
+    const pyproject = readRegularText(join(dir, "pyproject.toml"), MANIFEST_MAX_BYTES);
     if (pyproject === null && !exists(join(dir, "requirements.txt"))) return null;
     const manager = exists(join(dir, "uv.lock"))
       ? "uv"

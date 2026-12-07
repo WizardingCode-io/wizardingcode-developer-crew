@@ -1,5 +1,5 @@
 // packages/engine/src/cli.ts
-import { existsSync as existsSync32, lstatSync as lstatSync16, readFileSync as readFileSync14, realpathSync as realpathSync15, rmSync as rmSync12, statSync as statSync14 } from "node:fs";
+import { existsSync as existsSync31, lstatSync as lstatSync18, readFileSync as readFileSync14, realpathSync as realpathSync15, rmSync as rmSync12, statSync as statSync12 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute17, join as join82, relative as relative17, resolve as resolve10, sep as sep10 } from "node:path";
 
@@ -81,6 +81,16 @@ function isRegularFile(path) {
 function readRegularText(path, cap) {
   const bytes = readRegular(path, cap);
   return bytes instanceof Buffer ? bytes.toString("utf8") : null;
+}
+function readRegularJson(path, cap) {
+  const text = readRegularText(path, cap);
+  if (text === null)
+    return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 function readRegular(path, cap) {
   const size = regularFileSize(path);
@@ -191,6 +201,54 @@ function globToRegExp(glob) {
     }
   }
   return new RegExp(`^${re}$`, "i");
+}
+function segmentGlobMatch(path, glob) {
+  const p = path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase().split("/");
+  const g = glob.toLowerCase().split("/");
+  let reach = new Array(p.length + 1).fill(false);
+  reach[0] = true;
+  for (const seg of g) {
+    const next = new Array(p.length + 1).fill(false);
+    if (seg === "**") {
+      let any = false;
+      for (let j = 0;j <= p.length; j++) {
+        any = any || (reach[j] ?? false);
+        next[j] = any;
+      }
+    } else {
+      for (let j = 1;j <= p.length; j++)
+        if (reach[j - 1] && segmentMatch(p[j - 1] ?? "", seg))
+          next[j] = true;
+    }
+    reach = next;
+  }
+  return reach[p.length] ?? false;
+}
+function segmentMatch(text, pattern) {
+  let t = 0;
+  let q = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    const c = pattern[q];
+    if (c === "?" || c !== undefined && c !== "*" && c === text[t]) {
+      t++;
+      q++;
+    } else if (c === "*") {
+      while (pattern[q] === "*")
+        q++;
+      star = q;
+      mark = t;
+    } else if (star >= 0) {
+      q = star;
+      mark++;
+      t = mark;
+    } else
+      return false;
+  }
+  while (pattern[q] === "*")
+    q++;
+  return q === pattern.length;
 }
 function matchesAny(path, patterns) {
   const normalised = path.replace(/\\/g, "/").replace(/^\.\//, "");
@@ -5167,7 +5225,7 @@ function refreshAdapters(paths, o) {
 }
 
 // packages/engine/src/analysis.ts
-import { existsSync as existsSync23, lstatSync as lstatSync10, mkdirSync as mkdirSync11 } from "node:fs";
+import { existsSync as existsSync22, lstatSync as lstatSync12, mkdirSync as mkdirSync11 } from "node:fs";
 import { dirname as dirname12, isAbsolute as isAbsolute11, join as join58 } from "node:path";
 
 // packages/engine/src/evidence.ts
@@ -5753,12 +5811,12 @@ function queryRefusal(paths, id, query) {
 // packages/engine/src/e2e.ts
 import {
   closeSync as closeSync5,
-  existsSync as existsSync20,
+  existsSync as existsSync19,
   mkdirSync as mkdirSync9,
   openSync as openSync5,
   readSync as readSync3,
   realpathSync as realpathSync5,
-  statSync as statSync7,
+  statSync as statSync5,
   unlinkSync as unlinkSync5
 } from "node:fs";
 import { join as join45, relative as relative6, sep as sep5 } from "node:path";
@@ -12222,7 +12280,7 @@ function readOpenSessions(ctx) {
 import { join as join41 } from "node:path";
 
 // packages/engine/src/detect/index.ts
-import { existsSync as existsSync17, readdirSync as readdirSync14, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync16, lstatSync as lstatSync8, readdirSync as readdirSync14 } from "node:fs";
 import { join as join39, relative as relative5 } from "node:path";
 
 // packages/engine/src/pdf.ts
@@ -12342,357 +12400,11 @@ async function printPdf(html, out, env, root, options = {}) {
 }
 
 // packages/engine/src/detect/environment.ts
-import { existsSync as existsSync16 } from "node:fs";
-import { join as join30 } from "node:path";
-var ENVIRONMENT_TIMEOUT_MS = 120000;
-var ENVIRONMENT_COMMANDS = ["start", "health", "stop"];
-var COMPOSE_FILES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
-var MAKE_TARGETS = ["start", "serve", "dev"];
-var NODE_SCRIPTS = ["dev", "start"];
-var NODE_MANAGERS = ["npm", "pnpm", "yarn", "bun"];
-var DEFAULT_PORT = 3000;
-var proposed = (command) => ({ command, source: "proposed" });
-function onLocalhost(host, port) {
-  return { health: proposed(`curl -fsS http://${host}:${port}/`), url: `http://${host}:${port}` };
-}
-function composePort(text) {
-  const match = /^\s*ports:\s*\n\s*-\s*"?(\d{1,5})(?=:\d)/m.exec(text);
-  const port = match ? Number.parseInt(match[1], 10) : Number.NaN;
-  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
-}
-function detectEnvironment(root, targets) {
-  const compose = COMPOSE_FILES.map((f) => join30(root, f)).find((p) => existsSync16(p));
-  if (compose) {
-    return {
-      start: proposed("docker compose up -d"),
-      stop: proposed("docker compose down"),
-      ...onLocalhost("localhost", composePort(readTextQuietly(compose) ?? "")),
-      timeoutMs: ENVIRONMENT_TIMEOUT_MS
-    };
-  }
-  if (existsSync16(join30(root, "artisan"))) {
-    return {
-      start: proposed("php artisan serve --port 8000"),
-      ...onLocalhost("127.0.0.1", 8000),
-      timeoutMs: ENVIRONMENT_TIMEOUT_MS
-    };
-  }
-  const makefile = readTextQuietly(join30(root, "Makefile"));
-  const target = makefile ? MAKE_TARGETS.find((t) => new RegExp(`^${t}:`, "m").test(makefile)) : undefined;
-  if (target) {
-    return {
-      start: proposed(`make ${target}`),
-      ...onLocalhost("localhost", DEFAULT_PORT),
-      timeoutMs: ENVIRONMENT_TIMEOUT_MS
-    };
-  }
-  const pkg = readJson(join30(root, "package.json"));
-  const script = NODE_SCRIPTS.find((s) => typeof pkg?.scripts?.[s] === "string");
-  if (script) {
-    const detected = targets.find((t) => t.path === "." && t.stack === "node")?.packageManager;
-    const manager = detected && NODE_MANAGERS.includes(detected) ? detected : "npm";
-    return {
-      start: proposed(`${manager} run ${script}`),
-      ...onLocalhost("localhost", DEFAULT_PORT),
-      timeoutMs: ENVIRONMENT_TIMEOUT_MS
-    };
-  }
-  return null;
-}
-function confirmedEnvironment(environment) {
-  return ENVIRONMENT_COMMANDS.some((key) => environment[key]?.source === "confirmed");
-}
-function environmentChanges(previous, next) {
-  if (previous && !next)
-    return ["environment: removed"];
-  if (!next)
-    return [];
-  const lines = [];
-  for (const key of ENVIRONMENT_COMMANDS) {
-    const before = previous?.[key];
-    const after = next[key];
-    if (after && (before?.command !== after.command || before.source !== after.source))
-      lines.push(`environment.${key}: ${after.command}`);
-    else if (before && !after)
-      lines.push(`environment.${key}: removed`);
-  }
-  return lines;
-}
-
-// packages/engine/src/detect/go.ts
 import { join as join31 } from "node:path";
-var GOLANGCI = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"];
-var goDetector = {
-  stack: "go",
-  detect(dir) {
-    if (!isRegularFile(join31(dir, "go.mod")))
-      return null;
-    const configured = GOLANGCI.some((name) => isRegularFile(join31(dir, name)));
-    return {
-      stack: "go",
-      packageManager: "go",
-      gates: {
-        build: "go build ./...",
-        test: "go test ./...",
-        lint: configured ? "golangci-lint run" : "go vet ./..."
-      }
-    };
-  }
-};
-
-// packages/engine/src/detect/node.ts
-import { join as join33 } from "node:path";
-
-// packages/engine/src/detect/scripts.ts
-import { readdirSync as readdirSync12, statSync as statSync5 } from "node:fs";
-import { join as join32 } from "node:path";
-var NEVER_A_GATE = /^test:(watch|ui|dev|debug|e2e|browser|visual)(?:[:-]|$)/;
-function testScripts(scripts) {
-  const names = Object.keys(scripts).filter((n) => n.startsWith("test:"));
-  const lint = names.find((n) => n === "test:lint");
-  const types = names.find((n) => n === "test:types" || n === "test:typecheck");
-  const rest = names.filter((n) => n !== lint && n !== types && !NEVER_A_GATE.test(n));
-  return { ...lint ? { lint } : {}, ...types ? { types } : {}, rest };
-}
-var TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
-function hasTestFiles(dir, depth = 0) {
-  let names;
-  try {
-    names = readdirSync12(dir);
-  } catch {
-    return false;
-  }
-  for (const name of names) {
-    if (name.startsWith(".") || SKIP_DIRS.has(name))
-      continue;
-    const path = join32(dir, name);
-    let isDir = false;
-    try {
-      isDir = statSync5(path).isDirectory();
-    } catch {
-      continue;
-    }
-    if (!isDir && TEST_FILE.test(name))
-      return true;
-    if (isDir && depth < 2 && hasTestFiles(path, depth + 1))
-      return true;
-  }
-  return false;
-}
-
-// packages/engine/src/detect/node.ts
-function workspaceGlobs(pkg) {
-  const raw = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages;
-  return (raw ?? []).filter((glob) => typeof glob === "string").map((glob) => glob.replace(/^\.\//, "").replace(/\/$/, ""));
-}
-var SCRIPT_CANDIDATES = {
-  build: ["build"],
-  test: ["test", "unit"],
-  lint: ["lint", "lint:check", "eslint", "biome"],
-  typecheck: ["typecheck", "type-check", "types", "tsc"],
-  e2e: ["test:e2e", "e2e"]
-};
-var E2E_BY_CONFIG = [
-  ["playwright.config", "npx playwright test"],
-  ["cypress.config", "npx cypress run"]
-];
-var CONFIG_EXTENSIONS = ["ts", "js", "mjs", "cjs"];
-var TSC_BY_MANAGER = {
-  npm: "npx tsc --noEmit",
-  pnpm: "pnpm exec tsc --noEmit",
-  yarn: "yarn tsc --noEmit",
-  bun: "bunx tsc --noEmit"
-};
-var MANAGERS = ["npm", "pnpm", "yarn", "bun"];
-var LOCKFILES = [
-  ["bun", ["bun.lock", "bun.lockb"]],
-  ["pnpm", ["pnpm-lock.yaml"]],
-  ["yarn", ["yarn.lock"]],
-  ["npm", ["package-lock.json", "npm-shrinkwrap.json"]]
-];
-function packageManager(dir, pkg) {
-  const declared = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
-  if (declared && MANAGERS.includes(declared))
-    return { manager: declared, sure: true };
-  const present = LOCKFILES.filter(([, files]) => files.some((f) => exists(join33(dir, f)))).map(([manager]) => manager);
-  return { manager: present[0] ?? "npm", sure: present.length <= 1 };
-}
-var nodeDetector = {
-  stack: "node",
-  detect(dir) {
-    const pkg = readJson(join33(dir, "package.json"));
-    if (!pkg)
-      return null;
-    const { manager, sure } = packageManager(dir, pkg);
-    const scripts = pkg.scripts ?? {};
-    const gates = {};
-    for (const [gate, names] of Object.entries(SCRIPT_CANDIDATES)) {
-      const name = names.find((candidate) => (candidate in scripts));
-      if (!name)
-        continue;
-      if (gate === "test" && /no test specified/.test(scripts[name] ?? ""))
-        continue;
-      gates[gate] = `${manager} run ${name}`;
-    }
-    const convention = testScripts(scripts);
-    if (convention.lint)
-      gates.lint = `${manager} run ${convention.lint}`;
-    if (convention.types)
-      gates.typecheck = `${manager} run ${convention.types}`;
-    if (!gates.test) {
-      if (convention.rest.length)
-        gates.test = convention.rest.map((n) => `${manager} run ${n}`).join(" && ");
-      else if (manager === "bun" && (exists(join33(dir, "bunfig.toml")) || hasTestFiles(dir)))
-        gates.test = "bun test";
-    }
-    if (!gates.typecheck && exists(join33(dir, "tsconfig.json"))) {
-      gates.typecheck = TSC_BY_MANAGER[manager];
-    }
-    const proposedGates = [];
-    if (!gates.e2e) {
-      const runner = E2E_BY_CONFIG.find(([config]) => CONFIG_EXTENSIONS.some((ext) => exists(join33(dir, `${config}.${ext}`))));
-      if (runner) {
-        gates.e2e = runner[1];
-        proposedGates.push("e2e");
-      }
-    }
-    const workspaces = workspaceGlobs(pkg);
-    const deps = { ...pkg.dependencies ?? {}, ...pkg.devDependencies ?? {} };
-    const testScoped = "vitest" in deps ? "vitest related {files} --run" : ("jest" in deps) ? "jest --findRelatedTests {files}" : undefined;
-    return {
-      stack: "node",
-      packageManager: manager,
-      gates,
-      ...testScoped ? { testScoped } : {},
-      ...workspaces.length ? { workspaces } : {},
-      ...sure ? {} : { proposed: true },
-      ...proposedGates.length ? { proposedGates } : {}
-    };
-  }
-};
-
-// packages/engine/src/detect/php.ts
-import { join as join34 } from "node:path";
-var phpDetector = {
-  stack: "php",
-  detect(dir) {
-    const composer = readJson(join34(dir, "composer.json"));
-    if (!composer)
-      return null;
-    const scripts = composer.scripts ?? {};
-    const installed = (tool) => exists(join34(dir, "vendor", "bin", tool));
-    const run = (name) => `composer run ${name}`;
-    const convention = testScripts(scripts);
-    const gates = {};
-    const runner = installed("pest") ? "vendor/bin/pest" : installed("phpunit") ? "vendor/bin/phpunit" : undefined;
-    if ("test" in scripts)
-      gates.test = run("test");
-    else {
-      const parts = [...convention.rest.map(run), ...runner ? [runner] : []];
-      if (parts.length)
-        gates.test = parts.join(" && ");
-    }
-    if (convention.lint)
-      gates.lint = run(convention.lint);
-    else if ("lint" in scripts)
-      gates.lint = run("lint");
-    else if (installed("pint"))
-      gates.lint = "vendor/bin/pint --test";
-    if (convention.types)
-      gates.typecheck = run(convention.types);
-    else if ("analyse" in scripts)
-      gates.typecheck = run("analyse");
-    else if ("analyze" in scripts)
-      gates.typecheck = run("analyze");
-    else if (installed("phpstan"))
-      gates.typecheck = "vendor/bin/phpstan analyse --no-progress";
-    return { stack: "php", packageManager: "composer", gates };
-  }
-};
-
-// packages/engine/src/detect/python.ts
-import { join as join35 } from "node:path";
-var PREFIX2 = {
-  uv: "uv run ",
-  poetry: "poetry run ",
-  pip: "python -m "
-};
-var pythonDetector = {
-  stack: "python",
-  detect(dir) {
-    const pyproject = readTextQuietly(join35(dir, "pyproject.toml"));
-    if (pyproject === null && !exists(join35(dir, "requirements.txt")))
-      return null;
-    const manager = exists(join35(dir, "uv.lock")) ? "uv" : exists(join35(dir, "poetry.lock")) ? "poetry" : "pip";
-    const prefix = PREFIX2[manager] ?? "";
-    const text = pyproject ?? "";
-    const gates = {};
-    const hasPytest = /\[tool\.pytest/.test(text) || exists(join35(dir, "pytest.ini")) || exists(join35(dir, "conftest.py")) || exists(join35(dir, "tests"));
-    if (hasPytest)
-      gates.test = `${prefix}pytest`;
-    if (/\[tool\.ruff/.test(text) || exists(join35(dir, "ruff.toml"))) {
-      gates.lint = `${prefix}ruff check .`;
-    }
-    if (/\[tool\.mypy/.test(text))
-      gates.typecheck = `${prefix}mypy .`;
-    else if (/\[tool\.pyright/.test(text))
-      gates.typecheck = `${prefix}pyright`;
-    return {
-      stack: "python",
-      packageManager: manager,
-      gates,
-      ...hasPytest ? { testScoped: `${prefix}pytest {files}` } : {}
-    };
-  }
-};
-
-// packages/engine/src/detect/rust.ts
-import { join as join36 } from "node:path";
-var MANIFEST_MAX_BYTES = 1024 * 1024;
-var WORKSPACE_HEADER = /^\s*\[\s*workspace\s*[.\]]/;
-var TABLE_HEADER = /^\s*\[/;
-var WORKSPACE_KEY = /^\s*workspace\s*(?:\.|=\s*\{)/;
-function isWorkspaceRoot(text) {
-  let beforeFirstTable = true;
-  for (const line of text.split(`
-`)) {
-    if (WORKSPACE_HEADER.test(line))
-      return true;
-    if (beforeFirstTable && WORKSPACE_KEY.test(line))
-      return true;
-    if (TABLE_HEADER.test(line))
-      beforeFirstTable = false;
-  }
-  return false;
-}
-var rustDetector = {
-  stack: "rust",
-  detect(dir) {
-    const manifest = join36(dir, "Cargo.toml");
-    if (!isRegularFile(manifest))
-      return null;
-    const text = readRegularText(manifest, MANIFEST_MAX_BYTES);
-    const all = text !== null && isWorkspaceRoot(text) ? " --workspace" : "";
-    return {
-      stack: "rust",
-      packageManager: "cargo",
-      gates: {
-        build: `cargo build${all}`,
-        test: `cargo test${all}`,
-        typecheck: `cargo check${all} --all-targets`,
-        lint: `cargo clippy${all} --all-targets -- -D warnings`
-      },
-      proposedGates: ["lint"]
-    };
-  }
-};
-
-// packages/engine/src/detect/tools.ts
-import { join as join38 } from "node:path";
 
 // packages/engine/src/detect/frameworks.ts
-import { readdirSync as readdirSync13 } from "node:fs";
-import { join as join37 } from "node:path";
+import { readdirSync as readdirSync12 } from "node:fs";
+import { join as join30 } from "node:path";
 var FRAMEWORKS = [
   { id: "laravel", name: "Laravel", stack: "php", identifiers: ["laravel/framework"] },
   { id: "symfony", name: "Symfony", stack: "php", identifiers: ["symfony/framework-bundle"] },
@@ -12745,7 +12457,7 @@ var NOT_IN_A_MANIFEST = [
     reason: "the standard library has no require line in go.mod"
   }
 ];
-var MANIFEST_MAX_BYTES2 = 1024 * 1024;
+var MANIFEST_MAX_BYTES = 1024 * 1024;
 var MANIFEST_LINE_MAX = 4096;
 var REQUIREMENTS_FILES_MAX = 16;
 var IDS = new Set(FRAMEWORKS.map((f) => f.id));
@@ -12772,7 +12484,7 @@ function frameworksIn(stack, names) {
   return FRAMEWORKS.filter((f) => found.has(f.id)).map((f) => f.id);
 }
 function manifestText(path) {
-  const bytes = readRegular(path, MANIFEST_MAX_BYTES2);
+  const bytes = readRegular(path, MANIFEST_MAX_BYTES);
   if (!(bytes instanceof Buffer))
     return null;
   if (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191)
@@ -12862,7 +12574,7 @@ function requirementName(requirement) {
 function requirementsFiles(dir) {
   let names;
   try {
-    names = readdirSync13(dir);
+    names = readdirSync12(dir);
   } catch {
     return [];
   }
@@ -12966,7 +12678,7 @@ function pyprojectFacts(text) {
 function pythonFacts(dir) {
   const names = [];
   for (const file of requirementsFiles(dir)) {
-    const text = manifestText(join37(dir, file));
+    const text = manifestText(join30(dir, file));
     if (text === null)
       continue;
     for (const line of linesOf(text)) {
@@ -12975,7 +12687,7 @@ function pythonFacts(dir) {
         names.push(name);
     }
   }
-  const pyproject = manifestText(join37(dir, "pyproject.toml"));
+  const pyproject = manifestText(join30(dir, "pyproject.toml"));
   if (pyproject === null)
     return { names, tables: [] };
   const facts = pyprojectFacts(pyproject);
@@ -13065,12 +12777,12 @@ function cargoCrates(text) {
 }
 function manifestFacts(dir, stack) {
   const names = (found) => ({ names: found, tables: [] });
-  const text = (name) => manifestText(join37(dir, name));
+  const text = (name) => manifestText(join30(dir, name));
   switch (stack) {
     case "php":
-      return names(jsonKeys(join37(dir, "composer.json"), ["require", "require-dev"]));
+      return names(jsonKeys(join30(dir, "composer.json"), ["require", "require-dev"]));
     case "node":
-      return names(jsonKeys(join37(dir, "package.json"), ["dependencies", "devDependencies"]));
+      return names(jsonKeys(join30(dir, "package.json"), ["dependencies", "devDependencies"]));
     case "python":
       return pythonFacts(dir);
     case "go": {
@@ -13094,7 +12806,354 @@ function frameworksLine(target) {
     frameworks: ${ids.join(", ")}` : "";
 }
 
+// packages/engine/src/detect/environment.ts
+var ENVIRONMENT_TIMEOUT_MS = 120000;
+var ENVIRONMENT_COMMANDS = ["start", "health", "stop"];
+var COMPOSE_FILES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+var MAKE_TARGETS = ["start", "serve", "dev"];
+var NODE_SCRIPTS = ["dev", "start"];
+var NODE_MANAGERS = ["npm", "pnpm", "yarn", "bun"];
+var DEFAULT_PORT = 3000;
+var proposed = (command) => ({ command, source: "proposed" });
+function onLocalhost(host, port) {
+  return { health: proposed(`curl -fsS http://${host}:${port}/`), url: `http://${host}:${port}` };
+}
+function composePort(text) {
+  const match = /^\s*ports:\s*\n\s*-\s*"?(\d{1,5})(?=:\d)/m.exec(text);
+  const port = match ? Number.parseInt(match[1], 10) : Number.NaN;
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
+}
+function detectEnvironment(root, targets) {
+  const compose = COMPOSE_FILES.map((f) => join31(root, f)).find((p) => isRegularFile(p));
+  if (compose) {
+    return {
+      start: proposed("docker compose up -d"),
+      stop: proposed("docker compose down"),
+      ...onLocalhost("localhost", composePort(readRegularText(compose, MANIFEST_MAX_BYTES) ?? "")),
+      timeoutMs: ENVIRONMENT_TIMEOUT_MS
+    };
+  }
+  if (exists(join31(root, "artisan"))) {
+    return {
+      start: proposed("php artisan serve --port 8000"),
+      ...onLocalhost("127.0.0.1", 8000),
+      timeoutMs: ENVIRONMENT_TIMEOUT_MS
+    };
+  }
+  const makefile = readRegularText(join31(root, "Makefile"), MANIFEST_MAX_BYTES);
+  const target = makefile ? MAKE_TARGETS.find((t) => new RegExp(`^${t}:`, "m").test(makefile)) : undefined;
+  if (target) {
+    return {
+      start: proposed(`make ${target}`),
+      ...onLocalhost("localhost", DEFAULT_PORT),
+      timeoutMs: ENVIRONMENT_TIMEOUT_MS
+    };
+  }
+  const pkg = readRegularJson(join31(root, "package.json"), MANIFEST_MAX_BYTES);
+  const script = NODE_SCRIPTS.find((s) => typeof pkg?.scripts?.[s] === "string");
+  if (script) {
+    const detected = targets.find((t) => t.path === "." && t.stack === "node")?.packageManager;
+    const manager = detected && NODE_MANAGERS.includes(detected) ? detected : "npm";
+    return {
+      start: proposed(`${manager} run ${script}`),
+      ...onLocalhost("localhost", DEFAULT_PORT),
+      timeoutMs: ENVIRONMENT_TIMEOUT_MS
+    };
+  }
+  return null;
+}
+function confirmedEnvironment(environment) {
+  return ENVIRONMENT_COMMANDS.some((key) => environment[key]?.source === "confirmed");
+}
+function environmentChanges(previous, next) {
+  if (previous && !next)
+    return ["environment: removed"];
+  if (!next)
+    return [];
+  const lines = [];
+  for (const key of ENVIRONMENT_COMMANDS) {
+    const before = previous?.[key];
+    const after = next[key];
+    if (after && (before?.command !== after.command || before.source !== after.source))
+      lines.push(`environment.${key}: ${after.command}`);
+    else if (before && !after)
+      lines.push(`environment.${key}: removed`);
+  }
+  return lines;
+}
+
+// packages/engine/src/detect/go.ts
+import { join as join32 } from "node:path";
+var GOLANGCI = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"];
+var goDetector = {
+  stack: "go",
+  detect(dir) {
+    if (!isRegularFile(join32(dir, "go.mod")))
+      return null;
+    const configured = GOLANGCI.some((name) => isRegularFile(join32(dir, name)));
+    return {
+      stack: "go",
+      packageManager: "go",
+      gates: {
+        build: "go build ./...",
+        test: "go test ./...",
+        lint: configured ? "golangci-lint run" : "go vet ./..."
+      }
+    };
+  }
+};
+
+// packages/engine/src/detect/node.ts
+import { join as join34 } from "node:path";
+
+// packages/engine/src/detect/scripts.ts
+import { lstatSync as lstatSync7, readdirSync as readdirSync13 } from "node:fs";
+import { join as join33 } from "node:path";
+var NEVER_A_GATE = /^test:(watch|ui|dev|debug|e2e|browser|visual)(?:[:-]|$)/;
+function testScripts(scripts) {
+  const names = Object.keys(scripts).filter((n) => n.startsWith("test:"));
+  const lint = names.find((n) => n === "test:lint");
+  const types = names.find((n) => n === "test:types" || n === "test:typecheck");
+  const rest = names.filter((n) => n !== lint && n !== types && !NEVER_A_GATE.test(n));
+  return { ...lint ? { lint } : {}, ...types ? { types } : {}, rest };
+}
+var TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+function hasTestFiles(dir, depth = 0) {
+  let names;
+  try {
+    names = readdirSync13(dir);
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    if (name.startsWith(".") || SKIP_DIRS.has(name))
+      continue;
+    const path = join33(dir, name);
+    let isDir = false;
+    try {
+      isDir = lstatSync7(path).isDirectory();
+    } catch {
+      continue;
+    }
+    if (!isDir && TEST_FILE.test(name))
+      return true;
+    if (isDir && depth < 2 && hasTestFiles(path, depth + 1))
+      return true;
+  }
+  return false;
+}
+
+// packages/engine/src/detect/node.ts
+var MAX_WORKSPACE_GLOBS = 64;
+var MAX_WORKSPACE_GLOB_LENGTH = 256;
+function workspaceGlobs(pkg) {
+  const field = pkg.workspaces;
+  const raw = Array.isArray(field) ? field : field !== null && typeof field === "object" && Array.isArray(field.packages) ? field.packages : [];
+  return raw.filter((glob) => typeof glob === "string" && glob.length <= MAX_WORKSPACE_GLOB_LENGTH).slice(0, MAX_WORKSPACE_GLOBS).map((glob) => glob.replace(/^\.\//, "").replace(/\/$/, ""));
+}
+var SCRIPT_CANDIDATES = {
+  build: ["build"],
+  test: ["test", "unit"],
+  lint: ["lint", "lint:check", "eslint", "biome"],
+  typecheck: ["typecheck", "type-check", "types", "tsc"],
+  e2e: ["test:e2e", "e2e"]
+};
+var E2E_BY_CONFIG = [
+  ["playwright.config", "npx playwright test"],
+  ["cypress.config", "npx cypress run"]
+];
+var CONFIG_EXTENSIONS = ["ts", "js", "mjs", "cjs"];
+var TSC_BY_MANAGER = {
+  npm: "npx tsc --noEmit",
+  pnpm: "pnpm exec tsc --noEmit",
+  yarn: "yarn tsc --noEmit",
+  bun: "bunx tsc --noEmit"
+};
+var MANAGERS = ["npm", "pnpm", "yarn", "bun"];
+var LOCKFILES = [
+  ["bun", ["bun.lock", "bun.lockb"]],
+  ["pnpm", ["pnpm-lock.yaml"]],
+  ["yarn", ["yarn.lock"]],
+  ["npm", ["package-lock.json", "npm-shrinkwrap.json"]]
+];
+function packageManager(dir, pkg) {
+  const declared = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
+  if (declared && MANAGERS.includes(declared))
+    return { manager: declared, sure: true };
+  const present = LOCKFILES.filter(([, files]) => files.some((f) => exists(join34(dir, f)))).map(([manager]) => manager);
+  return { manager: present[0] ?? "npm", sure: present.length <= 1 };
+}
+var nodeDetector = {
+  stack: "node",
+  detect(dir) {
+    const pkg = readRegularJson(join34(dir, "package.json"), MANIFEST_MAX_BYTES);
+    if (!pkg)
+      return null;
+    const { manager, sure } = packageManager(dir, pkg);
+    const scripts = pkg.scripts ?? {};
+    const gates = {};
+    for (const [gate, names] of Object.entries(SCRIPT_CANDIDATES)) {
+      const name = names.find((candidate) => (candidate in scripts));
+      if (!name)
+        continue;
+      if (gate === "test" && /no test specified/.test(scripts[name] ?? ""))
+        continue;
+      gates[gate] = `${manager} run ${name}`;
+    }
+    const convention = testScripts(scripts);
+    if (convention.lint)
+      gates.lint = `${manager} run ${convention.lint}`;
+    if (convention.types)
+      gates.typecheck = `${manager} run ${convention.types}`;
+    if (!gates.test) {
+      if (convention.rest.length)
+        gates.test = convention.rest.map((n) => `${manager} run ${n}`).join(" && ");
+      else if (manager === "bun" && (exists(join34(dir, "bunfig.toml")) || hasTestFiles(dir)))
+        gates.test = "bun test";
+    }
+    if (!gates.typecheck && exists(join34(dir, "tsconfig.json"))) {
+      gates.typecheck = TSC_BY_MANAGER[manager];
+    }
+    const proposedGates = [];
+    if (!gates.e2e) {
+      const runner = E2E_BY_CONFIG.find(([config]) => CONFIG_EXTENSIONS.some((ext) => exists(join34(dir, `${config}.${ext}`))));
+      if (runner) {
+        gates.e2e = runner[1];
+        proposedGates.push("e2e");
+      }
+    }
+    const workspaces = workspaceGlobs(pkg);
+    const deps = { ...pkg.dependencies ?? {}, ...pkg.devDependencies ?? {} };
+    const testScoped = "vitest" in deps ? "vitest related {files} --run" : ("jest" in deps) ? "jest --findRelatedTests {files}" : undefined;
+    return {
+      stack: "node",
+      packageManager: manager,
+      gates,
+      ...testScoped ? { testScoped } : {},
+      ...workspaces.length ? { workspaces } : {},
+      ...sure ? {} : { proposed: true },
+      ...proposedGates.length ? { proposedGates } : {}
+    };
+  }
+};
+
+// packages/engine/src/detect/php.ts
+import { join as join35 } from "node:path";
+var phpDetector = {
+  stack: "php",
+  detect(dir) {
+    const composer = readRegularJson(join35(dir, "composer.json"), MANIFEST_MAX_BYTES);
+    if (!composer)
+      return null;
+    const scripts = composer.scripts ?? {};
+    const installed = (tool) => exists(join35(dir, "vendor", "bin", tool));
+    const run = (name) => `composer run ${name}`;
+    const convention = testScripts(scripts);
+    const gates = {};
+    const runner = installed("pest") ? "vendor/bin/pest" : installed("phpunit") ? "vendor/bin/phpunit" : undefined;
+    if ("test" in scripts)
+      gates.test = run("test");
+    else {
+      const parts = [...convention.rest.map(run), ...runner ? [runner] : []];
+      if (parts.length)
+        gates.test = parts.join(" && ");
+    }
+    if (convention.lint)
+      gates.lint = run(convention.lint);
+    else if ("lint" in scripts)
+      gates.lint = run("lint");
+    else if (installed("pint"))
+      gates.lint = "vendor/bin/pint --test";
+    if (convention.types)
+      gates.typecheck = run(convention.types);
+    else if ("analyse" in scripts)
+      gates.typecheck = run("analyse");
+    else if ("analyze" in scripts)
+      gates.typecheck = run("analyze");
+    else if (installed("phpstan"))
+      gates.typecheck = "vendor/bin/phpstan analyse --no-progress";
+    return { stack: "php", packageManager: "composer", gates };
+  }
+};
+
+// packages/engine/src/detect/python.ts
+import { join as join36 } from "node:path";
+var PREFIX2 = {
+  uv: "uv run ",
+  poetry: "poetry run ",
+  pip: "python -m "
+};
+var pythonDetector = {
+  stack: "python",
+  detect(dir) {
+    const pyproject = readRegularText(join36(dir, "pyproject.toml"), MANIFEST_MAX_BYTES);
+    if (pyproject === null && !exists(join36(dir, "requirements.txt")))
+      return null;
+    const manager = exists(join36(dir, "uv.lock")) ? "uv" : exists(join36(dir, "poetry.lock")) ? "poetry" : "pip";
+    const prefix = PREFIX2[manager] ?? "";
+    const text = pyproject ?? "";
+    const gates = {};
+    const hasPytest = /\[tool\.pytest/.test(text) || exists(join36(dir, "pytest.ini")) || exists(join36(dir, "conftest.py")) || exists(join36(dir, "tests"));
+    if (hasPytest)
+      gates.test = `${prefix}pytest`;
+    if (/\[tool\.ruff/.test(text) || exists(join36(dir, "ruff.toml"))) {
+      gates.lint = `${prefix}ruff check .`;
+    }
+    if (/\[tool\.mypy/.test(text))
+      gates.typecheck = `${prefix}mypy .`;
+    else if (/\[tool\.pyright/.test(text))
+      gates.typecheck = `${prefix}pyright`;
+    return {
+      stack: "python",
+      packageManager: manager,
+      gates,
+      ...hasPytest ? { testScoped: `${prefix}pytest {files}` } : {}
+    };
+  }
+};
+
+// packages/engine/src/detect/rust.ts
+import { join as join37 } from "node:path";
+var WORKSPACE_HEADER = /^\s*\[\s*workspace\s*[.\]]/;
+var TABLE_HEADER = /^\s*\[/;
+var WORKSPACE_KEY = /^\s*workspace\s*(?:\.|=\s*\{)/;
+function isWorkspaceRoot(text) {
+  let beforeFirstTable = true;
+  for (const line of text.split(`
+`)) {
+    if (WORKSPACE_HEADER.test(line))
+      return true;
+    if (beforeFirstTable && WORKSPACE_KEY.test(line))
+      return true;
+    if (TABLE_HEADER.test(line))
+      beforeFirstTable = false;
+  }
+  return false;
+}
+var rustDetector = {
+  stack: "rust",
+  detect(dir) {
+    const manifest = join37(dir, "Cargo.toml");
+    if (!isRegularFile(manifest))
+      return null;
+    const text = readRegularText(manifest, MANIFEST_MAX_BYTES);
+    const all = text !== null && isWorkspaceRoot(text) ? " --workspace" : "";
+    return {
+      stack: "rust",
+      packageManager: "cargo",
+      gates: {
+        build: `cargo build${all}`,
+        test: `cargo test${all}`,
+        typecheck: `cargo check${all} --all-targets`,
+        lint: `cargo clippy${all} --all-targets -- -D warnings`
+      },
+      proposedGates: ["lint"]
+    };
+  }
+};
+
 // packages/engine/src/detect/tools.ts
+import { join as join38 } from "node:path";
 var TOOLS = [
   {
     id: "laravel-boost",
@@ -13242,7 +13301,7 @@ function* folders(root, depth = 0) {
       continue;
     const path = join39(root, name);
     try {
-      if (!statSync6(path).isDirectory())
+      if (!lstatSync8(path).isDirectory())
         continue;
     } catch {
       continue;
@@ -13254,7 +13313,7 @@ function dataDetector(rule) {
   return {
     stack: rule.stack,
     detect(dir) {
-      const present = (marker) => braceExpand(marker).some((name) => existsSync17(join39(dir, name)));
+      const present = (marker) => braceExpand(marker).some((name) => existsSync16(join39(dir, name)));
       if (!rule.markers.every(present))
         return null;
       return {
@@ -13344,7 +13403,8 @@ function detectTargets(root, rules = []) {
     for (const child of targets) {
       if (child === parent || child.stack !== parent.stack || !child.path.startsWith(prefix))
         continue;
-      if (matchesAny(child.path.slice(prefix.length), globs))
+      const member = child.path.slice(prefix.length);
+      if (globs.some((glob) => segmentGlobMatch(member, glob)))
         child.workspaceOf = parent.path;
     }
   }
@@ -13409,7 +13469,7 @@ function detectBrowser(env, candidates) {
   if (!devtools && !lighthouse)
     return null;
   const named = env.WIZARDINGCODE_CREW_BROWSER?.trim();
-  const chrome = named ? existsSync17(named) ? named : null : findBrowser(env, candidates);
+  const chrome = named ? existsSync16(named) ? named : null : findBrowser(env, candidates);
   if (!chrome)
     return null;
   return {
@@ -13484,7 +13544,7 @@ function missingTestCommands(profile) {
 }
 
 // packages/engine/src/packs.ts
-import { existsSync as existsSync18, readdirSync as readdirSync15, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync as rmSync6 } from "node:fs";
+import { existsSync as existsSync17, readdirSync as readdirSync15, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync as rmSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename8, isAbsolute as isAbsolute5, join as join40, sep as sep4 } from "node:path";
 var PACK_NAME = /^wizardingcode-pack-[a-z0-9][a-z0-9-]*$/;
@@ -13699,7 +13759,7 @@ function checkPack(root, manifest, engineVersion = VERSION) {
   }
   const scanned = [
     ...namedFiles(manifest),
-    ...existsSync18(join40(root, "README.md")) ? ["README.md"] : []
+    ...existsSync17(join40(root, "README.md")) ? ["README.md"] : []
   ];
   for (const rel of scanned) {
     const read = readNamed(root, rel);
@@ -13765,7 +13825,7 @@ function removePack(userDir, name) {
   ensureDir(dir);
   return withLock(dir, () => {
     const file = packPath(userDir, name);
-    if (!existsSync18(file))
+    if (!existsSync17(file))
       return { refused: `no pack ${name} is registered (crew pack list)` };
     rmSync6(file);
     return { removed: true };
@@ -13773,7 +13833,7 @@ function removePack(userDir, name) {
 }
 function stateOf(registration, quick) {
   try {
-    if (!existsSync18(registration.root) || !existsSync18(join40(registration.root, "pack.json")))
+    if (!existsSync17(registration.root) || !existsSync17(join40(registration.root, "pack.json")))
       return { kind: "missing" };
     const read = readManifest(registration.root);
     if ("refused" in read)
@@ -13786,7 +13846,7 @@ function stateOf(registration, quick) {
     const changed = [];
     for (const [rel, hash] of Object.entries(registration.files)) {
       const path = join40(registration.root, rel);
-      if (!existsSync18(path) || `sha256:${sha256(readFileSync9(path))}` !== hash)
+      if (!existsSync17(path) || `sha256:${sha256(readFileSync9(path))}` !== hash)
         changed.push(rel);
     }
     if (changed.length)
@@ -13984,7 +14044,7 @@ function discoverPacks(userDir, env) {
       continue;
     seenKeys.add(key);
     const entries = (Array.isArray(raw) ? raw : [raw]).filter(isRecord4);
-    const root = entries.map((e) => typeof e.installPath === "string" ? e.installPath : null).find((p) => p !== null && existsSync18(join40(p, "pack.json")));
+    const root = entries.map((e) => typeof e.installPath === "string" ? e.installPath : null).find((p) => p !== null && existsSync17(join40(p, "pack.json")));
     if (!root)
       continue;
     const read = readManifest(root);
@@ -14032,8 +14092,11 @@ function discoverPacks(userDir, env) {
 function profilePath(paths) {
   return join41(paths.crewDir, "profile.json");
 }
+var RESHAPED = new WeakSet;
 function loadProfile(paths) {
   const read = readProtectedJson(paths, profilePath(paths));
+  if (read.data !== null && !isRecord5(read.data))
+    return { profile: null, tampered: read.tampered };
   if (read.data && "browser" in read.data) {
     const browser = browserBlock(read.data.browser);
     if (browser)
@@ -14048,7 +14111,40 @@ function loadProfile(paths) {
     else
       delete read.data.budgets;
   }
+  if (read.data) {
+    const data = read.data;
+    const before = JSON.stringify({ targets: data.targets, watch: data.watch });
+    data.targets = savedTargets(data.targets);
+    const exclude = data.watch?.exclude;
+    if (!Array.isArray(exclude) || !exclude.every((e) => typeof e === "string"))
+      data.watch = { exclude: [...DEFAULT_WATCH_EXCLUDE] };
+    if (JSON.stringify({ targets: data.targets, watch: data.watch }) !== before)
+      RESHAPED.add(read.data);
+  }
   return { profile: read.data, tampered: read.tampered };
+}
+var isRecord5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function savedTargets(value) {
+  if (!Array.isArray(value))
+    return [];
+  const targets = [];
+  for (const entry of value) {
+    if (!isRecord5(entry) || typeof entry.path !== "string" || typeof entry.stack !== "string")
+      continue;
+    const gates = {};
+    if (isRecord5(entry.gates)) {
+      for (const [gate, command] of Object.entries(entry.gates))
+        if (isRecord5(command) && typeof command.command === "string")
+          gates[gate] = command;
+    }
+    const target = { ...entry, gates };
+    if (Array.isArray(entry.unset))
+      target.unset = entry.unset.filter((gate) => typeof gate === "string");
+    else
+      delete target.unset;
+    targets.push(target);
+  }
+  return targets;
 }
 function budgetsBlock(value) {
   const block = {};
@@ -14082,6 +14178,8 @@ function refreshProfile(paths, current, tampered = false) {
     return { profile: current, changed: [] };
   const next = detectProfile(paths.root, current, packRules(paths.userDir));
   const changed = profileChanges(current, next);
+  if (RESHAPED.has(current))
+    changed.push("profile: a saved value not in the engine's shape was replaced by the detection");
   if (changed.length === 0)
     return { profile: current, changed };
   saveProfile(paths, next);
@@ -14685,7 +14783,7 @@ async function envStatus(paths, environment) {
 }
 
 // packages/engine/src/lighthouse.ts
-import { existsSync as existsSync19, lstatSync as lstatSync7, mkdirSync as mkdirSync8 } from "node:fs";
+import { existsSync as existsSync18, lstatSync as lstatSync9, mkdirSync as mkdirSync8 } from "node:fs";
 import { join as join44 } from "node:path";
 var PERFORMANCE_FILE = `${AUDIT_DIR}/performance.json`;
 var LIGHTHOUSE_FLAGS = [
@@ -14872,7 +14970,7 @@ function readBytes(audits) {
   return { bytes, causes };
 }
 function readReport(file) {
-  if (!existsSync19(file) && !isLink2(file))
+  if (!existsSync18(file) && !isLink2(file))
     return "no report";
   if (isLink2(file))
     return "report not a regular file";
@@ -14911,7 +15009,7 @@ function readReport(file) {
 }
 function isLink2(path) {
   try {
-    return lstatSync7(path).isSymbolicLink();
+    return lstatSync9(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -14999,7 +15097,7 @@ function logsSource(root, logs) {
   if (!insidePath(logs))
     return { ...unread, note: outside };
   const candidate = join45(root, logs);
-  if (!existsSync20(candidate))
+  if (!existsSync19(candidate))
     return { ...unread, note: missing };
   let real;
   let rootReal;
@@ -15010,12 +15108,12 @@ function logsSource(root, logs) {
     return { ...unread, note: missing };
   }
   const rel = relative6(rootReal, real);
-  if (rel === "" || rel.startsWith("..") || rel.startsWith(sep5) || !statSync7(real).isFile())
+  if (rel === "" || rel.startsWith("..") || rel.startsWith(sep5) || !statSync5(real).isFile())
     return { ...unread, note: outside };
-  return { kind: "path", value: logs, file: real, note: null, sizeBefore: statSync7(real).size };
+  return { kind: "path", value: logs, file: real, note: null, sizeBefore: statSync5(real).size };
 }
 function readSince(file, from) {
-  const size = statSync7(file).size;
+  const size = statSync5(file).size;
   const start = Math.min(from, size);
   const length = size - start;
   if (length <= 0)
@@ -15174,7 +15272,7 @@ async function runE2e(inputs) {
 }
 
 // packages/engine/src/priorities.ts
-import { existsSync as existsSync21 } from "node:fs";
+import { existsSync as existsSync20 } from "node:fs";
 import { join as join46 } from "node:path";
 function prioritiesDir(userDir, workspace) {
   return join46(userDir, "workspaces", workspace);
@@ -15184,7 +15282,7 @@ function hashOf(text) {
 }
 function readSignature(dir) {
   const file = join46(dir, "priorities.json");
-  if (!existsSync21(file))
+  if (!existsSync20(file))
     return;
   const raw = readJson(file);
   if (!raw || typeof raw.hash !== "string")
@@ -15273,7 +15371,7 @@ function triageSummary(triage) {
 }
 
 // packages/engine/src/questions.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync22, lstatSync as lstatSync8, realpathSync as realpathSync6 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync21, lstatSync as lstatSync10, realpathSync as realpathSync6 } from "node:fs";
 import { dirname as dirname10, isAbsolute as isAbsolute6, join as join47, relative as relative7 } from "node:path";
 var KINDS = ["cli", "ticket", "document", "mail"];
 function isQuestionChannelKind(value) {
@@ -15327,14 +15425,14 @@ function postDocumentQuestion(root, documentPath, question) {
   if (rel.startsWith("..") || isAbsolute6(rel))
     return { refused: `${file} resolves outside the root; nothing written` };
   try {
-    if (lstatSync8(target).isSymbolicLink())
+    if (lstatSync10(target).isSymbolicLink())
       return { refused: `${file} is a symlink; nothing written` };
   } catch {}
   const quoted = question.text.split(`
 `).map((line) => `> ${line}`).join(`
 `);
   try {
-    if (!existsSync22(target))
+    if (!existsSync21(target))
       appendFileSync2(target, `# Questions on ${documentPath}
 `);
     appendFileSync2(target, `
@@ -15555,7 +15653,7 @@ import {
   readSync as readSync4,
   realpathSync as realpathSync7,
   rmSync as rmSync7,
-  statSync as statSync8
+  statSync as statSync6
 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { isAbsolute as isAbsolute7, join as join49, relative as relative8, sep as sep6 } from "node:path";
@@ -15597,7 +15695,7 @@ function detectableFiles(root, files) {
 }
 function isFile(path) {
   try {
-    return statSync8(path).isFile();
+    return statSync6(path).isFile();
   } catch {
     return false;
   }
@@ -15640,7 +15738,7 @@ function detectCommand(absolute) {
 function readOutput(log) {
   let size;
   try {
-    size = statSync8(log).size;
+    size = statSync6(log).size;
   } catch {
     return { reason: "the detector's output could not be read" };
   }
@@ -15780,7 +15878,7 @@ import { readFileSync as readFileSync10 } from "node:fs";
 import { join as join51 } from "node:path";
 
 // packages/engine/src/design-proof.ts
-import { lstatSync as lstatSync9, realpathSync as realpathSync8 } from "node:fs";
+import { lstatSync as lstatSync11, realpathSync as realpathSync8 } from "node:fs";
 import { dirname as dirname11, isAbsolute as isAbsolute8, join as join50, relative as relative9, resolve as resolve7, sep as sep7 } from "node:path";
 var KINDS2 = [
   "info-product",
@@ -15937,7 +16035,7 @@ function evidencePath(root, given) {
   if (UNDER_ENGINE.test(rel))
     return refuse("is under .crew/ or .git/");
   try {
-    const stat = lstatSync9(abs);
+    const stat = lstatSync11(abs);
     if (stat.isSymbolicLink())
       return refuse("is a symbolic link");
     if (!stat.isFile())
@@ -16616,12 +16714,12 @@ function runDesignLint(options) {
 }
 
 // packages/engine/src/problems.ts
-import { statSync as statSync9 } from "node:fs";
+import { statSync as statSync7 } from "node:fs";
 import { isAbsolute as isAbsolute9, join as join52, relative as relative10 } from "node:path";
 var SOURCE_FILE = /^(?:\.{0,2}\/)?[\w@./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|svelte|astro|php|py|rb|go|rs|kt|java|cs|json|css|scss|html)$/;
 function isFile2(path) {
   try {
-    return statSync9(path).isFile();
+    return statSync7(path).isFile();
   } catch {
     return false;
   }
@@ -17560,7 +17658,7 @@ function designGateReasons(paths, id, currentFingerprint) {
 }
 
 // packages/engine/src/test-run.ts
-import { realpathSync as realpathSync9, statSync as statSync10 } from "node:fs";
+import { realpathSync as realpathSync9, statSync as statSync8 } from "node:fs";
 import { basename as basename10, isAbsolute as isAbsolute10, relative as relative11, resolve as resolve8, sep as sep8 } from "node:path";
 
 // packages/engine/src/hooks/shell.ts
@@ -18064,7 +18162,7 @@ function fileRefusal(operand, cwd, root) {
   } catch {
     return `${operand} is no file`;
   }
-  if (!statSync10(real).isFile())
+  if (!statSync8(real).isFile())
     return `${operand} is no regular file`;
   const rel = relative11(realpathSync9(root), real);
   if (rel === ".." || rel.startsWith(`..${sep8}`) || isAbsolute10(rel))
@@ -19525,12 +19623,12 @@ function itemSummary(paths, id) {
   };
   const dir = workDir(paths, id);
   try {
-    if (!lstatSync10(dir).isDirectory())
+    if (!lstatSync12(dir).isDirectory())
       return empty;
   } catch {
     return empty;
   }
-  if (!existsSync23(join58(dir, "work.json")))
+  if (!existsSync22(join58(dir, "work.json")))
     return empty;
   const { work } = loadWork(paths, id);
   if (!work)
@@ -19588,7 +19686,7 @@ function writeOrigin(paths, id, origin) {
 }
 function readOrigin(paths, id) {
   const file = originPath(paths, id);
-  if (!existsSync23(file))
+  if (!existsSync22(file))
     return null;
   const read = readProtectedJson(paths, file);
   if (read.tampered)
@@ -19653,7 +19751,7 @@ function parse2(argv) {
 }
 
 // packages/engine/src/audit-report.ts
-import { existsSync as existsSync24, readFileSync as readFileSync11, realpathSync as realpathSync10, statSync as statSync11 } from "node:fs";
+import { existsSync as existsSync23, readFileSync as readFileSync11, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
 import { isAbsolute as isAbsolute12, join as join59, relative as relative12 } from "node:path";
 var REMOTE_ENVIRONMENT_LINE = "A remote test environment like production is recommended: the project declares none.";
 var FINDING = /^- (F-\d+) · (defect|advisory) · (.+?) · (.+)$/;
@@ -19738,7 +19836,7 @@ function inside(base, path) {
 }
 function realInside(base, rel) {
   const candidate = join59(base, rel);
-  if (!existsSync24(candidate))
+  if (!existsSync23(candidate))
     return null;
   try {
     const real = realpathSync10(candidate);
@@ -20089,7 +20187,7 @@ function assembleAuditReport(options) {
     let bytes = 0;
     let tail = [];
     try {
-      bytes = statSync11(file).size;
+      bytes = statSync9(file).size;
       const lines = readFileSync11(file, "utf8").split(`
 `);
       if (lines.at(-1) === "")
@@ -20121,7 +20219,7 @@ function assembleAuditReport(options) {
 }
 
 // packages/engine/src/audit-run.ts
-import { statSync as statSync12 } from "node:fs";
+import { statSync as statSync10 } from "node:fs";
 import { join as join60 } from "node:path";
 var E2E_BY_HAND = "needs the environment; run by hand";
 function auditFiles(root, profile, maxFiles = MAX_WATCHED_FILES) {
@@ -20132,7 +20230,7 @@ function auditScope(paths, profile, policy, files) {
   let bytes = 0;
   for (const file of files) {
     try {
-      bytes += statSync12(join60(paths.root, file)).size;
+      bytes += statSync10(join60(paths.root, file)).size;
     } catch {}
   }
   return {
@@ -20242,7 +20340,7 @@ function auditSummary(runs) {
 }
 
 // packages/engine/src/brand.ts
-import { existsSync as existsSync25, readFileSync as readFileSync12 } from "node:fs";
+import { existsSync as existsSync24, readFileSync as readFileSync12 } from "node:fs";
 import { dirname as dirname13, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var BRAND_FILES = {
@@ -20252,7 +20350,7 @@ var BRAND_FILES = {
 };
 var MODULE_DIR = dirname13(fileURLToPath2(import.meta.url));
 function holdsBrand(dir) {
-  return existsSync25(join61(dir, BRAND_FILES.lockup)) && existsSync25(join61(dir, BRAND_FILES.mark));
+  return existsSync24(join61(dir, BRAND_FILES.lockup)) && existsSync24(join61(dir, BRAND_FILES.mark));
 }
 function brandDir(env, root, bundleDir = MODULE_DIR) {
   const named = env.WIZARDINGCODE_CREW_BRAND_DIR?.trim();
@@ -20589,7 +20687,7 @@ function groupText(group) {
 }
 
 // packages/engine/src/design-bar.ts
-import { lstatSync as lstatSync11, realpathSync as realpathSync12 } from "node:fs";
+import { lstatSync as lstatSync13, realpathSync as realpathSync12 } from "node:fs";
 import { join as join64, sep as sep9 } from "node:path";
 var LEVEL_FLOOR = 7.5;
 var SHOT_NAME = /^[a-z0-9-]+$/;
@@ -20665,7 +20763,7 @@ function barApproved(decisions, bar) {
 }
 var isDir = (path) => {
   try {
-    return lstatSync11(path).isDirectory();
+    return lstatSync13(path).isDirectory();
   } catch {
     return false;
   }
@@ -20845,7 +20943,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
 // packages/engine/src/design-pictures.ts
 import { createHash as createHash7 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { lstatSync as lstatSync12, renameSync as renameSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { lstatSync as lstatSync14, renameSync as renameSync4, writeFileSync as writeFileSync5 } from "node:fs";
 import { join as join65 } from "node:path";
 var API_HOSTS = new Set(["api.openverse.org", "commons.wikimedia.org"]);
 var FILE_HOSTS = new Set(["upload.wikimedia.org", "api.openverse.org"]);
@@ -21043,7 +21141,7 @@ async function downloadPicture(result, dir, options = {}) {
   const name = createHash7("sha256").update(`${result.archive}:${result.id}:${result.url}`).digest("hex").slice(0, 12);
   const file = `picture-${name}.${ext}`;
   ensureDir(dir);
-  if (lstatSync12(dir).isSymbolicLink())
+  if (lstatSync14(dir).isSymbolicLink())
     throw new Error("pictures: the folder is a link");
   const tmp = join65(dir, `.${file}.${process.pid}.tmp`);
   writeFileSync5(tmp, body, { flag: "wx" });
@@ -22986,7 +23084,7 @@ function researcherBrowserRefusal(tool, input) {
 }
 
 // packages/engine/src/hooks/subagent-stop.ts
-import { existsSync as existsSync26, readdirSync as readdirSync16, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync25, readdirSync as readdirSync16, statSync as statSync11 } from "node:fs";
 import { join as join67 } from "node:path";
 var PLUGIN_PREFIX2 = "wizardingcode-developer-crew:";
 var BARE_ROLE = new RegExp(`^(${ROLE_NAMES.join("|")})$`);
@@ -23194,11 +23292,11 @@ function answerFile(agent, answer, kind) {
 }
 function readingFile(dir, roles, agentId, fingerprint, resumed = false) {
   const taken = new Set(roles.filter((r) => r.agent === "review-ui-ux" && r.agentId !== undefined && r.agentId !== agentId && (r.code ?? null) === fingerprint).map((r) => r.file));
-  if (!taken.has(PLAIN_READING) && !(resumed && existsSync26(join67(dir, PLAIN_READING))))
+  if (!taken.has(PLAIN_READING) && !(resumed && existsSync25(join67(dir, PLAIN_READING))))
     return PLAIN_READING;
   for (let n = 2;; n += 1) {
     const name = `review/ui-ux.reading-${n}.findings.md`;
-    if (!taken.has(name) && !existsSync26(join67(dir, name)))
+    if (!taken.has(name) && !existsSync25(join67(dir, name)))
       return name;
   }
 }
@@ -23454,7 +23552,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
 function headlessLeadStem(dir, roles) {
   for (let n = 1;; n++) {
     const file = `conclave/tech-lead-${n}.md`;
-    if (!roles.some((r) => r.file === file) && !existsSync26(join67(dir, file)))
+    if (!roles.some((r) => r.file === file) && !existsSync25(join67(dir, file)))
       return `tech-lead-${n}`;
   }
 }
@@ -23510,7 +23608,7 @@ function freeArchiveIndex(dir, replyFile) {
   for (let k = 2;; k++) {
     const candidate = join67(dir, roundName(replyFile, k));
     try {
-      if (!statSync13(candidate).isFile())
+      if (!statSync11(candidate).isFile())
         return k;
     } catch {
       return k;
@@ -25223,7 +25321,7 @@ function onPostToolUse(ctx, payload = {}) {
 }
 
 // packages/engine/src/tasks.ts
-import { cpSync, existsSync as existsSync27 } from "node:fs";
+import { cpSync, existsSync as existsSync26 } from "node:fs";
 import { join as join69 } from "node:path";
 function shortId(workId) {
   return workId.slice(0, 14);
@@ -25299,7 +25397,7 @@ function openTask(ctx, env, work, task, criteria, text) {
   if (!body)
     return { refused: noTaskText(work, task, plan, "task") };
   const names = taskNames(work.id, env.paths.root, task, env.policy.mail.worktrees);
-  if (existsSync27(names.worktree))
+  if (existsSync26(names.worktree))
     return { refused: `${names.worktree} exists; remove it or pick another task number` };
   let branches;
   try {
@@ -25546,7 +25644,7 @@ function mergeTask(ctx, env, work, task, options = {}) {
     return {
       refused: `${task} has no reply yet (message ${record.message}); the implementer ends with crew mail reply`
     };
-  const childPaths = existsSync27(record.worktree) ? resolvePaths(record.worktree, ctx.env) : null;
+  const childPaths = existsSync26(record.worktree) ? resolvePaths(record.worktree, ctx.env) : null;
   if (!childPaths)
     return {
       refused: `${task}'s worktree ${record.worktree} is gone; restore it with git worktree add ${record.worktree} ${record.branch}, then merge`
@@ -25586,7 +25684,7 @@ function mergeTask(ctx, env, work, task, options = {}) {
   saveWork(env.paths, work);
   const credit = creditChild(env.paths, work, record, { child, commit, at }, options.forcedBy !== undefined);
   const childDir = workDir(env.paths, child);
-  if (existsSync27(workDir(childPaths, child)))
+  if (existsSync26(workDir(childPaths, child)))
     cpSync(workDir(childPaths, child), childDir, {
       recursive: true,
       force: false,
@@ -26172,7 +26270,7 @@ function handleHook(event, payload, env = process.env) {
 }
 
 // packages/engine/src/journey.ts
-import { existsSync as existsSync28, mkdirSync as mkdirSync13, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync27, mkdirSync as mkdirSync13, writeFileSync as writeFileSync6 } from "node:fs";
 import { join as join72 } from "node:path";
 
 // packages/engine/src/backoff.ts
@@ -26343,7 +26441,7 @@ function startJourney(userDir, root, input, deps) {
   const slug = slugOf(input.mission);
   let n = 1;
   const named = () => `${date}-${String(n).padStart(3, "0")}-j-${slug}`;
-  while (existsSync28(journeyFile(userDir, named())))
+  while (existsSync27(journeyFile(userDir, named())))
     n += 1;
   const id = named();
   if (!validItemId(id))
@@ -26651,7 +26749,7 @@ function realJourneyDeps(processEnv) {
 }
 
 // packages/engine/src/knowledge.ts
-import { existsSync as existsSync29, lstatSync as lstatSync13, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
+import { existsSync as existsSync28, lstatSync as lstatSync15, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
 import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join73, relative as relative14, resolve as resolve9 } from "node:path";
 var PROJECT_KINDS = [
   "stack-preference",
@@ -26918,7 +27016,7 @@ function lessonsForCto(base, scope) {
 }
 function fileInsideRoot(root, file) {
   const candidate = resolve9(root, file);
-  if (!existsSync29(candidate))
+  if (!existsSync28(candidate))
     return null;
   try {
     const real = realpathSync13(candidate);
@@ -26947,7 +27045,7 @@ var INPUTS_FILE = /^\d{4}-\d{2}-\d{2}-inputs(?:-\d+)?\.json$/;
 function ctoInputsFile(dir, file) {
   try {
     const real = join73(realpathSync13(dirname15(file)), basename11(file));
-    const entry = lstatSync13(real);
+    const entry = lstatSync15(real);
     return dirname15(real) === realpathSync13(dir) && INPUTS_FILE.test(basename11(real)) && entry.isFile() && !entry.isSymbolicLink() ? real : null;
   } catch {
     return null;
@@ -27891,8 +27989,8 @@ function ledgerLine(c) {
 
 // packages/engine/src/spec-publish.ts
 import {
-  existsSync as existsSync30,
-  lstatSync as lstatSync14,
+  existsSync as existsSync29,
+  lstatSync as lstatSync16,
   mkdirSync as mkdirSync15,
   readFileSync as readFileSync13,
   realpathSync as realpathSync14,
@@ -27901,7 +27999,7 @@ import {
 import { isAbsolute as isAbsolute16, join as join77, relative as relative16 } from "node:path";
 function isLink3(path) {
   try {
-    return lstatSync14(path).isSymbolicLink();
+    return lstatSync16(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -27938,7 +28036,7 @@ ${provenance}
     if (inside.startsWith("..") || isAbsolute16(inside))
       return { refused: "docs/designs resolves outside the repository: nothing written" };
     writeFileSync8(file, text);
-    if (existsSync30(sitemap)) {
+    if (existsSync29(sitemap)) {
       const current = readFileSync13(sitemap, "utf8");
       if (!current.includes(`| ${id} |`))
         writeFileSync8(sitemap, `${current.trimEnd()}
@@ -28111,7 +28209,7 @@ function rowProjectLine(page, root, targets) {
 }
 
 // packages/engine/src/sources-record.ts
-import { lstatSync as lstatSync15 } from "node:fs";
+import { lstatSync as lstatSync17 } from "node:fs";
 import { join as join79 } from "node:path";
 var DECISIONS = ["installed", "declined", "consented"];
 var SOURCES_RECORD_NAME = ".crew/local/sources.json";
@@ -28132,7 +28230,7 @@ function sourcesRecordFile(root) {
 }
 function standing(path) {
   try {
-    return lstatSync15(path).isDirectory() ? "folder" : "other";
+    return lstatSync17(path).isDirectory() ? "folder" : "other";
   } catch {
     return "absent";
   }
@@ -29113,7 +29211,7 @@ function sourcesCommand(root, args, options = {}) {
 }
 
 // packages/engine/src/workspace.ts
-import { existsSync as existsSync31 } from "node:fs";
+import { existsSync as existsSync30 } from "node:fs";
 import { join as join81 } from "node:path";
 var NO_WORKSPACE = "no workspace in policy.json (mail.workspace): crew workspace status lists the projects of one workspace";
 var CLOSED = new Set(["done", "refused", "expired"]);
@@ -29164,7 +29262,7 @@ function workspaceStatus(paths, policy, env) {
       priorities: 0,
       questions: 0
     };
-    if (!existsSync31(join81(root, ".git")))
+    if (!existsSync30(join81(root, ".git")))
       return { ...empty, gone: true, environment: "none" };
     const projectPaths = pathsFor(root, userDir);
     const ctx = mailContext(projectPaths, loadPolicy(projectPaths).policy, env);
@@ -29432,7 +29530,7 @@ function accept(env, target, parsed) {
     });
   }
   const dir = workDir(env.paths, target);
-  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync32(join82(dir, "work.json")))
+  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync31(join82(dir, "work.json")))
     return refuse(`unknown work item: ${target}`);
   if (registerTampered(env.paths))
     return refuse(`${tamperMessage({ file: ".crew/decisions.json", accept: "decisions" })}; then crew accept ${target}`);
@@ -29746,7 +29844,7 @@ function rulingRecords(env, parsed, gateWord, planned, fingerprint, changed, wor
   if (typeof parsed.flags.ruling !== "string")
     return refuse(usage);
   const rulingPath = resolve10(env.paths.root, parsed.flags.ruling);
-  if (!existsSync32(rulingPath))
+  if (!existsSync31(rulingPath))
     return refuse(`no ruling file at ${rulingPath}`);
   const unbound = rulingBinding(env, roles, workId, rulingPath);
   if (unbound)
@@ -29787,7 +29885,7 @@ function rulingGates(env, parsed, gateWord, roles, workId) {
   if (typeof parsed.flags.ruling !== "string")
     return [];
   const rulingPath = resolve10(env.paths.root, parsed.flags.ruling);
-  if (!existsSync32(rulingPath) || rulingBinding(env, roles, workId, rulingPath))
+  if (!existsSync31(rulingPath) || rulingBinding(env, roles, workId, rulingPath))
     return [];
   const text = readText(rulingPath);
   if (text === null)
@@ -29826,9 +29924,9 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
   if (record.verdict !== "not-run") {
     if (planned.reviewer === "cto") {
       const cto = join82(dir, "conclave", "cto.md");
-      if (!existsSync32(cto))
+      if (!existsSync31(cto))
         return refuse("the CTO's review of the strategy comes before the ruling on the full route (conclave/cto.md, launched after crew strategy check)");
-      if (statSync14(cto).mtimeMs < Date.parse(inputs.at))
+      if (statSync12(cto).mtimeMs < Date.parse(inputs.at))
         return refuse("conclave/cto.md predates the check: the CTO reviews the strategy as it is now, then the judge rules");
       if (record.reviewer !== "cto")
         return refuse("on the full route the CTO reviews the strategy: the ruling names reviewer cto");
@@ -29988,12 +30086,12 @@ function guardContext(env, work, tampered) {
     researcherText: readText(join82(dir, "conclave", "researcher.md")),
     research: kindOfItem(work) === "research" ? researchStateOf(env, work) : null,
     analysisText: readText(join82(dir, "analysis.md")),
-    originRecorded: existsSync32(join82(dir, "analysis", "origin.json")),
+    originRecorded: existsSync31(join82(dir, "analysis", "origin.json")),
     knownRootCauses: knownCausesOf(env, work),
     gitRepository: isGitRepo(env.paths.root),
     conclaveText: readText(join82(dir, "conclave.md")),
     ledger: loadLedger(env.paths, work.id).ledger,
-    planExists: existsSync32(join82(dir, "plan.md")),
+    planExists: existsSync31(join82(dir, "plan.md")),
     planText: readText(join82(dir, "plan.md")),
     evidence: result.evidence,
     proven: result.verdict === "proven",
@@ -30426,7 +30524,7 @@ function setStandingE2eSkip(env, parsed) {
 }
 function isLink4(path) {
   try {
-    return lstatSync16(path).isSymbolicLink();
+    return lstatSync18(path).isSymbolicLink();
   } catch {
     return false;
   }
@@ -30442,14 +30540,14 @@ function scratchFolders(env) {
   return [...new Set(folders)];
 }
 function registryLeftOut(raw, root, scratch) {
-  if (!existsSync32(raw))
+  if (!existsSync31(raw))
     return "gone";
   if (scratch.some((dir) => root === dir || root.startsWith(`${dir}${sep10}`)))
     return { reason: "a scratch checkout under the temporary folder" };
-  if (!existsSync32(join82(root, ".git")))
+  if (!existsSync31(join82(root, ".git")))
     return { reason: "not a git checkout" };
   const crewDir = join82(raw, ".crew");
-  if (!existsSync32(crewDir) && !isLink4(crewDir))
+  if (!existsSync31(crewDir) && !isLink4(crewDir))
     return { reason: "no .crew folder" };
   if (isLink4(raw))
     return { reason: "the root is a symbolic link" };
@@ -30457,12 +30555,12 @@ function registryLeftOut(raw, root, scratch) {
     return { reason: ".crew is a symbolic link" };
   if (isLink4(join82(crewDir, "policy.json")))
     return { reason: "policy.json is a symbolic link" };
-  if (!statSync14(crewDir).isDirectory())
+  if (!statSync12(crewDir).isDirectory())
     return { reason: "no .crew folder" };
   return null;
 }
 function standingSkipLeftOut(raw) {
-  if (!existsSync32(join82(raw, ".crew", "profile.json")))
+  if (!existsSync31(join82(raw, ".crew", "profile.json")))
     return { reason: "no profile yet" };
   return null;
 }
@@ -31289,7 +31387,7 @@ function statusView(env, active) {
   if (plan)
     extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
   const wdir = workDir(env.paths, work.id);
-  if (existsSync32(join82(wdir, "review", "research", "ledger.md"))) {
+  if (existsSync31(join82(wdir, "review", "research", "ledger.md"))) {
     const counted = ledgerText(work.id, readText(join82(wdir, "conclave", "researcher.md")) ?? "", readJson(join82(wdir, "conclave", "researcher.verification.json")));
     if (counted)
       extra.push(ledgerLine(counted.counts));
@@ -32355,7 +32453,7 @@ async function designCommand(env, args, parsed) {
         if (![1, 2, 3].includes(n))
           return refuse("approve takes 1 to 3");
         const comp = `comp-${n}.png`;
-        if (!existsSync32(join82(compDir(env.paths, work.id), comp)))
+        if (!existsSync31(join82(compDir(env.paths, work.id), comp)))
           return refuse(`no ${comp} (crew design ${work.id} comp generate "<prompt>")`);
         const file = flag("regions");
         if (!file)
@@ -34369,7 +34467,7 @@ ${drafted.lesson}`, "lesson")[0];
         return refuse(`${work.id} is not open (phase ${work.phase})`);
       if (!ROLE_NAMES.includes(role))
         return refuse(`unknown role ${role} (one of: ${ROLE_NAMES.join(", ")})`);
-      if (!existsSync32(file))
+      if (!existsSync31(file))
         return refuse(`no file at ${file}`);
       const observed = work.runtimes?.length ? work.runtimes : ["claude"];
       const byHook = observed.filter((n) => runtimeOf(n)?.guarantees.some((g) => g.what === "the roles' answers filed" && g.tier === "enforced"));
@@ -34712,7 +34810,7 @@ ${drafted.lesson}`, "lesson")[0];
       let inputs = null;
       if (typeof inputsFlag === "string") {
         const given = resolve10(env.paths.root, inputsFlag);
-        if (!existsSync32(given))
+        if (!existsSync31(given))
           return refuse(`no inputs file at ${given}; nothing was filed`);
         const real = ctoInputsFile(dir, given);
         if (real === null)

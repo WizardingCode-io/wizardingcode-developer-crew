@@ -2036,7 +2036,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: the three detectors were written before the bounded read (`readRegular`) existed.
 - Expected: every read detection makes of a project's file is a regular file under a cap, never through a link, and a folder reached through a link is not walked; a named pipe or a link to a device under a manifest's name blocks no command.
 - Evidence: the security lead's validations of the two items (`conclave/lead-security.md` and its replies in each item's folder); with it, the same lead's finding of item `2026-11-21-002`: `package.json`'s `workspaces` reach `globToRegExp` (`packages/engine/src/glob.ts`) with no cap on their count, their length or their stars.
-- Outcome: open. Bounding the three reads changes which folders are targets (a manifest that is a link is a target today), so it is an item of its own with its own preserve criterion.
+- Outcome: closed by item `2026-12-07-001`: every read detection makes of a project's file goes through `readRegularText` or `readRegularJson` under 1 MiB, never through a link (the PHP, Node and Python detectors, and `detectEnvironment`'s compose file, `Makefile` and root `package.json`; a compose file is a marker only when it is a regular file), so a link, a named pipe, a folder or a file over the cap reads as absent and blocks nothing; the walk and `hasTestFiles` use `lstatSync`, so a linked folder is not walked; `package.json` workspaces that are not an array give none, at most 64 globs of at most 256 characters are kept, and membership is matched by `segmentGlobMatch`, linear in glob and path, where the backtracking `globToRegExp` took more than 30 s on an `a*…*b` glob against a 255-character folder (2026-12-07). A project whose manifest is a symbolic link is no longer detected; it names its gates with `crew profile set`.
 
 ### 251. The comparison of two profiles trusts the shape of a saved profile's gates
 
@@ -2045,7 +2045,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: the function was written for profiles the engine alone writes.
 - Expected: no value of a saved profile makes a refresh throw: a shape that is not the engine's is a change, replaced by the fresh detection and said.
 - Evidence: `review/ruling.json` of item `2026-11-21-003` (code-quality, F-1); the security lead's delivery validation of that item.
-- Outcome: open. One guard for every field `profileChanges` reads of a saved target, in the item that bounds the detectors' reads (finding 250).
+- Outcome: closed by item `2026-12-07-001`: `loadProfile` keeps a saved profile in the engine's shape, as it already did for `browser` and `budgets`: `targets` an array of objects with a string `path` and `stack`, each target's `gates` a record of commands with a string `command`, `unset` a list of gate names, `watch.exclude` a list of strings (the default list otherwise), anything else dropped. `mergeProfile`, `watchOf`, `isFormerWatchDefault` and `profileChanges` then read only the engine's shapes, so no saved value makes a refresh or the session start throw; what was dropped shows as a change against the fresh detection.
 
 
 ### 252. A resumed researcher's answer is filed where the research check never reads it

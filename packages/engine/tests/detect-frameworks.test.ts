@@ -616,17 +616,14 @@ test(`${ITEM} AC-17: each kind of manifest is read as a regular file of at most 
       [],
     );
   }
-  // A manifest that is a link is still a target of the stack's own detector, with no frameworks.
+  // A manifest that is a link is no target of its stack (item 2026-12-07-001, finding 250,
+  // replacing this row's earlier expectation that the stack's own detector still read it).
   const php = folder({ "real.json": JSON.stringify({ require: { "laravel/framework": "*" } }) });
   symlinkSync(join(php, "real.json"), join(php, "composer.json"));
-  const phpTarget = detectProfile(php).targets[0];
-  expect(phpTarget?.stack).toBe("php");
-  expect(phpTarget && "frameworks" in phpTarget).toBe(false);
+  expect(detectProfile(php).targets.filter((t) => t.stack === "php")).toEqual([]);
   const python = folder({ "real.toml": '[project]\ndependencies = ["flask"]\n' });
   symlinkSync(join(python, "real.toml"), join(python, "pyproject.toml"));
-  const pythonTarget = detectProfile(python).targets[0];
-  expect(pythonTarget?.stack).toBe("python");
-  expect(pythonTarget && "frameworks" in pythonTarget).toBe(false);
+  expect(detectProfile(python).targets.filter((t) => t.stack === "python")).toEqual([]);
 });
 
 test(`${ITEM} AC-18: a text manifest's cost follows its size whatever its lines hold, and a line past 4096 characters is not read`, () => {

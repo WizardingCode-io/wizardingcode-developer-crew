@@ -28,6 +28,60 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`, "i");
 }
 
+/**
+ * Whether `path` matches `glob` in time linear in their sizes (finding 250), for globs a project
+ * writes: split on `/`, a `**` segment matches zero or more path segments, and within a segment
+ * `*` (consecutive stars collapsed) matches any run and `?` one character; case-insensitive, as
+ * `globToRegExp` is. No backtracking regular expression is built.
+ */
+export function segmentGlobMatch(path: string, glob: string): boolean {
+  const p = path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase().split("/");
+  const g = glob.toLowerCase().split("/");
+  // reach[j]: the first j path segments are matched by the glob's segments read so far.
+  let reach = new Array<boolean>(p.length + 1).fill(false);
+  reach[0] = true;
+  for (const seg of g) {
+    const next = new Array<boolean>(p.length + 1).fill(false);
+    if (seg === "**") {
+      let any = false;
+      for (let j = 0; j <= p.length; j++) {
+        any = any || (reach[j] ?? false);
+        next[j] = any;
+      }
+    } else {
+      for (let j = 1; j <= p.length; j++)
+        if (reach[j - 1] && segmentMatch(p[j - 1] ?? "", seg)) next[j] = true;
+    }
+    reach = next;
+  }
+  return reach[p.length] ?? false;
+}
+
+/** One segment against one glob segment, `*` and `?` within it: the two-pointer match, no backtracking past the last star. */
+function segmentMatch(text: string, pattern: string): boolean {
+  let t = 0;
+  let q = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    const c = pattern[q];
+    if (c === "?" || (c !== undefined && c !== "*" && c === text[t])) {
+      t++;
+      q++;
+    } else if (c === "*") {
+      while (pattern[q] === "*") q++;
+      star = q;
+      mark = t;
+    } else if (star >= 0) {
+      q = star;
+      mark++;
+      t = mark;
+    } else return false;
+  }
+  while (pattern[q] === "*") q++;
+  return q === pattern.length;
+}
+
 export function matchesAny(path: string, patterns: readonly string[]): boolean {
   const normalised = path.replace(/\\/g, "/").replace(/^\.\//, "");
   return patterns.some((pattern) => globToRegExp(pattern).test(normalised));

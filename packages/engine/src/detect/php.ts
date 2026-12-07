@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { exists, readJson } from "../fs.ts";
+import { exists, readRegularJson } from "../fs.ts";
 import type { GateName } from "../types.ts";
+import { MANIFEST_MAX_BYTES } from "./frameworks.ts";
 import { testScripts } from "./scripts.ts";
 import type { DetectedTarget, Detector } from "./types.ts";
 
@@ -11,7 +12,8 @@ interface ComposerJson {
 export const phpDetector: Detector = {
   stack: "php",
   detect(dir: string): DetectedTarget | null {
-    const composer = readJson<ComposerJson>(join(dir, "composer.json"));
+    // A regular file under the cap, never through a link (finding 250).
+    const composer = readRegularJson<ComposerJson>(join(dir, "composer.json"), MANIFEST_MAX_BYTES);
     if (!composer) return null;
     const scripts = composer.scripts ?? {};
     const installed = (tool: string) => exists(join(dir, "vendor", "bin", tool));

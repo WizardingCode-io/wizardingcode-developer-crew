@@ -1,9 +1,8 @@
 import { join } from "node:path";
 import { isRegularFile, readRegularText } from "../fs.ts";
+import { MANIFEST_MAX_BYTES } from "./frameworks.ts";
 import type { DetectedTarget, Detector } from "./types.ts";
 
-/** A manifest larger than this is not read: it is a target, without the workspace flag. */
-const MANIFEST_MAX_BYTES = 1024 * 1024;
 /** A `[workspace]` header or a table under it, spaces allowed around the name; never `[[workspace]]`, `[workspaces]` or `[workspace-hack]`. */
 const WORKSPACE_HEADER = /^\s*\[\s*workspace\s*[.\]]/;
 /** Any table header: after the first, a `workspace` key belongs to that table. */

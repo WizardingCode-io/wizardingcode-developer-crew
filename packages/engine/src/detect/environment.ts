@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { readJson, readTextQuietly } from "../fs.ts";
+import { exists, isRegularFile, readRegularJson, readRegularText } from "../fs.ts";
 import type { Environment, GateCommand, Target } from "../types.ts";
+import { MANIFEST_MAX_BYTES } from "./frameworks.ts";
 
 /** How long `crew env start` and the e2e gate wait for health by default (SP7 §8.2). */
 export const ENVIRONMENT_TIMEOUT_MS = 120_000;
@@ -41,16 +41,17 @@ export function composePort(text: string): number {
  * proposal the user confirms, as a guessed test command is; null when nothing declares one.
  */
 export function detectEnvironment(root: string, targets: readonly Target[]): Environment | null {
-  const compose = COMPOSE_FILES.map((f) => join(root, f)).find((p) => existsSync(p));
+  // Each file is read as a regular file under the cap, never through a link (finding 250).
+  const compose = COMPOSE_FILES.map((f) => join(root, f)).find((p) => isRegularFile(p));
   if (compose) {
     return {
       start: proposed("docker compose up -d"),
       stop: proposed("docker compose down"),
-      ...onLocalhost("localhost", composePort(readTextQuietly(compose) ?? "")),
+      ...onLocalhost("localhost", composePort(readRegularText(compose, MANIFEST_MAX_BYTES) ?? "")),
       timeoutMs: ENVIRONMENT_TIMEOUT_MS,
     };
   }
-  if (existsSync(join(root, "artisan"))) {
+  if (exists(join(root, "artisan"))) {
     return {
       start: proposed("php artisan serve --port 8000"),
       ...onLocalhost("127.0.0.1", 8000),
@@ -58,7 +59,7 @@ export function detectEnvironment(root: string, targets: readonly Target[]): Env
     };
   }
   // A file that cannot be read is no marker: detection runs in the hooks too (finding 30).
-  const makefile = readTextQuietly(join(root, "Makefile"));
+  const makefile = readRegularText(join(root, "Makefile"), MANIFEST_MAX_BYTES);
   const target = makefile
     ? MAKE_TARGETS.find((t) => new RegExp(`^${t}:`, "m").test(makefile))
     : undefined;
@@ -69,7 +70,10 @@ export function detectEnvironment(root: string, targets: readonly Target[]): Env
       timeoutMs: ENVIRONMENT_TIMEOUT_MS,
     };
   }
-  const pkg = readJson<{ scripts?: Record<string, unknown> }>(join(root, "package.json"));
+  const pkg = readRegularJson<{ scripts?: Record<string, unknown> }>(
+    join(root, "package.json"),
+    MANIFEST_MAX_BYTES,
+  );
   const script = NODE_SCRIPTS.find((s) => typeof pkg?.scripts?.[s] === "string");
   if (script) {
     const detected = targets.find((t) => t.path === "." && t.stack === "node")?.packageManager;

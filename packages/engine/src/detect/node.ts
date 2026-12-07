@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { exists, readJson } from "../fs.ts";
+import { exists, readRegularJson } from "../fs.ts";
 import type { CommandGate, GateName } from "../types.ts";
+import { MANIFEST_MAX_BYTES } from "./frameworks.ts";
 import { hasTestFiles, testScripts } from "./scripts.ts";
 import type { DetectedTarget, Detector } from "./types.ts";
 
@@ -13,11 +14,29 @@ interface PackageJson {
   packageManager?: string;
 }
 
-/** npm, yarn and bun list workspaces as an array; yarn also accepts an object with `packages`. */
+/** The most workspace globs kept, and the longest one (finding 250): the project writes them. */
+export const MAX_WORKSPACE_GLOBS = 64;
+export const MAX_WORKSPACE_GLOB_LENGTH = 256;
+
+/**
+ * npm, yarn and bun list workspaces as an array; yarn also accepts an object with `packages`. Any
+ * other shape gives none, and at most 64 string globs of at most 256 characters are kept.
+ */
 function workspaceGlobs(pkg: PackageJson): string[] {
-  const raw = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages;
-  return (raw ?? [])
-    .filter((glob): glob is string => typeof glob === "string")
+  const field = pkg.workspaces as unknown;
+  const raw = Array.isArray(field)
+    ? field
+    : field !== null &&
+        typeof field === "object" &&
+        Array.isArray((field as { packages?: unknown }).packages)
+      ? (field as { packages: unknown[] }).packages
+      : [];
+  return raw
+    .filter(
+      (glob): glob is string =>
+        typeof glob === "string" && glob.length <= MAX_WORKSPACE_GLOB_LENGTH,
+    )
+    .slice(0, MAX_WORKSPACE_GLOBS)
     .map((glob) => glob.replace(/^\.\//, "").replace(/\/$/, ""));
 }
 
@@ -69,7 +88,8 @@ function packageManager(dir: string, pkg: PackageJson): { manager: string; sure:
 export const nodeDetector: Detector = {
   stack: "node",
   detect(dir: string): DetectedTarget | null {
-    const pkg = readJson<PackageJson>(join(dir, "package.json"));
+    // A regular file under the cap, never through a link (finding 250).
+    const pkg = readRegularJson<PackageJson>(join(dir, "package.json"), MANIFEST_MAX_BYTES);
     if (!pkg) return null;
     const { manager, sure } = packageManager(dir, pkg);
     const scripts = pkg.scripts ?? {};

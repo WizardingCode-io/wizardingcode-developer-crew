@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SKIP_DIRS } from "../skip-dirs.ts";
 
@@ -42,7 +42,8 @@ export function hasTestFiles(dir: string, depth = 0): boolean {
     const path = join(dir, name);
     let isDir = false;
     try {
-      isDir = statSync(path).isDirectory();
+      // A folder reached through a link is not the project's (finding 250).
+      isDir = lstatSync(path).isDirectory();
     } catch {
       continue;
     }

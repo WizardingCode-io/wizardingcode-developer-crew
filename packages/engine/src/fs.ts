@@ -93,6 +93,17 @@ export function readRegularText(path: string, cap: number): string | null {
   return bytes instanceof Buffer ? bytes.toString("utf8") : null;
 }
 
+/** A regular file's JSON under the cap (never through a link): null when absent, over the cap, not regular or not JSON. */
+export function readRegularJson<T>(path: string, cap: number): T | null {
+  const text = readRegularText(path, cap);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 /** A regular file's bytes (never through a link), the cap checked before the read: `over cap` when larger, null when absent or unreadable. */
 export function readRegular(path: string, cap: number): Buffer | "over cap" | null {
   const size = regularFileSize(path);

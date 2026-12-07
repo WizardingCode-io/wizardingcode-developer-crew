@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { nowIso } from "../fs.ts";
-import { braceExpand, matchesAny } from "../glob.ts";
+import { braceExpand, segmentGlobMatch } from "../glob.ts";
 import { findBrowser, onPath } from "../pdf.ts";
 import { SKIP_DIRS } from "../skip-dirs.ts";
 import type { Environment, GateCommand, GateName, Profile, Target } from "../types.ts";
@@ -51,7 +51,8 @@ function* folders(root: string, depth = 0): Generator<string> {
     if (name.startsWith(".") || SKIP_DIRS.has(name)) continue;
     const path = join(root, name);
     try {
-      if (!statSync(path).isDirectory()) continue;
+      // A folder reached through a link is not walked (finding 250).
+      if (!lstatSync(path).isDirectory()) continue;
     } catch {
       continue;
     }
@@ -178,7 +179,9 @@ export function detectTargets(root: string, rules: readonly PackRule[] = []): Ta
     for (const child of targets) {
       if (child === parent || child.stack !== parent.stack || !child.path.startsWith(prefix))
         continue;
-      if (matchesAny(child.path.slice(prefix.length), globs)) child.workspaceOf = parent.path;
+      // Matched in time linear in glob and path: the project writes both (finding 250).
+      const member = child.path.slice(prefix.length);
+      if (globs.some((glob) => segmentGlobMatch(member, glob))) child.workspaceOf = parent.path;
     }
   }
   if (rules.length) applyRules(root, dirs, targets, rules);
