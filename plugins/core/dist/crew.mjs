@@ -26270,6 +26270,7 @@ function handleHook(event, payload, env = process.env) {
 }
 
 // packages/engine/src/journey.ts
+import { randomBytes } from "node:crypto";
 import { existsSync as existsSync27, mkdirSync as mkdirSync13, writeFileSync as writeFileSync6 } from "node:fs";
 import { join as join72 } from "node:path";
 
@@ -26295,8 +26296,12 @@ function slugOf(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30).replace(/-$/, "") || "mission";
 }
 var PUSH_BLOCKED = ["git@", "https://", "ssh://"];
-function sessionEnv(base, allowPush) {
+function sessionEnv(base, allowPush, marker) {
   const env = { ...base };
+  if (marker)
+    env.WIZARDINGCODE_JOURNEY_ID = marker;
+  else
+    delete env.WIZARDINGCODE_JOURNEY_ID;
   for (const key of OPENER_STRIPS)
     delete env[key];
   for (const key of Object.keys(env))
@@ -26345,7 +26350,7 @@ function startSession(userDir, record, deps) {
   ];
   const started = deps.spawn(args, {
     cwd: record.worktree,
-    env: sessionEnv(deps.baseEnv, record.allow.includes("push")),
+    env: sessionEnv(deps.baseEnv, record.allow.includes("push"), record.marker),
     log
   });
   if ("failed" in started)
@@ -26469,7 +26474,8 @@ function startJourney(userDir, root, input, deps) {
     idleSessions: 0,
     settledAtStart: 0,
     remoteRefs: deps.lsRemote(root),
-    createdAt: now.toISOString()
+    createdAt: now.toISOString(),
+    marker: `${id}.${randomBytes(8).toString("hex")}`
   };
   return withLock(journeyDir(userDir, id), () => {
     saveJourney(userDir, record);
@@ -26494,8 +26500,34 @@ function endJourney(record, status, because, deps, notes) {
   if (last && deps.isSession(last.pid, last.processStart))
     deps.kill(last.pid);
   record.status = status;
-  record.endedBecause = because;
+  record.endedBecause = `${because}${endLeftBehind(record, deps)}`;
   say(deps, `Crew journey ${record.id}: ${status}. ${because}`, notes);
+}
+var LEFT_COMMAND_MAX = 200;
+function leftCommand(command) {
+  let kept = "";
+  for (const char of command.replace(/[\r\n\t]+/g, " ")) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code > 31 && code !== 127)
+      kept += char;
+  }
+  return kept.slice(0, LEFT_COMMAND_MAX);
+}
+function endLeftBehind(record, deps) {
+  if (!record.marker || !deps.leftBehind || !deps.end)
+    return "";
+  const listed = deps.leftBehind(record.marker);
+  if (!listed.length)
+    return "";
+  const end = deps.end;
+  record.leftProcesses = listed.map((left) => ({
+    pid: left.pid,
+    command: leftCommand(left.command),
+    outcome: end(left)
+  }));
+  const n = record.leftProcesses.length;
+  const survived = record.leftProcesses.filter((l) => l.outcome === "survived").length;
+  return `; ${n} process${n === 1 ? "" : "es"} its sessions left ${n === 1 ? "was" : "were"} ended${survived ? `, ${survived} survived` : ""}`;
 }
 function recordProblem(record) {
   if (!validItemId(record.id))
@@ -26659,6 +26691,12 @@ function renderJourneyReport(userDir, id, deps, decisions) {
     "",
     `Status: ${record.status}${record.endedBecause ? ` (${record.endedBecause})` : ""}. Branch: \`${record.branch}\`. The mission: ${JSON.stringify(record.mission)}`,
     "",
+    ...record.leftProcesses?.length ? [
+      "Processes the sessions left:",
+      "",
+      ...record.leftProcesses.map((l) => `- ${l.pid} ${JSON.stringify(l.command)}: ${l.outcome}`),
+      ""
+    ] : [],
     "## Decided without you",
     "",
     "Revert any of these on the branch before it leaves this machine.",
@@ -26730,6 +26768,8 @@ function realJourneyDeps(processEnv) {
     },
     isSession: (pid, start) => !processGone(pid) && (!start || processStart(pid) === start),
     kill: (pid) => killGroup(pid),
+    leftBehind: (marker) => leftBehind(marker, processEnv),
+    end: (left) => endLeft(left, processEnv),
     launchctl: (args) => {
       run("launchctl", args);
     },
@@ -26746,6 +26786,85 @@ function realJourneyDeps(processEnv) {
       run("osascript", ["-e", `display notification ${JSON.stringify(text)} with title "Crew"`]);
     }
   };
+}
+function ps(args, processEnv) {
+  const run = spawnSync3("ps", args, {
+    encoding: "utf8",
+    env: processEnv,
+    maxBuffer: 64 * 1024 * 1024
+  });
+  return run.status === 0 ? run.stdout : "";
+}
+function byPid(text) {
+  const lines = new Map;
+  for (const line of text.split(`
+`)) {
+    const match = /^\s*(\d+) (.*)$/.exec(line);
+    if (match)
+      lines.set(Number(match[1]), match[2] ?? "");
+  }
+  return lines;
+}
+function owner(rest) {
+  const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(rest);
+  return match ? { uid: Number(match[1]), start: match[2] ?? "" } : null;
+}
+function leftBehind(marker, processEnv) {
+  const uid = process.getuid?.() ?? -1;
+  const owners = byPid(ps(["-A", "-o", "pid=,uid=,lstart="], processEnv));
+  const args = byPid(ps(["-Aww", "-o", "pid=,command="], processEnv));
+  const full = byPid(ps(["-AEww", "-o", "pid=,command="], processEnv));
+  const word = `WIZARDINGCODE_JOURNEY_ID=${marker}`;
+  const listed = [];
+  for (const [pid, line] of full) {
+    if (pid === process.pid)
+      continue;
+    const who = owner(owners.get(pid) ?? "");
+    const command = args.get(pid);
+    if (!who || who.uid !== uid || command === undefined || !line.startsWith(command))
+      continue;
+    if (!line.slice(command.length).split(/\s+/).includes(word))
+      continue;
+    listed.push({ pid, uid: who.uid, start: who.start, command: leftCommand(command) });
+  }
+  return listed;
+}
+function stillListed(left, processEnv) {
+  const rest = ps(["-o", "uid=,lstart=", "-p", String(left.pid)], processEnv).trim();
+  const who = owner(rest);
+  return !!who && who.uid === left.uid && who.start === left.start;
+}
+function running(pid, processEnv) {
+  const state = ps(["-o", "stat=", "-p", String(pid)], processEnv).trim();
+  return state !== "" && !state.startsWith("Z");
+}
+var pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function endLeft(left, processEnv) {
+  if (!stillListed(left, processEnv))
+    return "gone";
+  try {
+    process.kill(left.pid, "SIGTERM");
+  } catch {
+    return "gone";
+  }
+  for (let waited = 0;waited < 2000; waited += 100) {
+    if (!running(left.pid, processEnv))
+      return "ended";
+    pause(100);
+  }
+  if (!stillListed(left, processEnv))
+    return "ended";
+  try {
+    process.kill(left.pid, "SIGKILL");
+  } catch {
+    return "ended";
+  }
+  for (let waited = 0;waited < 1000; waited += 100) {
+    if (!running(left.pid, processEnv))
+      return "ended";
+    pause(100);
+  }
+  return "survived";
 }
 
 // packages/engine/src/knowledge.ts

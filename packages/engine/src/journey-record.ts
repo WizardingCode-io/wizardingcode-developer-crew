@@ -48,6 +48,17 @@ export interface JourneyRecord {
   settledAtStart: number;
   remoteRefs: string | null;
   createdAt: string;
+  /** `<id>.<nonce>` in every session's environment (finding 215); absent on a record from before it. */
+  marker?: string;
+  /** The processes the sessions left, found by the marker when the journey ended, and what became of each. */
+  leftProcesses?: LeftProcess[];
+}
+
+/** A process a journey's sessions left, as recorded when the journey ended (finding 215). */
+export interface LeftProcess {
+  pid: number;
+  command: string;
+  outcome: "ended" | "gone" | "survived";
 }
 
 export const journeysDir = (userDir: string): string => join(userDir, "journeys");

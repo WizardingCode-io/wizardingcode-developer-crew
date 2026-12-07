@@ -1720,7 +1720,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - What happened: the journey's session loads the installed plugins, and the memory plugin started its server (`wizardingcode-mem ui --auto`) under the journey's home. `crew journey stop` and the tick kill the session's process group, which that server had left, so it was still running after the journey was `done` and the agent removed. The driver's listing found it and it was stopped by hand.
 - Expected: when a journey ends, nothing its sessions started is left running.
 - Evidence: `packages/engine/src/journey-real.ts` (`kill: killGroup`), the driver's `pgrep` listing in the results file.
-- Outcome: open. The crew cannot know what a plugin starts. The session could run with the other plugins off, or the record could list the processes a session leaves, for the report to name.
+- Outcome: closed by item `2026-12-07-003`. A journey's sessions carry `WIZARDINGCODE_JOURNEY_ID=<id>.<nonce>` in their environment, and every ending of the journey ends the session's group and then each process of this user whose environment still carries that marker, recording each on the journey's record (pid, command, ended, gone or survived) and naming the count in the status and the report. The listing reads `ps -AEww`; on macOS `-e` is `-A`, and only `-E` prints the environment. Two limits: a process that clears its environment is not found, and neither is one running a protected system binary of macOS (`/bin/sh`, `/bin/sleep`), whose environment `ps` does not show (measured on macOS 27.2.1 with System Integrity Protection on).
 
 ### 216. A resumed session keeps refusing a round the record already grants
 

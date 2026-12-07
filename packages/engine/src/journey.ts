@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { backoffHours } from "./backoff.ts";
@@ -10,6 +11,7 @@ import {
   journeyDir,
   journeyFile,
   journeyForRoot,
+  type LeftProcess,
   listJourneys,
   readJourney,
 } from "./journey-record.ts";
@@ -32,6 +34,14 @@ const MAX_TURNS = 200;
 const LOCK_WAIT_MS = 100;
 const WORKTREES = ".crew/worktrees";
 
+/** A process the listing found carrying a journey's marker: its owner and start time are checked again before any signal. */
+export interface LeftListed {
+  pid: number;
+  uid: number;
+  start: string;
+  command: string;
+}
+
 /** What a journey does outside itself: a test gives fakes, the command the real ones. */
 export interface JourneyDeps {
   now(): Date;
@@ -50,6 +60,10 @@ export interface JourneyDeps {
   ): { pid: number; processStart: string } | { failed: string };
   isSession(pid: number, processStart: string): boolean;
   kill(pid: number): void;
+  /** This user's processes whose environment carries the journey's marker (finding 215). */
+  leftBehind?(marker: string): LeftListed[];
+  /** One listed process ended: signalled only while it is still the one listed. */
+  end?(left: LeftListed): LeftProcess["outcome"];
   launchctl(args: string[]): void;
   writePlist(path: string, text: string): void;
   removePlist(path: string): void;
@@ -81,8 +95,15 @@ const PUSH_BLOCKED = ["git@", "https://", "ssh://"];
  * what stands in front of a push a granted runner makes; a script can unset it, and the report's
  * comparison of the remote's refs is what catches that.
  */
-export function sessionEnv(base: NodeJS.ProcessEnv, allowPush: boolean): NodeJS.ProcessEnv {
+export function sessionEnv(
+  base: NodeJS.ProcessEnv,
+  allowPush: boolean,
+  marker?: string,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
+  // What a session starts inherits the journey's marker, so the end finds it (finding 215).
+  if (marker) env.WIZARDINGCODE_JOURNEY_ID = marker;
+  else delete env.WIZARDINGCODE_JOURNEY_ID;
   for (const key of OPENER_STRIPS) delete env[key];
   // A journey answers to no message: a mail's variables never reach its session.
   for (const key of Object.keys(env))
@@ -136,7 +157,7 @@ function startSession(userDir: string, record: JourneyRecord, deps: JourneyDeps)
   ];
   const started = deps.spawn(args, {
     cwd: record.worktree,
-    env: sessionEnv(deps.baseEnv, record.allow.includes("push")),
+    env: sessionEnv(deps.baseEnv, record.allow.includes("push"), record.marker),
     log,
   });
   if ("failed" in started) return started.failed;
@@ -287,6 +308,7 @@ export function startJourney(
     settledAtStart: 0,
     remoteRefs: deps.lsRemote(root),
     createdAt: now.toISOString(),
+    marker: `${id}.${randomBytes(8).toString("hex")}`,
   };
   return withLock(journeyDir(userDir, id), () => {
     saveJourney(userDir, record);
@@ -321,8 +343,41 @@ function endJourney(
   const last = record.sessions.at(-1);
   if (last && deps.isSession(last.pid, last.processStart)) deps.kill(last.pid);
   record.status = status;
-  record.endedBecause = because;
+  record.endedBecause = `${because}${endLeftBehind(record, deps)}`;
   say(deps, `Crew journey ${record.id}: ${status}. ${because}`, notes);
+}
+
+/** The most of a left process's command a record keeps. */
+const LEFT_COMMAND_MAX = 200;
+
+/** A command line on one line, control characters removed, cut to 200 characters: it is the process's own text. */
+export function leftCommand(command: string): string {
+  let kept = "";
+  for (const char of command.replace(/[\r\n\t]+/g, " ")) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code > 0x1f && code !== 0x7f) kept += char;
+  }
+  return kept.slice(0, LEFT_COMMAND_MAX);
+}
+
+/**
+ * The processes the journey's sessions left (finding 215), found by the marker in their
+ * environment, each ended and recorded; the words added to why the journey ended, empty when none
+ * was found or the record has no marker (a journey from before it).
+ */
+function endLeftBehind(record: JourneyRecord, deps: JourneyDeps): string {
+  if (!record.marker || !deps.leftBehind || !deps.end) return "";
+  const listed = deps.leftBehind(record.marker);
+  if (!listed.length) return "";
+  const end = deps.end;
+  record.leftProcesses = listed.map((left) => ({
+    pid: left.pid,
+    command: leftCommand(left.command),
+    outcome: end(left),
+  }));
+  const n = record.leftProcesses.length;
+  const survived = record.leftProcesses.filter((l) => l.outcome === "survived").length;
+  return `; ${n} process${n === 1 ? "" : "es"} its sessions left ${n === 1 ? "was" : "were"} ended${survived ? `, ${survived} survived` : ""}`;
 }
 
 /** Why a record cannot be trusted for what its fields would make the tick do, or null. */
@@ -529,6 +584,17 @@ export function renderJourneyReport(
     "",
     `Status: ${record.status}${record.endedBecause ? ` (${record.endedBecause})` : ""}. Branch: \`${record.branch}\`. The mission: ${JSON.stringify(record.mission)}`,
     "",
+    // What the sessions left, each command quoted as the process's own text (finding 215).
+    ...(record.leftProcesses?.length
+      ? [
+          "Processes the sessions left:",
+          "",
+          ...record.leftProcesses.map(
+            (l) => `- ${l.pid} ${JSON.stringify(l.command)}: ${l.outcome}`,
+          ),
+          "",
+        ]
+      : []),
     "## Decided without you",
     "",
     "Revert any of these on the branch before it leaves this machine.",
