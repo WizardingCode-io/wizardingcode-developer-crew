@@ -2018,7 +2018,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: not found. The row writes its command file from what `ps` answers for this process's group and its start time. A guess, not proven: under the whole suite's load one of those answers came back empty, which makes the file off its shape, and the release then removes it and says so.
 - Expected: the row passes or fails by the release's behaviour, whatever the machine's load.
 - Evidence: the check's output was kept in the session's scratch folder and is gone with it; the line above is copied from it.
-- Outcome: open. Nothing is proven wrong in the release. A red that passes on a second run is a cause not yet found. Recorded under the user's rule of 2026-11-14, with no item opened.
+- Outcome: closed by item `2026-12-07-002`, as finding 249 was given its instrument: the row now reads its two `ps` answers (this process's group, and the group leader's start time) with up to three tries each, and when one is still empty it fails before the release runs with `ps gave no answer for the process group of <pid> in three tries` or `ps gave no answer for the start time of the group leader <pid> in three tries`, so an empty answer no longer shows as the release's own line. Nothing in the release is changed; if the row fails again with the release's line, the cause lies elsewhere and is a new finding.
 
 ### 249. A row of the test-first tests failed once under the whole suite and passed every other time
 

@@ -3494,11 +3494,26 @@ test("2026-11-13-004 AC-57: a command file naming this process's own group, or a
   const killed: number[] = [];
   const deps = { killGroup: (p: number) => void killed.push(p) };
   // This process's own group: its leader is alive and leads its group, and must never be ended.
+  // Each ps answer is read up to three times, and an empty one fails here, named, before the
+  // release runs: an empty answer once made the file off its shape (finding 248).
+  const answered = (what: string, read: () => string): string => {
+    for (let tries = 0; tries < 3; tries++) {
+      const text = read().trim();
+      if (text) return text;
+    }
+    throw new Error(`ps gave no answer for ${what} in three tries`);
+  };
   const leader = Number(
-    spawnSync("ps", ["-o", "pgid=", "-p", String(OWN)], { encoding: "utf8" }).stdout.trim(),
+    answered(
+      `the process group of ${OWN}`,
+      () => spawnSync("ps", ["-o", "pgid=", "-p", String(OWN)], { encoding: "utf8" }).stdout,
+    ),
+  );
+  const leaderStart = answered(`the start time of the group leader ${leader}`, () =>
+    processStart(leader),
   );
   const own = bundled();
-  commandFileOf(own.root, [leader, processStart(leader), 4_000_000, "Fri Nov 13 10:00:00 2026"]);
+  commandFileOf(own.root, [leader, leaderStart, 4_000_000, "Fri Nov 13 10:00:00 2026"]);
   const log: string[] = [];
   await release(
     { root: own.root, bump: "patch", reason: "x", home: own.home },
