@@ -35,7 +35,7 @@ const ATLAS = "https://atlasgo.io/guides/ai-tools/agent-skills";
 const CYPRESS = "https://github.com/cypress-io/ai-toolkit";
 const PACT = "https://github.com/pactflow/pactflow-agent-skills";
 const APOLLO = "https://github.com/apollographql/skills";
-/** The two ready rows nothing of a project shows the use of. */
+/** The ready rows `ROW_TOOLS` has no entry for. Three of them (Currents, playwright-cli, Allure) are told of by the table of item 2026-12-08-005, in `row-tools-tests.ts`. */
 const NO_SIGN = [
   "https://github.com/WizardingCode-io/wizardingcode-mem",
   "https://github.com/mattpocock/skills",
@@ -259,7 +259,7 @@ const QA = declaration(
   ["### Held until the building item shows the reading", row("By heading", APOLLO, READY)],
 );
 
-test(`${ITEM} AC-1: the table holds the ten entries of the Design, and its pages are the ready rows' but the two that nothing shows`, () => {
+test(`${ITEM} AC-1: the table holds the ten entries of the Design, and its pages are the ready rows' but those ROW_TOOLS has no entry for`, () => {
   expect(ROW_TOOLS).toEqual(EXPECTED);
   const cwd = project();
   const ready = OTHERS.flatMap((team) => {
@@ -372,21 +372,26 @@ test(`${ITEM} AC-6: the line under a ready row, by the first of its five cases t
   );
   expect(projectLine(nested, CYPRESS)).toEqual(["  project: shows Cypress (node)"]);
   expect(projectLine(nested, ATLAS)).toEqual(["  project: shows Atlas (node)"]);
-  // The line is the last under its row; a held row has none; nothing else of the form moves.
+  // The line is the last under its row, a held row's too where a table names its page
+  // (2026-12-08-005); nothing else of the form moves.
+  expect(projectLine(node, PRISMA)).toEqual(["  project: does not show Prisma (node)"]);
+  expect(projectLine(node, APOLLO)).toEqual(["  project: does not show Apollo (node)"]);
   for (const lines of [none, node, both, python]) {
     expect(under(lines, CYPRESS).at(-1)?.startsWith("  project: ")).toBe(true);
     expect(under(lines, PRISMA)).toEqual([
       "  install: held, hosted, so what a session asks leaves the machine",
       // 2026-11-26-001: a hosted row a consent would lift says how the consent is given.
       `    a person's consent for this project lifts this hold: crew sources qa --consented ${PRISMA}`,
+      expect.stringMatching(/^ {2}project: /),
     ]);
     expect(under(lines, APOLLO)).toEqual([
       "  install: held, its table is left out or held by the definition",
+      expect.stringMatching(/^ {2}project: /),
     ]);
     expect(lines.filter((line) => !line.startsWith("  project: "))).toEqual(
       none.filter((line) => !line.startsWith("  project: ")),
     );
-    expect(lines.filter((line) => line.startsWith("  project: "))).toHaveLength(7);
+    expect(lines.filter((line) => line.startsWith("  project: "))).toHaveLength(9);
     expect(lines.slice(-3)).toEqual(["ready: 7 rows; held: 2 rows", NOT_TOLD, LAST_LINE]);
   }
 });
@@ -468,7 +473,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     .filter((line) => line.includes("crew sources"));
   expect(reference).toHaveLength(1);
   expect(reference[0]).toContain(
-    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a CI, an infrastructure tool, a cloud or a platform the engine knows a sign of; present a ready row the project does not show only where the person asked for it. The record takes any team: crew sources <team> --installed <page> and --declined <page>.",
+    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a tool the engine knows a sign of; present a ready row the project does not show only where the person asked for it. The record takes any team: crew sources <team> --installed <page> and --declined <page>.",
   );
   expect(reference[0]).not.toContain("tells nothing of whether the project uses a row's tool");
   const adr = readFileSync(
@@ -499,6 +504,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-12-05 (item 2026-12-05-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
+    "Amendment of 2026-12-08 (item 2026-12-08-005)",
   ]);
   for (const phrase of [
     "under a ready row",

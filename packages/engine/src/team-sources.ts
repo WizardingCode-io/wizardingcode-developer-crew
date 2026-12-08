@@ -15,6 +15,7 @@ import { FRAMEWORKS, frameworkIds, NOT_IN_A_MANIFEST } from "./detect/frameworks
 import { detectTargets } from "./detect/index.ts";
 import { platformSeer } from "./detect/platforms.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
+import { rowToolNamed } from "./detect/row-tools-tests.ts";
 import { databaseShown, originIsGitHub, SOURCE_ROW } from "./detect/services.ts";
 import { TOOLS, toolIds } from "./detect/tools.ts";
 import { readRegular } from "./fs.ts";
@@ -1183,13 +1184,14 @@ function teamProjectLines(
     if (row.section !== section) lines.push(`${declarationLine(row.heading.replace(/^#+ /, ""))}:`);
     section = row.section;
     lines.push(declarationLine(row.line), ...stateLines(row, record.entries, now, team));
-    // A row of a CI, an infrastructure tool, a cloud or a platform is told of whatever its state,
-    // and the line is no input of that state; any other row only where a session may install it.
+    // A row at a page a table names is told of whatever its state, and the line is no input of
+    // that state; a row at no table's page only where a session may install it.
     const page = row.cells[2] ?? "";
     const platform = platformLine(page);
+    const tool = rowToolNamed(page);
     if (platform !== null) lines.push(platform);
-    else if (row.install.state === "ready")
-      lines.push(rowProjectLine(page, project.root, project.targets));
+    else if (tool !== undefined || row.install.state === "ready")
+      lines.push(rowProjectLine(tool, project.root, project.targets));
   }
   const ready = rows.filter((row) => row.install.state === "ready").length;
   return [

@@ -83,6 +83,15 @@ export function isRegularFile(path: string): boolean {
   return regularFileSize(path) !== null;
 }
 
+/** Whether a folder is there, and no link to one: the stat never follows a link. */
+export function isFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The text of a regular file under the cap, by the rule of `regularFileSize` (never through a
  * link); null for anything else there, an oversize file or a read that fails. The one bounded read

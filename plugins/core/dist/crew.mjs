@@ -1,5 +1,5 @@
 // packages/engine/src/cli.ts
-import { existsSync as existsSync32, lstatSync as lstatSync21, readFileSync as readFileSync16, realpathSync as realpathSync15, rmSync as rmSync15, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync32, lstatSync as lstatSync20, readFileSync as readFileSync16, realpathSync as realpathSync15, rmSync as rmSync15, statSync as statSync13 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { basename as basename13, dirname as dirname17, isAbsolute as isAbsolute17, join as join88, relative as relative17, resolve as resolve10, sep as sep10 } from "node:path";
 
@@ -77,6 +77,13 @@ function regularFileSize(path) {
 }
 function isRegularFile(path) {
   return regularFileSize(path) !== null;
+}
+function isFolder(path) {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 function readRegularText(path, cap) {
   const bytes = readRegular(path, cap);
@@ -13270,8 +13277,9 @@ var TOOLS = [
 ];
 var IDS2 = new Set(TOOLS.map((tool) => tool.id));
 var tableShows = (found, named) => found === named || found.startsWith(`${named}.`);
+var onePart = (name) => name !== "." && name !== ".." && !name.includes("/") && !name.includes("\\");
 function signsShown(dir, facts, signs) {
-  return (signs.dependencies ?? []).some((name) => facts.names.includes(name)) || (signs.tables ?? []).some((named) => facts.tables.some((found) => tableShows(found, named))) || (signs.files ?? []).some((file) => isRegularFile(join38(dir, file)));
+  return (signs.dependencies ?? []).some((name) => facts.names.includes(name)) || (signs.tables ?? []).some((named) => facts.tables.some((found) => tableShows(found, named))) || (signs.files ?? []).some((file) => isRegularFile(join38(dir, file))) || (signs.folders ?? []).some((name) => onePart(name) && isFolder(join38(dir, name)));
 }
 function toolsIn(dir, stack, facts) {
   return TOOLS.filter((tool) => {
@@ -28974,7 +28982,7 @@ ${row}
 import { join as join86 } from "node:path";
 
 // packages/engine/src/detect/platforms.ts
-import { lstatSync as lstatSync19, opendirSync } from "node:fs";
+import { opendirSync } from "node:fs";
 import { join as join84 } from "node:path";
 
 // packages/engine/src/detect/services.ts
@@ -29107,9 +29115,8 @@ var ROW_TOOLS = [
   }
 ];
 var inOrder = (stacks) => CORE_STACKS.filter((stack) => stacks.has(stack)).join(", ");
-function rowProjectLine(page, root, targets) {
+function rowProjectLine(tool, root, targets) {
   const said = (text) => `  project: ${text}`;
-  const tool = ROW_TOOLS.find((entry) => entry.page === page);
   if (tool === undefined)
     return said("not told, nothing in a manifest or a file shows what this row is for");
   if (targets.length === 0)
@@ -29348,13 +29355,6 @@ var PLATFORMS = [
   }
 ];
 var LISTING_BOUND = 4096;
-function isFolder(path) {
-  try {
-    return lstatSync19(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 function folderAt(dir, parts) {
   let path = dir;
   for (const part of parts) {
@@ -29418,8 +29418,44 @@ function platformSeer(root, targets, open = opendirSync) {
   };
 }
 
+// packages/engine/src/detect/row-tools-tests.ts
+var at = (name, stacks, ...pages) => pages.map((page) => ({ page, name, stacks }));
+var PROMPTFOO_FILE = { files: ["promptfooconfig.yaml"] };
+var TEST_AND_FRONTEND_ROW_TOOLS = [
+  ...at("Cypress", ROW_TOOLS.find((entry) => entry.name === "Cypress")?.stacks ?? {}, "https://docs.cypress.io/cloud/integrations/cloud-mcp"),
+  ...at("Chromatic", { node: { dependencies: ["chromatic"], files: ["chromatic.config.json"] } }, "https://www.chromatic.com/docs/mcp", "https://chromatic.com/docs/llms/mcp.txt"),
+  ...at("Checkly", { node: { dependencies: ["checkly"], files: ["checkly.config.ts", "checkly.config.js"] } }, "https://www.checklyhq.com/docs/ai/mcp-server/tools.md", "https://github.com/checkly/checkly-plugin"),
+  ...at("Currents", { node: { dependencies: ["@currents/playwright"], files: ["currents.config.ts"] } }, "https://github.com/currents-dev/playwright-best-practices-skill"),
+  ...at("Allure Report", {
+    node: { dependencies: ["allure-playwright", "allure-vitest"] },
+    python: { dependencies: ["allure-pytest"] }
+  }, "https://github.com/allure-framework/skills"),
+  ...at("Playwright", {
+    node: { dependencies: ["@playwright/test"], files: ["playwright.config.ts"] },
+    python: { dependencies: ["pytest-playwright", "playwright"] }
+  }, "https://github.com/microsoft/playwright-cli"),
+  ...at("promptfoo", {
+    node: { dependencies: ["promptfoo"], files: ["promptfooconfig.yaml"] },
+    php: PROMPTFOO_FILE,
+    python: PROMPTFOO_FILE,
+    go: PROMPTFOO_FILE,
+    rust: PROMPTFOO_FILE
+  }, "https://www.promptfoo.dev/docs/integrations/mcp-server/", "https://www.promptfoo.dev/docs/integrations/agent-skill/", "https://github.com/promptfoo/promptfoo"),
+  ...at("Inspect", { python: { dependencies: ["inspect-ai"] } }, "https://github.com/meridianlabs-ai/inspect-skills"),
+  ...at("DeepEval", { python: { dependencies: ["deepeval"] } }, "https://github.com/confident-ai/eval-skills"),
+  ...at("Nuxt UI", { node: { dependencies: ["@nuxt/ui"] } }, "https://github.com/nuxt/ui"),
+  ...at("Motion", { node: { dependencies: ["motion"] } }, "https://motion.dev/docs/ai-kit-install.md", "https://github.com/motiondivision/ai-kit"),
+  ...at("Storybook", { node: { folders: [".storybook"] } }, "https://github.com/storybookjs/storybook"),
+  ...at("Next.js", { node: { dependencies: ["next"] } }, "https://github.com/vercel/next.js/tree/canary/skills"),
+  ...at("GSAP", { node: { dependencies: ["gsap"] } }, "https://github.com/greensock/gsap-skills"),
+  ...at("Expo", { node: { dependencies: ["expo"] } }, "https://docs.expo.dev/mcp.md", "https://github.com/expo/skills")
+];
+function rowToolNamed(page) {
+  return ROW_TOOLS.find((entry) => entry.page === page) ?? TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page);
+}
+
 // packages/engine/src/sources-record.ts
-import { lstatSync as lstatSync20 } from "node:fs";
+import { lstatSync as lstatSync19 } from "node:fs";
 import { join as join85 } from "node:path";
 var DECISIONS = ["installed", "declined", "consented"];
 var SOURCES_RECORD_NAME = ".crew/local/sources.json";
@@ -29440,7 +29476,7 @@ function sourcesRecordFile(root) {
 }
 function standing(path) {
   try {
-    return lstatSync20(path).isDirectory() ? "folder" : "other";
+    return lstatSync19(path).isDirectory() ? "folder" : "other";
   } catch {
     return "absent";
   }
@@ -30275,10 +30311,11 @@ function teamProjectLines(root, team, declaration, cwd, claudeFolder, env) {
     lines.push(declarationLine(row.line), ...stateLines(row, record.entries, now, team));
     const page = row.cells[2] ?? "";
     const platform = platformLine(page);
+    const tool = rowToolNamed(page);
     if (platform !== null)
       lines.push(platform);
-    else if (row.install.state === "ready")
-      lines.push(rowProjectLine(page, project.root, project.targets));
+    else if (tool !== undefined || row.install.state === "ready")
+      lines.push(rowProjectLine(tool, project.root, project.targets));
   }
   const ready = rows.filter((row) => row.install.state === "ready").length;
   return [
@@ -31754,7 +31791,7 @@ function setStandingE2eSkip(env, parsed) {
 }
 function isLink4(path) {
   try {
-    return lstatSync21(path).isSymbolicLink();
+    return lstatSync20(path).isSymbolicLink();
   } catch {
     return false;
   }

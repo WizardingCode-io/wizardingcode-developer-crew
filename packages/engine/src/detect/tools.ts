@@ -5,7 +5,7 @@
 // target's folder, which are only seen and never read. The answer holds ids of the table alone.
 
 import { join } from "node:path";
-import { isRegularFile } from "../fs.ts";
+import { isFolder, isRegularFile } from "../fs.ts";
 import type { Target } from "../types.ts";
 import { frameworksIn, type ManifestFacts, manifestFacts } from "./frameworks.ts";
 
@@ -15,6 +15,8 @@ export interface ToolSigns {
   dependencies?: readonly string[];
   /** Regular files in the target's folder. */
   files?: readonly string[];
+  /** Folders in the target's folder, each name one part alone, and no link to a folder. */
+  folders?: readonly string[];
   /** Tables of `pyproject.toml`: the table itself, a table under it or an array of tables under it. */
   tables?: readonly string[];
 }
@@ -144,12 +146,17 @@ const IDS: ReadonlySet<string> = new Set(TOOLS.map((tool) => tool.id));
 const tableShows = (found: string, named: string) =>
   found === named || found.startsWith(`${named}.`);
 
-/** Whether a folder shows one of a tool's signs: a name its manifest declares, a table of its `pyproject.toml`, or a regular file of the name in the folder itself, seen and never read. */
+/** Whether a name is one part of a path and no more, so that no part of it is walked through a link. */
+const onePart = (name: string) =>
+  name !== "." && name !== ".." && !name.includes("/") && !name.includes("\\");
+
+/** Whether a folder shows one of a tool's signs: a name its manifest declares, a table of its `pyproject.toml`, or a regular file or a folder of the name in the folder itself, seen and never read. */
 export function signsShown(dir: string, facts: ManifestFacts, signs: ToolSigns): boolean {
   return (
     (signs.dependencies ?? []).some((name) => facts.names.includes(name)) ||
     (signs.tables ?? []).some((named) => facts.tables.some((found) => tableShows(found, named))) ||
-    (signs.files ?? []).some((file) => isRegularFile(join(dir, file)))
+    (signs.files ?? []).some((file) => isRegularFile(join(dir, file))) ||
+    (signs.folders ?? []).some((name) => onePart(name) && isFolder(join(dir, name)))
   );
 }
 

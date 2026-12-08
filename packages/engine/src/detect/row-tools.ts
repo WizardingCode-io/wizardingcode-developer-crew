@@ -1,8 +1,9 @@
-// Which tool a ready row of a team's declaration is for, and what in a project shows it. A closed
+// Which tool a row of a team's declaration is for, and what in a project shows it. A closed
 // table keyed by the row's page: the dependency a manifest declares or the file of a fixed name in
 // a target's folder, per stack, in the shape of `tools.ts`' signs and read by its one function. A
 // name is written as the engine's readers give it: a Python name normalised, a Go module path
-// without its `/vN`. The backend's own table is `TOOLS`; this one is the other eight teams'.
+// without its `/vN`. The backend's own table is `TOOLS`; this one is the other eight teams', and
+// `row-tools-tests.ts` holds their test, e2e, eval and frontend tools.
 
 import { join } from "node:path";
 import { CORE_STACKS, type Target } from "../types.ts";
@@ -21,7 +22,7 @@ const LOOKML = { files: ["manifest.lkml"] };
 const ATLAS_FILE = ["atlas.hcl"];
 
 /**
- * One entry a ready row, in the declarations' order. Each sign was read on 2026-11-24 on the page
+ * One entry a row that was ready on 2026-11-24, in the declarations' order. Each sign was read on 2026-11-24 on the page
  * named over its entry. Left out, and so never shown: a database of a PHP project (PDO is an
  * extension, and no Composer package shows it); `sqlx` (it may be SQLite's, and features are not
  * read); `@mysql/xdevapi`; `acryl-datahub-cloud` and `@metabase/custom-viz` (no page read says a
@@ -169,17 +170,17 @@ const inOrder = (stacks: ReadonlySet<string>) =>
   CORE_STACKS.filter((stack) => stacks.has(stack)).join(", ");
 
 /**
- * The line printed under a ready row read at a page, for a project's targets of the core's stacks:
- * what the row's tool is shown by, that it is not shown, or that nothing can tell, by the first
- * case that holds. It names the tool and the stacks alone, never a name of the project's.
+ * The line printed under a row, held or ready, for the entry a table holds for its page and a
+ * project's targets of the core's stacks: what the row's tool is shown by, that it is not shown,
+ * or that nothing can tell, by the first case that holds. It names the tool and the stacks alone,
+ * never a name of the project's, and it is no input of the row's state.
  */
 export function rowProjectLine(
-  page: string,
+  tool: RowTool | undefined,
   root: string,
   targets: readonly Pick<Target, "path" | "stack">[],
 ): string {
   const said = (text: string) => `  project: ${text}`;
-  const tool = ROW_TOOLS.find((entry) => entry.page === page);
   if (tool === undefined)
     return said("not told, nothing in a manifest or a file shows what this row is for");
   if (targets.length === 0)

@@ -4,9 +4,9 @@
 // followed. The one file opened is `.git/config`, for GitHub, by the bounded read of services.ts.
 // The line said of a row is no input of its state.
 
-import { lstatSync, opendirSync } from "node:fs";
+import { opendirSync } from "node:fs";
 import { join } from "node:path";
-import { isRegularFile } from "../fs.ts";
+import { isFolder, isRegularFile } from "../fs.ts";
 import type { Target } from "../types.ts";
 import { originIsGitHub } from "./services.ts";
 
@@ -155,15 +155,6 @@ export type OpenDir = (path: string) => {
   readSync(): { name: string; isFile(): boolean } | null;
   closeSync(): void;
 };
-
-/** Whether a folder is there, and no link to one: the stat never follows a link. */
-function isFolder(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** Whether each part of a path under a folder is a folder and no link, in turn. */
 function folderAt(dir: string, parts: readonly string[]): boolean {

@@ -18,6 +18,7 @@ import {
   platformSeer,
 } from "../src/detect/platforms.ts";
 import { ROW_TOOLS } from "../src/detect/row-tools.ts";
+import { rowToolNamed } from "../src/detect/row-tools-tests.ts";
 import { pluginRoot } from "../src/runtimes.ts";
 import { cells, LAST_LINE, recordSourcesCommand, sourcesCommand } from "../src/team-sources.ts";
 import { cliIo, makeRepo, tempDir, testEnv, write } from "./helpers.ts";
@@ -197,13 +198,15 @@ test(`${ITEM} AC-1 and AC-3: over the eight real declarations a row at a page of
       });
     expect(all.at(-3)).toBe(nothing.at(-3));
     expect(all.at(-3)).toMatch(/^ready: \d+ rows?; held: \d+ rows?$/);
-    // A row whose page the table does not name has a project line only where it is ready, as before.
+    // A row whose page the table does not name has a project line only where it is ready or where
+    // the row tools' tables name its page (2026-12-08-005).
     for (const lines of [all, nothing])
       lines.forEach((line, at) => {
         if (!line.startsWith("| ") || PAGES.includes(cells(line)[2] ?? "")) return;
         const below = under(lines.slice(at), cells(line)[2] ?? "");
         const ready = below[0] !== undefined && !below[0].startsWith("  install: held, ");
-        expect(below.some((l) => l.startsWith("  project: "))).toBe(ready);
+        const named = rowToolNamed(cells(line)[2] ?? "") !== undefined;
+        expect(below.some((l) => l.startsWith("  project: "))).toBe(ready || named);
       });
   }
   // Every page of the table is the page of a row of a declaration.
@@ -527,7 +530,7 @@ test(`${ITEM} AC-6: ADR 0025's amendment says a held row's tool is told of where
     "utf8",
   );
   expect(understand).toContain(
-    "and whether the project's manifests and files show its tool, under a ready row and under a held row of a CI, an infrastructure tool, a cloud or a platform the engine knows a sign of;",
+    "and whether the project's manifests and files show its tool, under a ready row and under a held row of a tool the engine knows a sign of;",
   );
   expect(understand).toContain(
     "A row held for being hosted is presented with the consent line the form prints under it",

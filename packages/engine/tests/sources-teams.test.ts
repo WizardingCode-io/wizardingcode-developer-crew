@@ -646,7 +646,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
   expect(reference).toHaveLength(1);
   // 2026-11-24-002: the sentence says what the line under a ready row is.
   expect(reference[0]).toContain(
-    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a CI, an infrastructure tool, a cloud or a platform the engine knows a sign of; present a ready row the project does not show only where the person asked for it.",
+    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a tool the engine knows a sign of; present a ready row the project does not show only where the person asked for it.",
   );
   const adr = readFileSync(
     join(
@@ -677,6 +677,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-12-05 (item 2026-12-05-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
+    "Amendment of 2026-12-08 (item 2026-12-08-005)",
   ]);
   for (const phrase of [
     "every team",
