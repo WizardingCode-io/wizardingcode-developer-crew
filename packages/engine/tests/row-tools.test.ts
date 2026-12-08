@@ -21,7 +21,7 @@ type Team = (typeof OTHERS)[number];
 const HEADER = "| Tool or service | Server or skills | Read at | How it is installed |";
 const RULE = "| :- | :- | :- | :- |";
 const NOT_TOLD =
-  "not told: whether this project uses the tool or the service of a held row, and of a ready row save where the line under it says; the heading over a row says when it applies";
+  "not told: whether this project uses the tool or the service of a row with no project line under it; a project line says what a manifest, a file or a folder of the tool's own name, or for GitHub the checkout's origin, shows at the checkout's root or in a target's folder, and a tool used with no such sign is not shown; the heading over a row says when it applies";
 const NO_ENTRY = "  project: not told, nothing in a manifest or a file shows what this row is for";
 const NO_TARGET = "  project: not told, this project has no target of a stack the engine reads";
 
@@ -468,7 +468,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     .filter((line) => line.includes("crew sources"));
   expect(reference).toHaveLength(1);
   expect(reference[0]).toContain(
-    "For another team, crew sources <team> --project prints every row of its install tables with its state, and under a ready row whether the project's manifests and files show its tool; present a ready row the project does not show only where the person asked for it. The record takes any team: crew sources <team> --installed <page> and --declined <page>.",
+    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a CI, an infrastructure tool, a cloud or a platform the engine knows a sign of; present a ready row the project does not show only where the person asked for it. The record takes any team: crew sources <team> --installed <page> and --declined <page>.",
   );
   expect(reference[0]).not.toContain("tells nothing of whether the project uses a row's tool");
   const adr = readFileSync(
@@ -498,6 +498,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
     "Amendment of 2026-12-05 (item 2026-12-05-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
+    "Amendment of 2026-12-08 (item 2026-12-08-004)",
   ]);
   for (const phrase of [
     "under a ready row",

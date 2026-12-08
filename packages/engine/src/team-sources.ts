@@ -13,6 +13,7 @@ import {
 } from "./claude-plugins.ts";
 import { FRAMEWORKS, frameworkIds, NOT_IN_A_MANIFEST } from "./detect/frameworks.ts";
 import { detectTargets } from "./detect/index.ts";
+import { platformSeer } from "./detect/platforms.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
 import { databaseShown, originIsGitHub, SOURCE_ROW } from "./detect/services.ts";
 import { TOOLS, toolIds } from "./detect/tools.ts";
@@ -1069,7 +1070,7 @@ const TEAM_HOLD = {
   otherTeam: "another team's declaration holds a row at its page",
 } as const;
 const NOT_TOLD_OF_A_TEAM =
-  "not told: whether this project uses the tool or the service of a held row, and of a ready row save where the line under it says; the heading over a row says when it applies";
+  "not told: whether this project uses the tool or the service of a row with no project line under it; a project line says what a manifest, a file or a folder of the tool's own name, or for GitHub the checkout's origin, shows at the checkout's root or in a target's folder, and a tool used with no such sign is not shown; the heading over a row says when it applies";
 
 /** A row of an install table of a team's declaration, with the section it stands in and its state. */
 interface TeamRow extends StatedRow {
@@ -1176,14 +1177,19 @@ function teamProjectLines(
   if ("refused" in rows) return rows;
   const now = { root: project.root, claude: readInstalledPlugins(claudeFolder) };
   const lines: string[] = [];
+  const platformLine = platformSeer(project.root, project.targets);
   let section = 0;
   for (const row of rows) {
     if (row.section !== section) lines.push(`${declarationLine(row.heading.replace(/^#+ /, ""))}:`);
     section = row.section;
     lines.push(declarationLine(row.line), ...stateLines(row, record.entries, now, team));
-    // Whether the project shows the row's tool is said of a row a session may install, and of no other.
-    if (row.install.state === "ready")
-      lines.push(rowProjectLine(row.cells[2] ?? "", project.root, project.targets));
+    // A row of a CI, an infrastructure tool, a cloud or a platform is told of whatever its state,
+    // and the line is no input of that state; any other row only where a session may install it.
+    const page = row.cells[2] ?? "";
+    const platform = platformLine(page);
+    if (platform !== null) lines.push(platform);
+    else if (row.install.state === "ready")
+      lines.push(rowProjectLine(page, project.root, project.targets));
   }
   const ready = rows.filter((row) => row.install.state === "ready").length;
   return [

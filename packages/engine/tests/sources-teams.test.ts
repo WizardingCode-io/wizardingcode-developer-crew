@@ -29,8 +29,7 @@ type Team = (typeof OTHERS)[number];
 const HEADER = "| Tool or service | Server or skills | Read at | How it is installed |";
 const RULE = "| :- | :- | :- | :- |";
 const NOT_TOLD =
-  // 2026-11-24-002: a line under a ready row says it where a manifest or a file can.
-  "not told: whether this project uses the tool or the service of a held row, and of a ready row save where the line under it says; the heading over a row says when it applies";
+  "not told: whether this project uses the tool or the service of a row with no project line under it; a project line says what a manifest, a file or a folder of the tool's own name, or for GitHub the checkout's origin, shows at the checkout's root or in a target's folder, and a tool used with no such sign is not shown; the heading over a row says when it applies";
 /** 2026-12-03-007: the line of the tests' ready row as the session runs it (ADR 0028). */
 const SKILLS_RUN = "    runs: DISABLE_TELEMETRY=1 npx skills add a/b";
 const NO_ENTRY = "  project: not told, nothing in a manifest or a file shows what this row is for";
@@ -647,7 +646,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
   expect(reference).toHaveLength(1);
   // 2026-11-24-002: the sentence says what the line under a ready row is.
   expect(reference[0]).toContain(
-    "For another team, crew sources <team> --project prints every row of its install tables with its state, and under a ready row whether the project's manifests and files show its tool; present a ready row the project does not show only where the person asked for it.",
+    "For another team, crew sources <team> --project prints every row of its install tables with its state, and whether the project's manifests and files show its tool, under a ready row and under a held row of a CI, an infrastructure tool, a cloud or a platform the engine knows a sign of; present a ready row the project does not show only where the person asked for it.",
   );
   const adr = readFileSync(
     join(
@@ -677,6 +676,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
     "Amendment of 2026-12-05 (item 2026-12-05-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
+    "Amendment of 2026-12-08 (item 2026-12-08-004)",
   ]);
   for (const phrase of [
     "every team",

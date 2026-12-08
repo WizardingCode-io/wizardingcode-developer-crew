@@ -476,7 +476,7 @@ test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the A
     .filter((line) => line.includes("crew sources"));
   expect(reference).toHaveLength(1);
   expect(reference[0]).toContain(
-    "A row held for being hosted is presented with the line the form prints under it, and its consent is recorded with crew sources <team> --consented <page> only on the person's own word for that row, never on a guess.",
+    "A row held for being hosted is presented with the consent line the form prints under it, and its consent is recorded with crew sources <team> --consented <page> only on the person's own word for that row, never on a guess.",
   );
   const adr = readFileSync(
     join(
@@ -503,6 +503,7 @@ test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the A
     "Amendment of 2026-12-03 (item 2026-12-03-003)",
     "Amendment of 2026-12-05 (item 2026-12-05-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
+    "Amendment of 2026-12-08 (item 2026-12-08-004)",
   ]);
   for (const said of [
     "--consented <page>",

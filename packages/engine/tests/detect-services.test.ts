@@ -348,7 +348,10 @@ test(`${ITEM} AC-6: ADR 0025 carries the amendment on the source and database ro
   const adrs = join(REPO, "docs", "adr");
   const name = readdirSync(adrs).find((f) => f.startsWith("0025-"));
   const adr = readFileSync(join(adrs, name ?? ""), "utf8");
-  const amendment = adr.slice(adr.indexOf("## Amendment of 2026-12-08 (item 2026-12-08-003)"));
+  // 2026-12-08-004: a later amendment follows, so this one runs to the next heading and no further.
+  const fromHeading = adr.slice(adr.indexOf("## Amendment of 2026-12-08 (item 2026-12-08-003)"));
+  const nextHeading = fromHeading.indexOf("\n## ");
+  const amendment = nextHeading === -1 ? fromHeading : fromHeading.slice(0, nextHeading);
   expect(amendment).toStartWith("## Amendment of 2026-12-08 (item 2026-12-08-003)");
   for (const sentence of [
     "`.git/config` is the one file the detectors open that is not a manifest",
