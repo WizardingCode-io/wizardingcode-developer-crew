@@ -7519,7 +7519,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
     case "knowledge": {
       // The knowledge base's commands (SP4 Task 2, ADR 0009): what a person adds, reads, disputes
       // or, alone, unmarks; the engine's kinds enter at Learn. Rule 13 is `visibleTo`, read first.
-      const usage = `usage: crew knowledge <id> lookup | list [--kind <k>] | show K-n | add --kind general|documentation --title "<t>" --file <path> [--source <url>] | contradict K-n --reason "<why>" [--item <id>] | unmark K-n | ${LESSON_ARGS}`;
+      const usage = `usage: crew knowledge <id> lookup | list [--kind <k>] | show K-n | add --kind general|documentation --title "<t>" --file <path> [--source <url>] | contradict K-n --reason "<why>" [--item <id>] | unmark K-n | mark K-n --reason "<why>" | ${LESSON_ARGS}`;
       const sub = args[0];
       if (args[1] === "lookup") {
         // The base read again for an item (SP4 Task 3): after a kind raise, after an entry entered.
@@ -7690,6 +7690,15 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           },
         );
       }
+      // Neither command reads a help flag, and the hook exempts none for them (finding 259): a
+      // valued `--help K-1` is help all the same.
+      if (
+        (sub === "unmark" || sub === "mark") &&
+        (parsed.flags.help !== undefined || parsed.positional.includes("-h"))
+      )
+        return refuse(
+          "a mark is never removed or put back with --help or -h: crew help lists the commands",
+        );
       if (sub === "unmark") {
         const id = args[1];
         if (id === undefined) return refuse(usage);
@@ -7711,6 +7720,39 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         if ("refused" in changed) return refuse(changed.refused);
         register(`knowledge unmark ${id}: ${entry.title}`, by);
         return ok(`${id} unmarked by ${by}: ${entry.title} is read in every workspace`, {
+          entry: changed,
+        });
+      }
+      if (sub === "mark") {
+        // A removed mark put back (item 2026-12-07-005): a person's decision as its removal is,
+        // recorded with the reason it came back.
+        const id = args[1];
+        const reason = parsed.flags.reason;
+        if (parsed.flags.validator !== undefined)
+          return refuse("a mark is never put back by the validator");
+        if (parsed.flags.mode !== undefined)
+          return refuse("a mark is put back by a person: run the command without --mode");
+        if (id === undefined || typeof reason !== "string" || !reason.trim())
+          return refuse('a mark is put back with its reason: --reason "<why>"');
+        if (unreadable) return refuse(`the knowledge base cannot be read: ${unreadable}`);
+        const entry = visible(id);
+        if (!entry) return unseen(id);
+        if (entry.confidential !== false) return refuse(`${id} is already marked`);
+        if (entry.kind === HARNESS_LESSON)
+          return refuse(`${id} is a lesson about the crew: its reading ignores the mark`);
+        // A project marks only what it still reads once marked: its own workspace's or its own.
+        if (!visibleTo({ ...entry, confidential: true }, scope))
+          return refuse(
+            `${id} is not this project's to mark: once marked this project could not read it`,
+          );
+        const by =
+          env.policy.attendedDecisions === "relay" ? "the user, relayed by the agent" : "the user";
+        const changed = updateEntry(env.paths.userDir, id, (e) => {
+          e.confidential = true;
+        });
+        if ("refused" in changed) return refuse(changed.refused);
+        register(`knowledge mark ${id}: ${entry.title}: ${reason.trim()}`, by);
+        return ok(`${id} marked by ${by}: ${entry.title} is read only where it was learned`, {
           entry: changed,
         });
       }
@@ -8519,6 +8561,7 @@ const HELP = `crew ${VERSION}
   knowledge add --kind general|documentation --title "<t>" --file <path> [--source <url>]   a person's material, from the project's own tree, marked
   knowledge lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low   the improvement loop's lesson about the crew, its run's record as evidence; read in this repository alone (ADR 0013)
   knowledge contradict K-n --reason "<why>" [--item <id>]   dispute an entry (recorded); knowledge unmark K-n   a person removes a mark (asks the user; never with --mode or --validator)
+  knowledge mark K-n --reason "<why>"   a person puts a removed mark back (asks the user; never with --mode or --validator)
   learn <id> [--confirm K-n] [--research-kind <kind>]   the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed; a research item names its kind (code, documentation, news, practice, market, flows, voice, academic), which sets its entry's freshness window
   pack add <path> | remove <name> | list | show <name> | files checklists <kind> [--item <id>] | files checklists none --reason "<why>" | files knowledge <key> | files knowledge --item <id> | sync   the packs the engine serves; the gap round's checklists read and recorded (references/packs.md)
   runtime list | install <name> [--scope project|user] | remove <name> [--scope project|user] | check <name> [--scope project|user]   the runtime adapters: the table, a runtime's hook configuration merged in with the skill and the agents, crew's entries and files taken out again, and the configuration read back with the guarantee table (references/runtimes.md)

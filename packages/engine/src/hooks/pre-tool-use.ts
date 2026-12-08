@@ -598,6 +598,8 @@ function splitFlagValue(word: string): string[] {
 // or a word carrying a space or a comma, which a shell never hands crew as one verb unless quoted
 // or, on PowerShell, as a list it splits (SP6 Task 4, judgement round 16).
 const UNREADABLE_VERB = /[$\x60*?[{,\s]/;
+// The two words after `knowledge` that change who reads an entry.
+const MARK_WORDS: readonly string[] = ["unmark", "mark"];
 /**
  * The user-only command among crew's, read from its parsed words (SP2a review, finding C1: the id
  * and the flags in any order): skip, approve, accept, decide, an objection's waive, profile confirm
@@ -611,8 +613,14 @@ function userOnlyCommand(
   args: string[],
 ): { parsed: Parsed; policyCommand: boolean; presence: boolean } | null {
   const parsed = parse(args);
-  if (parsed.flags.help === true || parsed.positional.includes("-h")) return null;
   const [verb, second, third] = parsed.positional;
+  // A help lookup records nothing and is not asked (finding 22), but for a mark's removal or its
+  // return: `crew knowledge` reads no help flag, so those are judged with it as without (finding 259).
+  const aMark =
+    verb === "knowledge" &&
+    second !== undefined &&
+    (MARK_WORDS.includes(second) || UNREADABLE_VERB.test(second));
+  if ((parsed.flags.help === true || parsed.positional.includes("-h")) && !aMark) return null;
   // A doubt's record says whether a person was there to answer (SP3 Task 4): never asked, but
   // where nobody watches the command must say so with --mode, as a decision must.
   const presence = verb === "question" && third === "add";
@@ -673,8 +681,9 @@ function userOnlyCommand(
       typeof second === "string" &&
       second.startsWith("jev.") &&
       third !== undefined) ||
-    // A mark is removed by a person alone (rule 13, ADR 0009): `unmark` or an unreadable word after `knowledge`.
-    (verb === "knowledge" && (second === "unmark" || unreadable(second))) ||
+    // A mark is removed or put back by a person alone (rule 13, ADR 0009): `unmark`, `mark` or an
+    // unreadable word after `knowledge`.
+    aMark ||
     (verb === "task" &&
       ((parsed.positional.includes("merge") && parsed.flags.force === true) ||
         parsed.positional.includes("drop") ||
@@ -784,9 +793,10 @@ function journeySigned(
 }
 
 /**
- * `crew knowledge unmark K-n`, or an unreadable word where `unmark` would be, has no unattended form
- * (rule 13, ADR 0009): a mark leaves a client's entry readable in every workspace, so where nobody
- * watches it is denied whatever the flags, a matching `--mode` included; with a person present the
+ * `crew knowledge unmark K-n`, `crew knowledge mark K-n`, or an unreadable word where either would
+ * be, has no unattended form (rule 13, ADR 0009): a removed mark leaves a client's entry readable in
+ * every workspace and a mark put back takes it from the others, so where nobody watches it is denied
+ * whatever the flags, a matching `--mode` and a help flag included; with a person present the
  * attended policy decides as for any decision (ADR 0005), `--validator` exempting nothing.
  */
 function knowledgeUnmark(
@@ -797,16 +807,17 @@ function knowledgeUnmark(
 ): Decision | null {
   const [verb, what] = parsed.positional;
   if (verb !== "knowledge" || what === undefined) return null;
-  if (what !== "unmark" && !UNREADABLE_VERB.test(what)) return null;
+  if (!MARK_WORDS.includes(what) && !UNREADABLE_VERB.test(what)) return null;
   // A word the hook cannot read may expand to a removal, whatever follows it (`{unmark,K-4} lookup`), so it
   // stays denied; the denial says how a read goes through, since a session reads the base by a variable too.
-  const wayOut = what === "unmark" ? "" : "; write the id out: crew knowledge <id> lookup";
+  const wayOut = MARK_WORDS.includes(what) ? "" : "; write the id out: crew knowledge <id> lookup";
+  const done = what === "mark" ? "put back" : "removed";
   return personOnly(parsed, permissionMode, headless, policy, {
     unwatched: (where) =>
-      `Crew: a mark is removed by a person and no person is watching this session (${where}): run crew await <id> user and end the turn${wayOut}`,
+      `Crew: a mark is ${done} by a person and no person is watching this session (${where}): run crew await <id> user and end the turn${wayOut}`,
     withMode: (mode) =>
-      `Crew: a mark is removed by a person (${mode} mode); run the command without --mode so they are asked`,
-    ask: "Crew: a mark is removed by a person: this command records their decision",
+      `Crew: a mark is ${done} by a person (${mode} mode); run the command without --mode so they are asked`,
+    ask: `Crew: a mark is ${done} by a person: this command records their decision`,
   });
 }
 

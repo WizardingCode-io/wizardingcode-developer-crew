@@ -37,6 +37,7 @@ test(`${ITEM} AC-1: an unreadable flag name, before or after the verb, is the us
   for (const command of [
     `crew --$X approve ${id} spec`,
     `crew --$X resume ${id}`,
+    `crew --$X knowledge mark K-1 --reason r`,
     `crew approve ${id} spec --$X`,
     `crew --"$(cat f)" status`,
     `crew status --x*`,

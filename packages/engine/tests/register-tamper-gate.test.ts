@@ -90,6 +90,7 @@ test(`${ITEM} AC-1: on a register changed by hand every form but the exact read 
     ["accept", "mail", "inbox"],
     ["workspace", "priorities", "accept"],
     ["knowledge", "unmark", k],
+    ["knowledge", "mark", k, "--reason", "x"],
     ["knowledge", "list", "lookup"],
     ["detect", "--refresh"],
     ["sources", "backend", "--installed", "https://example.test/page"],
