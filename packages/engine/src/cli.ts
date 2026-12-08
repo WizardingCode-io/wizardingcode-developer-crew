@@ -535,6 +535,7 @@ import {
   screensSummary,
   uiLine,
 } from "./ui.ts";
+import { pagePathRefusal } from "./ui-capture.ts";
 import {
   fileHash,
   leadHeading,
@@ -5911,6 +5912,21 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         return ok(`${removed.id} (${removed.kind}) removed: ${removed.text}`, { removed });
       }
       if (args[1] === "supersede") return supersedeCommand(env, opened, parsed, args);
+      if (args[1] === "page") {
+        // Where a declared page is served (item 2026-12-08-001): what the engine's own capture opens.
+        const [page, path] = [args[2], args[3]];
+        if (!page || path === undefined)
+          return refuse("usage: crew criteria <id> page <page> </path>");
+        if (!expectedScreens(opened.work).some((s) => s.page === page))
+          return refuse(
+            `no criterion declares a screen of ${page} (crew criteria ${opened.work.id} screen AC-n ${page}:default)`,
+          );
+        const refusal = pagePathRefusal(path);
+        if (refusal) return refuse(refusal);
+        opened.work.pages = { ...opened.work.pages, [page]: path };
+        saveWork(env.paths, opened.work);
+        return ok(`${page} is at ${path}`, { page, path });
+      }
       if (args[1] === "screen" && args[2]) {
         // The screens of a criterion that exists, replaced (SP9 Task 3): a record, as a decision of the spec.
         const screens = parseScreens(args.slice(3).join(","));
@@ -6794,6 +6810,8 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           outcome.standingNotes.map((n) => `\n${n}`).join("") +
           // An audit the standard route left out of the plan, said where the gate run is read.
           outcome.planNotes.map((n) => `\n${n}`).join("") +
+          // The engine's own capture on a project with no e2e command (finding 224).
+          outcome.captureLines.map((n) => `\n${n}`).join("") +
           judgementNote +
           reviewLine +
           capturesNote +
@@ -6811,6 +6829,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           reviewNote: outcome.reviewNote,
           standing: outcome.standingNotes,
           planNotes: outcome.planNotes,
+          captureLines: outcome.captureLines,
         },
       };
     }
@@ -8500,6 +8519,7 @@ const HELP = `crew ${VERSION}
   analyse <id> --paths <file,file>      an issue's origin from git and the records, written to analysis/origin.json (before Understand)
   criteria <id> add "<text>" [--kind preserve|observed] [--contract <mid>:<n>]   a criterion, bound to a contract of a reply in the item's mail when given
   criteria <id> remove <AC-n>           take out a criterion no test-first record or skip names
+  criteria <id> page <page> </path>     where a declared page is served: the engine's own capture opens it on a project with no e2e command (kept in the item and in the capture, so it holds no secret)
   criteria <id> supersede <AC-n> --by <AC-m>   AC-m's text replaces AC-n's: the report shows both, the verdict reads AC-m, AC-n's records stay (a kind at least as strict; no objection left on AC-n)
   abandon <id> --reason "<why>"         close an item the user drops: their decision on record; the item leaves the open items and the active slot, nothing changes it again, every file stays readable (asks the user)
   decision <id> add "<question>" [--default "<answer>"] [--supersedes D-n]   a decision only the user can make (gap round); --supersedes: it replaces D-n, which the report marks once this one is answered

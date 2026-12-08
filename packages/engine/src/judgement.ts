@@ -111,7 +111,7 @@ export interface Capture {
   dark: boolean;
   console: string | null;
   meta: string | null;
-  by: "fixture" | "session";
+  by: "fixture" | "session" | "engine";
 }
 
 /** What the review inputs describe: the fingerprint of the code the diff was cut from, when, and the captures. */
@@ -160,7 +160,7 @@ export function listCaptures(paths: CrewPaths, id: string, task?: string): Captu
       state: string;
       images: { name: string; width: number | null; dark: boolean }[];
       meta: string | null;
-      by: "fixture" | "session";
+      by: "fixture" | "session" | "engine";
     }
   >();
   for (const name of names) {
@@ -181,7 +181,7 @@ export function listCaptures(paths: CrewPaths, id: string, task?: string): Captu
         state,
         images: [],
         meta: meta ? metaName : null,
-        by: meta?.by === "fixture" ? "fixture" : "session",
+        by: meta?.by === "fixture" ? "fixture" : meta?.by === "engine" ? "engine" : "session",
       };
       groups.set(base, group);
     }
@@ -238,7 +238,7 @@ function completeCapture(raw: StoredCapture): Capture {
     dark: raw.dark === true,
     console: raw.console,
     meta: typeof raw.meta === "string" ? raw.meta : null,
-    by: raw.by === "fixture" ? "fixture" : "session",
+    by: raw.by === "fixture" ? "fixture" : raw.by === "engine" ? "engine" : "session",
   };
 }
 

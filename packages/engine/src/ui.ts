@@ -306,7 +306,10 @@ function readJsonFile(path: string): Record<string, unknown> | null {
  * motion sample with its strip and its frames folder. A name outside the fixture's shape, or outside
  * the folder, is skipped and returned; the session's captures (bare names, `by: "session"`) stay.
  */
-export function sweepStaleFixtureFiles(ui: string): { removed: string[]; skipped: string[] } {
+export function sweepStaleFixtureFiles(
+  ui: string,
+  by: "fixture" | "engine" = "fixture",
+): { removed: string[]; skipped: string[] } {
   const removed: string[] = [];
   const skipped: string[] = [];
   if (!existsSync(ui)) return { removed, skipped };
@@ -327,6 +330,8 @@ export function sweepStaleFixtureFiles(ui: string): { removed: string[]; skipped
     const body = readJsonFile(join(ui, name));
     if (!body) continue;
     if (name.endsWith(".motion.json")) {
+      // The motion samples are the fixture's alone.
+      if (by !== "fixture") continue;
       if (typeof body.page !== "string" || typeof body.interaction !== "string") continue;
       const frames =
         body.frames && typeof body.frames === "object"
@@ -337,8 +342,7 @@ export function sweepStaleFixtureFiles(ui: string): { removed: string[]; skipped
       if (removeFile(join(ui, name))) removed.push(name);
       continue;
     }
-    if (body.by !== "fixture" || typeof body.page !== "string" || typeof body.state !== "string")
-      continue;
+    if (body.by !== by || typeof body.page !== "string" || typeof body.state !== "string") continue;
     for (const viewport of Array.isArray(body.viewports) ? body.viewports : []) {
       if (!viewport || typeof viewport !== "object") continue;
       const v = viewport as Record<string, unknown>;
@@ -378,6 +382,8 @@ export interface ScreensSummary {
   extra: string[];
   fixture: number;
   session: number;
+  /** The engine's own captures (item 2026-12-08-001), counted apart from the session's; absent when there is none, so a summary with none reads as it always did. */
+  engine?: number;
   viewports: number[];
 }
 
@@ -390,6 +396,7 @@ export function screensSummary(
   const wanted = expected.map((s) => `${s.page}-${s.state}`);
   const wantedSet = new Set(wanted);
   const widths = [...new Set(captures.flatMap((c) => c.widths))].sort((a, b) => a - b);
+  const engine = captures.filter((c) => c.by === "engine").length;
   return {
     captures: captures.length,
     captured: wanted.filter((key) => have.has(key)).length,
@@ -397,7 +404,8 @@ export function screensSummary(
     missing: wanted.filter((key) => !have.has(key)),
     extra: wanted.length ? [...have].filter((key) => !wantedSet.has(key)).sort() : [],
     fixture: captures.filter((c) => c.by === "fixture").length,
-    session: captures.filter((c) => c.by !== "fixture").length,
+    session: captures.filter((c) => c.by !== "fixture" && c.by !== "engine").length,
+    ...(engine ? { engine } : {}),
     viewports: widths,
   };
 }
@@ -412,7 +420,7 @@ export function capturesLine(summary: ScreensSummary, silent: readonly string[])
     return `captures: ${summary.captures}${silentPart ? ` (${silentPart})` : ""}`;
   }
   const parts = [
-    `captures: ${summary.captured} of ${summary.expected} expected (fixture ${summary.fixture}, session ${summary.session})`,
+    `captures: ${summary.captured} of ${summary.expected} expected (fixture ${summary.fixture}, session ${summary.session}${summary.engine ? `, engine ${summary.engine}` : ""})`,
   ];
   if (summary.missing.length) parts.push(`missing: ${summary.missing.join(", ")}`);
   if (summary.extra.length) parts.push(`extra: ${summary.extra.join(", ")}`);
@@ -461,7 +469,7 @@ export interface UiScreenRow {
   state: string;
   criteria: string[];
   declared: boolean;
-  by: "fixture" | "session" | null;
+  by: "fixture" | "session" | "engine" | null;
   captured: { light: number[]; dark: number[] } | null;
   console: ConsoleStatus;
   axe: AxeStatus;

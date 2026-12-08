@@ -793,6 +793,8 @@ export interface ChecklistRecord {
 }
 
 export interface WorkItem {
+  /** Where each declared page is served (item 2026-12-08-001): the path the engine's own capture opens, by page name. */
+  pages?: Record<string, string>;
   /** The route the gate run raised to full, and when (finding 255, item 2026-12-02-002). */
   routeRaisedAtGate?: { from: Route; at: string };
   /** The understand moment's research skipped by the session, with its reason (item 2026-12-01-004). */

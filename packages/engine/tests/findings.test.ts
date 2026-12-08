@@ -66,7 +66,7 @@ function openFindings(text: string): number[] {
 // tail, for the next occurrence) and 221 (the advisories its judgement's round 3 left), for the next hardening item.
 // 222 (a task gate row failing once under the whole suite with its output lost) recorded by 2026-11-02-002.
 // 223 (every project asks about the e2e gate on every item) fixed in 2026-11-04-001.
-// 224 (no e2e suite, no ui-ux ruling; a hand edit of allowSkips asked): its texts fixed in 2026-11-04-001, the crew's own capture open.
+// 224 (no e2e suite, no ui-ux ruling; a hand edit of allowSkips asked): its texts fixed in 2026-11-04-001, the crew's own capture built by 2026-12-08-001.
 // 225 (a commit with no watched change blocks a no-item turn) fixed in 2026-11-05-001.
 // 226 (a release never reaches the runtime adapters of a project) fixed in 2026-11-08-002.
 // 227 (the spec review runs to its cap and never converges) fixed in 2026-11-08-001.
@@ -109,7 +109,7 @@ function openFindings(text: string): number[] {
 // 206 (the loop's shell at the sync, its any-build check, its commands with no bound, an errored baseline measured)
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
-const OPEN = [77, 114, 210, 213, 214, 222, 224, 249]; // 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+const OPEN = [77, 114, 210, 213, 214, 222, 249]; // 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");

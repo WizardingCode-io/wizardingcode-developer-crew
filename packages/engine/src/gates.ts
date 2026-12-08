@@ -56,6 +56,7 @@ import type {
   WorkItem,
 } from "./types.ts";
 import { e2eTarget, GATE_NAMES, isBuiltInGate } from "./types.ts";
+import { type CaptureOptions, captureUi } from "./ui-capture.ts";
 import { stampVerdict } from "./witness.ts";
 import { isSkipped, kindOfItem, raiseRoute } from "./work.ts";
 
@@ -762,6 +763,8 @@ export interface GateOutcome {
   standingNotes: string[];
   /** Lines the run prints about its plan: an audit the standard route left out, and why. */
   planNotes: string[];
+  /** The lines of the engine's own capture (item 2026-12-08-001): empty when it did not apply. */
+  captureLines: string[];
   /** Set when the evidence could not be saved (edited outside the engine during the run, or the lock held): nothing recorded, the verdict unproven on the in-memory evidence (finding 81). */
   saveRefused?: string;
 }
@@ -837,6 +840,8 @@ export async function runGates(
     only?: readonly (GateName | JudgementGateName)[];
     tampered?: boolean;
     env?: NodeJS.ProcessEnv;
+    /** The engine's own capture's pin and bounds, when not the gate run's (item 2026-12-08-001). */
+    capture?: CaptureOptions;
   } = {},
 ): Promise<GateOutcome> {
   const base = work;
@@ -964,6 +969,23 @@ export async function runGates(
   // Task 6), so the report shows the packs and the expert's files even when crew team never ran.
   recordPackUse(work, { userDir: paths.userDir, profile, changed, policy, registry });
   work.primaryTeam = primaryTeam(changed);
+  // The engine's own capture (item 2026-12-08-001, finding 224): where the ui-ux gate is planned
+  // and no target holds an e2e command, so no fixture run can leave the gate its evidence; before
+  // the review inputs, which list the captures.
+  const captureLines =
+    judgement.some((j) => j.gate === "ui-ux") &&
+    !profile.targets.some((t) => t.gates.e2e) &&
+    (options.only === undefined || options.only.includes("ui-ux"))
+      ? (
+          await captureUi({
+            paths,
+            work,
+            profile,
+            env: options.env ?? process.env,
+            options: options.capture,
+          })
+        ).lines
+      : [];
   const reviewInputs = judgement.length
     ? writeReviewInputs(paths, work, reviewPaths(allChanged, changed), stamp, {
         signals: reviewSignals(paths.root, profile, work.baseCommit, changed),
@@ -1019,6 +1041,7 @@ export async function runGates(
     reviewNote: reviewInputs?.note ?? null,
     standingNotes,
     planNotes: leftOut.map(planNote),
+    captureLines,
     ...("refused" in saved ? { saveRefused: saved.refused } : {}),
   };
 }

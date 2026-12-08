@@ -60,14 +60,20 @@ export const DETECT_ENV_KEYS: readonly string[] = [
   "PATHEXT",
 ];
 
+/** The named minimum of the caller's environment alone: what any third party's code the engine runs is given. */
+export function namedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const own: NodeJS.ProcessEnv = {};
+  for (const key of DETECT_ENV_KEYS) if (env[key] !== undefined) own[key] = env[key];
+  return own;
+}
+
 /**
  * The detector's environment: the named minimum of the caller's, then the two variables the
  * definition asks for. Every run of the third party's code takes it from here: the gate's, and the
  * eval runner's when it fills its cache.
  */
 export function detectEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const own: NodeJS.ProcessEnv = {};
-  for (const key of DETECT_ENV_KEYS) if (env[key] !== undefined) own[key] = env[key];
+  const own = namedEnv(env);
   own.DO_NOT_TRACK = "1";
   own.IMPECCABLE_PRO = "off";
   return own;
@@ -103,13 +109,17 @@ function under(folder: string, root: string): boolean {
  * project's `node_modules` and `.npmrc` are not read. The caller's temporary folder when it lies
  * outside the project, else the system's; null when neither does.
  */
-function runFolder(root: string, env: NodeJS.ProcessEnv): string | null {
+export function runFolder(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  prefix = "crew-design-detect-",
+): string | null {
   const projectRoot = real(root) ?? root;
   for (const base of [env.TMPDIR, tmpdir()]) {
     const folder = base ? real(base) : null;
     if (!folder || under(folder, projectRoot)) continue;
     try {
-      return mkdtempSync(join(folder, "crew-design-detect-"));
+      return mkdtempSync(join(folder, prefix));
     } catch {
       // The next base.
     }
