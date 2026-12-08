@@ -124,8 +124,12 @@ test(`${ITEM} AC-10: ADR 0025's amendment, understand.md and finding 257 say wha
   const adr = read("docs/adr/0025-the-session-installs-a-row-at-the-persons-yes.md");
   const heading = "## Amendment of 2026-12-05 (item 2026-12-05-006)";
   expect(adr).toContain(heading);
-  const amendment = adr.slice(adr.lastIndexOf("## "));
+  // 2026-12-08-003: a later amendment follows, so this one runs to the next heading and no further.
+  const fromHeading = adr.slice(adr.indexOf(heading));
+  const nextHeading = fromHeading.indexOf("\n## ");
+  const amendment = nextHeading === -1 ? fromHeading : fromHeading.slice(0, nextHeading);
   expect(amendment.startsWith(heading)).toBe(true);
+  expect(amendment).not.toContain("## Amendment of 2026-12-08");
   for (const phrase of [
     "`npm install -g`",
     "`playwright-cli install --skills`",

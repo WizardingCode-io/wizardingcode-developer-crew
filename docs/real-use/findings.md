@@ -2127,3 +2127,11 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: what a page sends is bounded as it arrives.
 - Evidence: `.crew/work/2026-12-08-001-finding-224-a-project-with-no-e2e-suite/conclave/lead-security.delivery-reply.md`.
 - Outcome: open.
+
+### 261. A gate run after a reviewer's answer leaves the judge with no findings file
+
+- Date: 2026-12-08. Project: this repository, in the run of item `2026-12-08-002`. Category: `friction`. Severity: low.
+- What happened: a gate run made after a reviewer had answered moved `review/code-quality.findings.md` to `review/code-quality.round1.md`, so the judge asked next found no findings file for that gate and could not rule. The reviewer was resumed to return its whole file. The answer of a resumed role is filed under a `## Clarifications` heading with an empty head, which the judge then reads as a file with no findings of its own.
+- Expected: a gate run keeps the findings of the round the judge has not ruled yet, or the engine says before the run that the reviewers' answers will be set aside; and the answer of a resumed reviewer is filed as that round's findings.
+- Evidence: `.crew/work/2026-12-08-002-finding-213-the-four-points-finding-243/review/`.
+- Outcome: open.

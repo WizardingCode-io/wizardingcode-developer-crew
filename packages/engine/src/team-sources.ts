@@ -14,6 +14,7 @@ import {
 import { FRAMEWORKS, frameworkIds, NOT_IN_A_MANIFEST } from "./detect/frameworks.ts";
 import { detectTargets } from "./detect/index.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
+import { databaseShown, originIsGitHub, SOURCE_ROW } from "./detect/services.ts";
 import { TOOLS, toolIds } from "./detect/tools.ts";
 import { readRegular } from "./fs.ts";
 import { findRoot, resolvePaths } from "./paths.ts";
@@ -800,6 +801,18 @@ function errorServiceRows(
     });
 }
 
+/** The rows of the common table for the source hosting and the databases a project shows, as the file holds them, in its order. */
+function serviceRows(declaration: string, root: string, targets: readonly Target[]): string[] {
+  const section = declarationSections(declaration).find((s) => s.heading === COMMON);
+  return (section?.lines ?? [])
+    .filter(isRow)
+    .slice(1)
+    .filter((line) => {
+      const use = cells(line)[0] ?? "";
+      return use === SOURCE_ROW ? originIsGitHub(root) : databaseShown(use, root, targets);
+    });
+}
+
 /** A project's root and its targets whose stack the declaration has rows for, detected in memory; null where the folder is in no project. */
 function detectedProject(cwd: string): { root: string; targets: Target[] } | null {
   const root = findRoot(cwd);
@@ -978,6 +991,12 @@ function stateLines(
   ];
 }
 
+/** What stands under the heading of a section whose rows reach a service's data. */
+const SERVICE_NOTE =
+  "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are";
+const NOT_TOLD =
+  "not told: a PHP project's database; Supabase and Neon outside the stacks whose client their pages name (Supabase: node, python; Neon: node); GitHub Enterprise Server at a host of its own; the source hosting of a checkout whose .git is a file (a worktree, a submodule); an origin that url.<base>.insteadOf or an included config changes";
+
 /** The rows of a project under their headings, each with its state, what was left out of the per-stack table, and what the command cannot tell. */
 function projectRowLines(
   declaration: string,
@@ -1001,12 +1020,20 @@ function projectRowLines(
     "rows by stack:",
     ...printed("by stack"),
     "error services this project shows:",
-    "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are",
+    SERVICE_NOTE,
     ...orNone(
       errorServiceRows(declaration, targets).flatMap((line) => [declarationLine(line), ...held]),
     ),
+    "source hosting and databases this project shows:",
+    SERVICE_NOTE,
+    ...orNone(
+      serviceRows(declaration, now.root, targets).flatMap((line) => [
+        declarationLine(line),
+        ...held,
+      ]),
+    ),
     `left out: ${rowsCount(of("other stack").length)} of another stack, ${rowsCount(of("not this project's").length)} of a framework, a tool or a product this project does not show`,
-    "not told: the rows of the table Common to every stack for source hosting and databases, which depend on a service nothing detects",
+    NOT_TOLD,
   ];
 }
 

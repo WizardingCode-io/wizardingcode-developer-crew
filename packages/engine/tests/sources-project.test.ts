@@ -52,7 +52,7 @@ const ERRORS = "error services this project shows:";
 const ERRORS_NOTE =
   "  a row here adds a server that reaches the service's production data with a credential, and a hosted one sends what a session asks off the machine; a credential is held in Claude Code's environment and is to be named in a line by its variable alone (ADR 0025, amendment of 2026-12-03); its scope, and how a line names it safely, are not decided: run no line of this section before they are";
 const NOT_TOLD =
-  "not told: the rows of the table Common to every stack for source hosting and databases, which depend on a service nothing detects";
+  "not told: a PHP project's database; Supabase and Neon outside the stacks whose client their pages name (Supabase: node, python; Neon: node); GitHub Enterprise Server at a host of its own; the source hosting of a checkout whose .git is a file (a worktree, a submodule); an origin that url.<base>.insteadOf or an included config changes";
 const leftOut = (other: string, not: string) =>
   `left out: ${other} of another stack, ${not} of a framework, a tool or a product this project does not show`;
 const BACKEND = join(pluginRoot(), "teams", "backend.md");
@@ -235,6 +235,10 @@ test(`${ITEM} AC-11: crew sources backend --project prints the project's stacks 
     ERRORS,
     ERRORS_NOTE,
     "  none",
+    // 2026-12-08-003: the section of the source hosting and the databases, which this project shows none of.
+    "source hosting and databases this project shows:",
+    ERRORS_NOTE,
+    "  none",
     leftOut("7 rows", "7 rows"),
     NOT_TOLD,
     LAST_LINE,
@@ -302,6 +306,10 @@ test(`${ITEM} AC-16: a project with no target says so, a heading with no row say
     BY_STACK,
     "  none",
     ERRORS,
+    ERRORS_NOTE,
+    "  none",
+    // 2026-12-08-003: the section of the source hosting and the databases, which this project shows none of.
+    "source hosting and databases this project shows:",
     ERRORS_NOTE,
     "  none",
     leftOut("12 rows", "5 rows"),
@@ -426,6 +434,10 @@ test(`${ITEM} AC-6: crew sources backend --project writes nothing, with no .crew
     BY_STACK,
     "  none",
     ERRORS,
+    ERRORS_NOTE,
+    "  none",
+    // 2026-12-08-003: the section of the source hosting and the databases, which this project shows none of.
+    "source hosting and databases this project shows:",
     ERRORS_NOTE,
     "  none",
     leftOut("0 rows", "0 rows"),
