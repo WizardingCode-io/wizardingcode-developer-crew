@@ -313,6 +313,8 @@ export async function recordTdd(
     // The child's events beside the log, so a refused or stalled run says which came (finding 220).
     events: true,
   });
+  // A command its sandbox could not start for ran nothing: no record is made of it (finding 213).
+  if (result.refused) return { ok: false, message: result.refused };
   const counted = passCount(result.tail);
   const record: RunRecord = {
     command,

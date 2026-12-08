@@ -703,7 +703,7 @@ export async function runOneGate(
   if (result.timedOut) return run;
   // A command that gave no result is read neither as an audit's report nor for the files it names.
   if (gaveNoResult(result))
-    return { ...run, status: "unavailable", reason: noResultReason(result.exit) };
+    return { ...run, status: "unavailable", reason: result.refused ?? noResultReason(result.exit) };
   if (audit) return judgeAudit(run, audit, paths, work, target, where, env);
   // Lint and typecheck are judged by the files they name (ADR 0006).
   if ((gate === "lint" || gate === "typecheck") && run.status === "fail")

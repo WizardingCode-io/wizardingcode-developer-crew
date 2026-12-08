@@ -44,9 +44,47 @@ export interface RunOptions {
   spawn?: Spawn;
   /** Write the child's events, each with its time, to `eventsPathOf(logPath)` as they come (finding 220). */
   events?: boolean;
+  /** How this one command is held: by nothing when null, by the process's own (`confineRuns`) when absent. */
+  confine?: Confinement | null;
+}
+
+/**
+ * How a command the engine runs is held (finding 213): under macOS's `sandbox-exec` with a
+ * profile, or refused, when the place it runs in asks for a sandbox that cannot start.
+ */
+export type Confinement = { profile: string; binary: string } | { refused: string };
+
+/** What every command of this process is held by, set once by the `crew` command at its start. */
+let processConfinement: Confinement | null = null;
+
+/** Sets how every later command of this process is held; null for not at all. */
+export function confineRuns(confinement: Confinement | null): void {
+  processConfinement = confinement;
+}
+
+/** Why a command was not run where its sandbox cannot start. */
+export const refusedRun = (why: string): string =>
+  `the engine runs no command in a journey's worktree without its sandbox: ${why}`;
+
+/**
+ * The command line that runs `command` as it is held: itself with no confinement, and under one
+ * the sandbox's launcher with the profile and the command each as one word. A refused confinement
+ * has no command line.
+ */
+export function heldCommand(
+  command: string,
+  confine: Confinement | null = processConfinement,
+): { command: string } | { refused: string } {
+  if (!confine) return { command };
+  if ("refused" in confine) return { refused: refusedRun(confine.refused) };
+  return {
+    command: `${shellWord(confine.binary)} -p ${singleQuoted(confine.profile)} /bin/sh -c ${singleQuoted(command)}`,
+  };
 }
 
 export interface RunResult {
+  /** Set when the command was not started because its sandbox could not be: the reason, whole. */
+  refused?: string;
   exit: number | null;
   durationMs: number;
   tail: string;
@@ -265,6 +303,7 @@ export function runCommand(command: string, options: RunOptions): Promise<RunRes
   const at = (): string => `+${Date.now() - started}ms`;
   return new Promise((resolve) => {
     let timedOut = false;
+    let refused: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let grace: ReturnType<typeof setTimeout> | undefined;
     // Finished once: the error and close events may both arrive, and the grace after the timeout's
@@ -278,11 +317,12 @@ export function runCommand(command: string, options: RunOptions): Promise<RunRes
       clearTimeout(grace);
       const lines = tailOf(options.logPath);
       if (options.stderrLogPath) lines.push(...tailOf(options.stderrLogPath));
-      const result = {
+      const result: RunResult = {
         exit,
         durationMs: Date.now() - started,
         tail: lines.slice(-TAIL_LINES).join("\n"),
         timedOut,
+        ...(refused === undefined ? {} : { refused }),
       };
       note(`resolved ${at()}`);
       resolve(result);
@@ -296,10 +336,21 @@ export function runCommand(command: string, options: RunOptions): Promise<RunRes
       }
       finish(null);
     };
+    // Where the command's sandbox cannot start, nothing is started (finding 213).
+    const held = heldCommand(
+      command,
+      options.confine === undefined ? processConfinement : options.confine,
+    );
+    if ("refused" in held) {
+      refused = held.refused;
+      release();
+      fail(new Error(held.refused));
+      return;
+    }
     let child: ChildProcess;
     try {
       // A detached child leads its own process group, so the timeout can kill it and everything it started.
-      child = spawnChild(command, {
+      child = spawnChild(held.command, {
         cwd: options.cwd,
         shell: true,
         detached: process.platform !== "win32",

@@ -1,7 +1,7 @@
 // packages/engine/src/cli.ts
-import { existsSync as existsSync31, lstatSync as lstatSync19, readFileSync as readFileSync15, realpathSync as realpathSync15, rmSync as rmSync15, statSync as statSync12 } from "node:fs";
+import { existsSync as existsSync32, lstatSync as lstatSync19, readFileSync as readFileSync16, realpathSync as realpathSync15, rmSync as rmSync15, statSync as statSync13 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute17, join as join85, relative as relative17, resolve as resolve10, sep as sep10 } from "node:path";
+import { basename as basename13, dirname as dirname17, isAbsolute as isAbsolute17, join as join86, relative as relative17, resolve as resolve10, sep as sep10 } from "node:path";
 
 // packages/engine/src/adapters.ts
 import { existsSync as existsSync5 } from "node:fs";
@@ -6172,6 +6172,20 @@ function wrapperTakesNext(wrapper, option) {
     return false;
   return scripts.some((s) => s.length === 2 && option.endsWith(s.charAt(1)));
 }
+var processConfinement = null;
+function confineRuns(confinement) {
+  processConfinement = confinement;
+}
+var refusedRun = (why) => `the engine runs no command in a journey's worktree without its sandbox: ${why}`;
+function heldCommand(command, confine = processConfinement) {
+  if (!confine)
+    return { command };
+  if ("refused" in confine)
+    return { refused: refusedRun(confine.refused) };
+  return {
+    command: `${shellWord(confine.binary)} -p ${singleQuoted(confine.profile)} /bin/sh -c ${singleQuoted(command)}`
+  };
+}
 function gaveNoResult(result) {
   return !result.timedOut && (result.exit === 126 || result.exit === 127 || result.exit === null);
 }
@@ -6331,6 +6345,7 @@ function runCommand(command, options) {
   const at = () => `+${Date.now() - started}ms`;
   return new Promise((resolve) => {
     let timedOut = false;
+    let refused;
     let timer;
     let grace;
     let finished = false;
@@ -6348,7 +6363,8 @@ function runCommand(command, options) {
         durationMs: Date.now() - started,
         tail: lines.slice(-TAIL_LINES).join(`
 `),
-        timedOut
+        timedOut,
+        ...refused === undefined ? {} : { refused }
       };
       note(`resolved ${at()}`);
       resolve(result);
@@ -6361,9 +6377,16 @@ function runCommand(command, options) {
       } catch {}
       finish(null);
     };
+    const held = heldCommand(command, options.confine === undefined ? processConfinement : options.confine);
+    if ("refused" in held) {
+      refused = held.refused;
+      release();
+      fail(new Error(held.refused));
+      return;
+    }
     let child;
     try {
-      child = spawnChild(command, {
+      child = spawnChild(held.command, {
         cwd: options.cwd,
         shell: true,
         detached: process.platform !== "win32",
@@ -14708,7 +14731,10 @@ async function startEnvironment(paths, environment, sleep = (ms) => new Promise(
   const fd = openSync4(log, "a");
   let pid;
   try {
-    const child = spawn3(environment.start.command, {
+    const held = heldCommand(environment.start.command);
+    if ("refused" in held)
+      throw new Error(held.refused);
+    const child = spawn3(held.command, {
       cwd: paths.root,
       shell: true,
       detached: true,
@@ -18043,7 +18069,7 @@ async function runOneGate(paths, work, profile, planned, fingerprint, changed, p
   if (result.timedOut)
     return run;
   if (gaveNoResult(result))
-    return { ...run, status: "unavailable", reason: noResultReason(result.exit) };
+    return { ...run, status: "unavailable", reason: result.refused ?? noResultReason(result.exit) };
   if (audit)
     return judgeAudit(run, audit, paths, work, target, where, env);
   if ((gate === "lint" || gate === "typecheck") && run.status === "fail")
@@ -19141,6 +19167,8 @@ async function recordTdd(paths, work, evidence, profile, criterionId, step, over
     logPath: join59(workDir(paths, work.id), log),
     events: true
   });
+  if (result.refused)
+    return { ok: false, message: result.refused };
   const counted = passCount(result.tail);
   const record = {
     command,
@@ -21260,6 +21288,112 @@ function setConfigValue(config, key, value) {
   throw new Error(`unknown setting: ${key}`);
 }
 
+// packages/engine/src/confine.ts
+import { existsSync as existsSync25, readFileSync as readFileSync14, statSync as statSync11 } from "node:fs";
+import { basename as basename11, dirname as dirname14, join as join67 } from "node:path";
+var SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+function worktreeEntry(journey) {
+  try {
+    const pointer = readFileSync14(join67(journey.worktree, ".git"), "utf8");
+    const named = /^gitdir:\s*(.+)$/m.exec(pointer)?.[1]?.trim();
+    if (named && basename11(dirname14(named)) === "worktrees")
+      return basename11(named);
+  } catch {}
+  return journey.id;
+}
+function protectedPaths(journey, userDir) {
+  const worktree = canonical(journey.worktree);
+  const git = join67(canonical(journey.root), ".git");
+  const entry = join67(git, "worktrees", worktreeEntry(journey));
+  return [
+    join67(worktree, ".crew"),
+    canonical(userDir),
+    join67(worktree, ".git"),
+    join67(entry, "commondir"),
+    join67(entry, "gitdir"),
+    join67(git, "config"),
+    join67(git, "hooks"),
+    join67(worktree, ".claude")
+  ];
+}
+function journeySandbox(journey, userDir) {
+  return {
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      excludedCommands: journey.allow.includes("push") ? ["crew *", "git push *"] : ["crew *"],
+      filesystem: {
+        denyWrite: protectedPaths(journey, userDir),
+        allowWrite: [join67(canonical(journey.root), ".git")]
+      }
+    }
+  };
+}
+var quoted2 = (path) => `"${path.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+var literalRegex = (path) => path.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&");
+var REVIEW_OPEN2 = "(T-[0-9]+/)?(ui|e2e)";
+var PER_USER = /^(\/private\/var\/folders\/[^/]+\/[^/]+)(\/|$)/;
+function temporaryFolders(env) {
+  const named = env.TMPDIR?.trim();
+  const perUser = named ? PER_USER.exec(canonical(named))?.[1] : undefined;
+  return perUser ? ["/private/tmp", perUser] : ["/private/tmp"];
+}
+function seatbeltProfile(journey, userDir, env) {
+  const worktree = canonical(journey.worktree);
+  const git = join67(canonical(journey.root), ".git");
+  const allowed = [worktree, git, "/dev", ...temporaryFolders(env)];
+  const denied = protectedPaths(journey, userDir);
+  const above = [
+    worktree,
+    git,
+    join67(git, "worktrees"),
+    join67(git, "worktrees", worktreeEntry(journey))
+  ];
+  const open = `^${literalRegex(join67(worktree, ".crew", "work"))}/[^/]+/review/${REVIEW_OPEN2}(/|$)`;
+  return [
+    "(version 1)",
+    "(allow default)",
+    '(deny file-write* (subpath "/"))',
+    `(allow file-write* ${allowed.map((p) => `(subpath ${quoted2(p)})`).join(" ")})`,
+    `(deny file-write* ${denied.map((p) => `(subpath ${quoted2(p)})`).join(" ")} ${above.map((p) => `(literal ${quoted2(p)})`).join(" ")})`,
+    `(allow file-write* (regex #"${open}"))`
+  ].join(`
+`);
+}
+function confinement(userDir, root, env, platform = process.platform, binary = SANDBOX_EXEC) {
+  const journey = journeyForRoot(userDir, root);
+  if (!journey)
+    return null;
+  if (platform !== "darwin")
+    return { refused: `the engine's sandbox is not driven on ${platform}` };
+  let file = false;
+  try {
+    file = existsSync25(binary) && statSync11(binary).isFile();
+  } catch {
+    file = false;
+  }
+  if (!file)
+    return { refused: `${binary} is missing` };
+  return { profile: seatbeltProfile(journey, userDir, env), binary };
+}
+function confinementOrRefusal(read) {
+  try {
+    return read();
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return { refused: `how this checkout is held could not be read: ${why}` };
+  }
+}
+var JOURNEY_HOME = ".crew/local/journey-home";
+function journeyHome(root, fromEnv) {
+  let named = "";
+  try {
+    named = readFileSync14(join67(root, JOURNEY_HOME), "utf8").trim();
+  } catch {}
+  return named || fromEnv;
+}
+
 // packages/engine/src/continuations.ts
 var STANDING = "the standing grant";
 var WHATS = ["judgement", "validation", "gate"];
@@ -21349,7 +21483,7 @@ function groupText(group) {
 
 // packages/engine/src/design-bar.ts
 import { lstatSync as lstatSync14, realpathSync as realpathSync12 } from "node:fs";
-import { join as join67, sep as sep9 } from "node:path";
+import { join as join68, sep as sep9 } from "node:path";
 var LEVEL_FLOOR = 7.5;
 var SHOT_NAME = /^[a-z0-9-]+$/;
 var REF_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|webp)$/i;
@@ -21404,7 +21538,7 @@ function parseBarLines(findings) {
     return { word, lines: null };
   return { word, lines: { dimensions, shots, level } };
 }
-var barFile = (paths, id) => join67(designDir(paths, id), "bar.json");
+var barFile = (paths, id) => join68(designDir(paths, id), "bar.json");
 var named3 = (shot) => `${shot.shot}@${shot.width}`;
 function barQuestion(shots) {
   return `May these references set the bar of this site's design review, each dimension held to the references' level in place of ${SCORE_BAR} overall: ${shots.join(", ")}? Answer yes or no.`;
@@ -21430,9 +21564,9 @@ var isDir = (path) => {
   }
 };
 function shotRows(folder) {
-  if (!isDir(join67(folder, "design")))
+  if (!isDir(join68(folder, "design")))
     return null;
-  const text = readRegularText(join67(folder, "design", "shots.md"), SHOTS_MAX_BYTES);
+  const text = readRegularText(join68(folder, "design", "shots.md"), SHOTS_MAX_BYTES);
   if (text === null)
     return null;
   const lines = text.split(`
@@ -21465,10 +21599,10 @@ function refOfShot(rows, shot, width) {
   return { ref };
 }
 function refDigest(folder, ref) {
-  const refs = join67(folder, "design", "refs");
+  const refs = join68(folder, "design", "refs");
   if (!REF_NAME.test(ref) || !isDir(refs))
     return null;
-  const path = join67(refs, ref);
+  const path = join68(refs, ref);
   try {
     if (!realpathSync12(path).startsWith(`${realpathSync12(folder)}${sep9}`))
       return null;
@@ -21532,14 +21666,14 @@ function isPng(path) {
   return bytes instanceof Buffer && bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
 }
 function evidenceSentence(ui, shots) {
-  const record = boundedJson(join67(ui, "shots.json"));
+  const record = boundedJson(join68(ui, "shots.json"));
   if (record?.by !== "fixture" || !Array.isArray(record.pairs))
     return BAR_SENTENCES.noPair;
   let unpaired = false;
   for (const shot of shots) {
     const pair = `${named3(shot)}.pair.png`;
     const entry = record.pairs.find((e) => typeof e === "object" && e !== null && e.shot === shot.shot && e.width === shot.width);
-    if (!entry || entry.pair !== pair || !isPng(join67(ui, pair)))
+    if (!entry || entry.pair !== pair || !isPng(join68(ui, pair)))
       unpaired = true;
     else if (entry.digest !== shot.digest)
       return BAR_SENTENCES.noDigest;
@@ -21548,7 +21682,7 @@ function evidenceSentence(ui, shots) {
     return BAR_SENTENCES.noPair;
   const paired = timeOf(record.at);
   for (const shot of shots) {
-    const meta = boundedJson(join67(ui, `${shot.shot}.json`));
+    const meta = boundedJson(join68(ui, `${shot.shot}.json`));
     const captured = timeOf(meta?.at);
     if (meta?.by !== "fixture" || !Number.isFinite(captured))
       return BAR_SENTENCES.older;
@@ -21581,7 +21715,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
     if (refDigest(folder, shot.ref) !== shot.digest)
       return overall(BAR_SENTENCES.changed);
   }
-  const lacking = evidenceSentence(join67(folder, "review", "ui"), bar.shots);
+  const lacking = evidenceSentence(join68(folder, "review", "ui"), bar.shots);
   if (lacking)
     return overall(lacking);
   if (readers < READERS)
@@ -21605,7 +21739,7 @@ function decideBar(paths, work, findings, parsed, readers = 1) {
 import { createHash as createHash8 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { lstatSync as lstatSync15, renameSync as renameSync4, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join68 } from "node:path";
+import { join as join69 } from "node:path";
 var API_HOSTS = new Set(["api.openverse.org", "commons.wikimedia.org"]);
 var FILE_HOSTS = new Set(["upload.wikimedia.org", "api.openverse.org"]);
 var LICENCES = new Set([
@@ -21804,12 +21938,12 @@ async function downloadPicture(result, dir, options = {}) {
   ensureDir(dir);
   if (lstatSync15(dir).isSymbolicLink())
     throw new Error("pictures: the folder is a link");
-  const tmp = join68(dir, `.${file}.${process.pid}.tmp`);
+  const tmp = join69(dir, `.${file}.${process.pid}.tmp`);
   writeFileSync6(tmp, body, { flag: "wx" });
-  renameSync4(tmp, join68(dir, file));
+  renameSync4(tmp, join69(dir, file));
   return { file };
 }
-var picturesFile = (paths, id) => join68(designDir(paths, id), "pictures.json");
+var picturesFile = (paths, id) => join69(designDir(paths, id), "pictures.json");
 function readPictures(paths, id) {
   return readProtectedJson(paths, picturesFile(paths, id)).data;
 }
@@ -21819,7 +21953,7 @@ function savePictureResults(paths, id, found) {
   writeProtectedJson(paths, picturesFile(paths, id), { found, saved });
 }
 async function savePicture(paths, id, result, options = {}) {
-  const { file } = await downloadPicture(result, join68(designDir(paths, id), "pictures"), options);
+  const { file } = await downloadPicture(result, join69(designDir(paths, id), "pictures"), options);
   const record = readPictures(paths, id) ?? { found: [], saved: [] };
   writeProtectedJson(paths, picturesFile(paths, id), {
     ...record,
@@ -21829,7 +21963,7 @@ async function savePicture(paths, id, result, options = {}) {
 }
 
 // packages/engine/src/design-readers.ts
-import { join as join69 } from "node:path";
+import { join as join70 } from "node:path";
 var READING_MAX_BYTES = 1024 * 1024;
 var ORDINALS = ["first", "second", "third"];
 var COUNT_LINE = /^reference:[ \t]*(\d+)[ \t]+shots\b/m;
@@ -21869,7 +22003,7 @@ function readRound(paths, id) {
   });
   for (const [index, reader] of first.slice(0, READERS).entries()) {
     const latest = records.filter((r) => r.agentId === reader.agentId && r.file === reader.file).at(-1);
-    const text = reader.file ? readRegularText(join69(dir, reader.file), READING_MAX_BYTES) : null;
+    const text = reader.file ? readRegularText(join70(dir, reader.file), READING_MAX_BYTES) : null;
     if (text === null)
       return broken(index, "its file is missing");
     if (!latest?.fileHash || fileHash(text) !== latest.fileHash)
@@ -22008,7 +22142,7 @@ function takeNotices(session) {
 }
 
 // packages/engine/src/hooks/pre-tool-use.ts
-import { isAbsolute as isAbsolute14, join as join71, relative as relative13 } from "node:path";
+import { isAbsolute as isAbsolute14, join as join72, relative as relative13 } from "node:path";
 
 // packages/engine/src/hooks/acting.ts
 var PSQL_LISTING = /^\\(?:d\S*|l|z|conninfo)(?: |$)/;
@@ -23745,8 +23879,8 @@ function researcherBrowserRefusal(tool, input) {
 }
 
 // packages/engine/src/hooks/subagent-stop.ts
-import { existsSync as existsSync25, readdirSync as readdirSync16, statSync as statSync11 } from "node:fs";
-import { join as join70 } from "node:path";
+import { existsSync as existsSync26, readdirSync as readdirSync16, statSync as statSync12 } from "node:fs";
+import { join as join71 } from "node:path";
 var PLUGIN_PREFIX2 = "wizardingcode-developer-crew:";
 var BARE_ROLE = new RegExp(`^(${ROLE_NAMES.join("|")})$`);
 function roleOf(agentType) {
@@ -23953,11 +24087,11 @@ function answerFile(agent, answer, kind) {
 }
 function readingFile(dir, roles, agentId, fingerprint, resumed = false) {
   const taken = new Set(roles.filter((r) => r.agent === "review-ui-ux" && r.agentId !== undefined && r.agentId !== agentId && (r.code ?? null) === fingerprint).map((r) => r.file));
-  if (!taken.has(PLAIN_READING) && !(resumed && existsSync25(join70(dir, PLAIN_READING))))
+  if (!taken.has(PLAIN_READING) && !(resumed && existsSync26(join71(dir, PLAIN_READING))))
     return PLAIN_READING;
   for (let n = 2;; n += 1) {
     const name = `review/ui-ux.reading-${n}.findings.md`;
-    if (!taken.has(name) && !existsSync25(join70(dir, name)))
+    if (!taken.has(name) && !existsSync26(join71(dir, name)))
       return name;
   }
 }
@@ -23995,7 +24129,7 @@ function answerItem(ctx, answer, active) {
   if (active?.awaiting !== "role") {
     let ids = [];
     try {
-      ids = readdirSync16(join70(ctx.paths.crewDir, "work"));
+      ids = readdirSync16(join71(ctx.paths.crewDir, "work"));
     } catch {}
     const waiting = ids.filter((id) => open(id)?.awaiting === "role");
     if (waiting.length === 1)
@@ -24145,7 +24279,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
     const kept = file.startsWith("conclave/") || file.startsWith("spec-review/") || resumedRuling ? archiveExisting(dir, file) : { archived: null };
     if ("failed" in kept)
       return `Crew: ${agent}'s earlier answer could not be archived at ${kept.failed} (${kept.error}): the plain file was left as it was; save this answer from the transcript${transcriptNote} and run the role again if it is needed.`;
-    writeText(join70(dir, file), file.endsWith(".json") ? `${gatesRuling(answer)}
+    writeText(join71(dir, file), file.endsWith(".json") ? `${gatesRuling(answer)}
 ` : `${answer}
 `);
     saved = { file, agent };
@@ -24179,7 +24313,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
   }
   const personality = personalityOf(answer);
   const team = saved.agent === "tech-lead" ? leadAnswer(answer)?.team ?? null : teamOf(saved.agent);
-  const filedText = saved.file ? readTextQuietly(join70(dir, saved.file)) : null;
+  const filedText = saved.file ? readTextQuietly(join71(dir, saved.file)) : null;
   const witnessed = input.filedBy === "hook" && saved.file !== null && !!input.agentId && spendWitness(ctx.paths, input.agentId, role);
   evidence.roles = [
     ...roles,
@@ -24213,7 +24347,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
 function headlessLeadStem(dir, roles) {
   for (let n = 1;; n++) {
     const file = `conclave/tech-lead-${n}.md`;
-    if (!roles.some((r) => r.file === file) && !existsSync25(join70(dir, file)))
+    if (!roles.some((r) => r.file === file) && !existsSync26(join71(dir, file)))
       return `tech-lead-${n}`;
   }
 }
@@ -24223,12 +24357,12 @@ function pendingQuestion(ctx, workId, agent) {
 function joinEarlierFile(dir, agent, answer, kind, earlierFile, roles) {
   if (agent.startsWith("review-")) {
     const file = READING_FILE.test(earlierFile) ? earlierFile : answerFile(agent, answer, kind);
-    const current = (readText(join70(dir, file)) ?? "").trimEnd();
+    const current = (readText(join71(dir, file)) ?? "").trimEnd();
     const heading = `
 ${CLARIFICATIONS_HEADING}`;
     const body = current.includes(heading) ? current : `${current}
 ${heading}`;
-    writeText(join70(dir, file), `${body}
+    writeText(join71(dir, file), `${body}
 - ${answer.replace(/\n/g, `
   `)}
 `);
@@ -24240,7 +24374,7 @@ ${heading}`;
   const kept = archiveExisting(dir, file);
   if ("failed" in kept)
     return kept;
-  writeText(join70(dir, file), `${answer}
+  writeText(join71(dir, file), `${answer}
 `);
   return { file, archived: kept.archived };
 }
@@ -24251,7 +24385,7 @@ function roundName(file, k) {
 function archiveExisting(dir, file) {
   let current;
   try {
-    current = readText(join70(dir, file));
+    current = readText(join71(dir, file));
   } catch (error) {
     return { failed: file, error: errorText(error) };
   }
@@ -24259,7 +24393,7 @@ function archiveExisting(dir, file) {
     return { archived: null };
   const archived = roundName(file, freeArchiveIndex(dir, file));
   try {
-    writeText(join70(dir, archived), current);
+    writeText(join71(dir, archived), current);
   } catch (error) {
     return { failed: archived, error: errorText(error) };
   }
@@ -24267,9 +24401,9 @@ function archiveExisting(dir, file) {
 }
 function freeArchiveIndex(dir, replyFile) {
   for (let k = 2;; k++) {
-    const candidate = join70(dir, roundName(replyFile, k));
+    const candidate = join71(dir, roundName(replyFile, k));
     try {
-      if (!statSync11(candidate).isFile())
+      if (!statSync12(candidate).isFile())
         return k;
     } catch {
       return k;
@@ -25645,7 +25779,7 @@ function writesWatched(ctx, cwd, found) {
     for (const { word, kind } of writtenPaths(f)) {
       if (kind === "value" || !word || /[$`~]|\{\}/.test(word))
         continue;
-      const abs = canonical(isAbsolute14(word) ? word : join71(cwd, word));
+      const abs = canonical(isAbsolute14(word) ? word : join72(cwd, word));
       const rel = relative13(ctx.paths.root, abs).replace(/\\/g, "/");
       if (!rel.startsWith("..") && !isAbsolute14(rel) && (rel === "" || isWatched(rel, ctx.profile)))
         return true;
@@ -25729,7 +25863,7 @@ function onPreToolUse(ctx, payload) {
     let watched = false;
     const worktrees = worktreeRoots(ctx.paths.root);
     for (const filePath of paths) {
-      const abs = canonical(isAbsolute14(filePath) ? filePath : join71(ctx.paths.root, filePath));
+      const abs = canonical(isAbsolute14(filePath) ? filePath : join72(ctx.paths.root, filePath));
       if (ctx.journeyId) {
         const inside = relative13(canonical(ctx.paths.root), abs);
         if (inside.startsWith("..") || isAbsolute14(inside))
@@ -25985,8 +26119,8 @@ function onPostToolUse(ctx, payload = {}) {
 }
 
 // packages/engine/src/tasks.ts
-import { cpSync, existsSync as existsSync26 } from "node:fs";
-import { join as join72 } from "node:path";
+import { cpSync, existsSync as existsSync27 } from "node:fs";
+import { join as join73 } from "node:path";
 function shortId(workId) {
   return workId.slice(0, 14);
 }
@@ -26056,12 +26190,12 @@ function openTask(ctx, env, work, task, criteria, text) {
     return {
       refused: `uncommitted changes in ${dirty.join(", ")}; commit what the implementer must see, then open the task`
     };
-  const plan = readText(join72(workDir(env.paths, work.id), "plan.md"));
+  const plan = readText(join73(workDir(env.paths, work.id), "plan.md"));
   const body = text?.trim() || taskText(plan, task);
   if (!body)
     return { refused: noTaskText(work, task, plan, "task") };
   const names = taskNames(work.id, env.paths.root, task, env.policy.mail.worktrees);
-  if (existsSync26(names.worktree))
+  if (existsSync27(names.worktree))
     return { refused: `${names.worktree} exists; remove it or pick another task number` };
   let branches;
   try {
@@ -26105,7 +26239,7 @@ Criteria: ${criteria.map((c) => `${c} ${work.criteria.find((k) => k.id === c)?.t
     return { refused: notes.length ? `${made.failed}; ${notes.join("; ")}` : made.failed };
   }
   saveWork(env.paths, work);
-  const brief = readText(join72(workDir(env.paths, work.id), "brief.md"));
+  const brief = readText(join73(workDir(env.paths, work.id), "brief.md"));
   const notes = [];
   const opened = openSession(ctx, {
     message: sent.message,
@@ -26232,7 +26366,7 @@ function writeBrief(paths, work, record, evidence, policy) {
   ].join(`
 `);
   const file = `tasks/${record.task}.brief.md`;
-  writeText(join72(workDir(paths, work.id), file), text);
+  writeText(join73(workDir(paths, work.id), file), text);
   record.brief = file;
   record.state = "briefed";
   return text;
@@ -26282,16 +26416,16 @@ function trustChildRecords(paths, childPaths, child) {
   const here = workDir(paths, child);
   const there = workDir(childPaths, child);
   for (const name of CHILD_RECORD_FILES)
-    recordIntegrity(paths, join72(here, name));
+    recordIntegrity(paths, join73(here, name));
   for (const name of PROTECTED_WORK_FILES) {
     if (!name.startsWith("design/"))
       continue;
-    const theirs = readTextQuietly(join72(there, name));
-    const recorded = integrityOf(childPaths)[rel(childPaths, join72(there, name))];
+    const theirs = readTextQuietly(join73(there, name));
+    const recorded = integrityOf(childPaths)[rel(childPaths, join73(there, name))];
     if (theirs === null || recorded === undefined || recorded !== sha256(theirs))
       continue;
-    if (readTextQuietly(join72(here, name)) === theirs)
-      recordIntegrity(paths, join72(here, name));
+    if (readTextQuietly(join73(here, name)) === theirs)
+      recordIntegrity(paths, join73(here, name));
   }
 }
 function mergeTask(ctx, env, work, task, options = {}) {
@@ -26308,7 +26442,7 @@ function mergeTask(ctx, env, work, task, options = {}) {
     return {
       refused: `${task} has no reply yet (message ${record.message}); the implementer ends with crew mail reply`
     };
-  const childPaths = existsSync26(record.worktree) ? resolvePaths(record.worktree, ctx.env) : null;
+  const childPaths = existsSync27(record.worktree) ? resolvePaths(record.worktree, ctx.env) : null;
   if (!childPaths)
     return {
       refused: `${task}'s worktree ${record.worktree} is gone; restore it with git worktree add ${record.worktree} ${record.branch}, then merge`
@@ -26348,7 +26482,7 @@ function mergeTask(ctx, env, work, task, options = {}) {
   saveWork(env.paths, work);
   const credit = creditChild(env.paths, work, record, { child, commit, at }, options.forcedBy !== undefined);
   const childDir = workDir(env.paths, child);
-  if (existsSync26(workDir(childPaths, child)))
+  if (existsSync27(workDir(childPaths, child)))
     cpSync(workDir(childPaths, child), childDir, {
       recursive: true,
       force: false,
@@ -26542,7 +26676,7 @@ function onPrompt(ctx) {
 }
 
 // packages/engine/src/hooks/session-start.ts
-import { join as join73 } from "node:path";
+import { join as join74 } from "node:path";
 var adapterDeadline = { ms: 8000 };
 function onSessionStart(ctx, payload = {}) {
   const start = Date.now();
@@ -26591,7 +26725,7 @@ function onSessionStart(ctx, payload = {}) {
       live: Object.keys(liveSessions(ctx.paths)).some((id) => id !== ctx.sessionId)
     });
     try {
-      withLock(join73(ctx.paths.localDir, "adapters"), () => {}, {
+      withLock(join74(ctx.paths.localDir, "adapters"), () => {}, {
         what: "adapter refresh",
         waitMs: Math.max(0, deadline - Date.now())
       });
@@ -26681,19 +26815,19 @@ function onSessionStart(ctx, payload = {}) {
 
 // packages/engine/src/running.ts
 import { mkdirSync as mkdirSync13, readdirSync as readdirSync17, rmSync as rmSync13 } from "node:fs";
-import { join as join74 } from "node:path";
+import { join as join75 } from "node:path";
 function releaseDir(paths) {
-  return join74(paths.localDir, "running");
+  return join75(paths.localDir, "running");
 }
 var RELEASE_MARKER_MAX_AGE_MS = 45 * 60 * 1000;
 function runningDir(paths, id) {
-  return join74(workDir(paths, id), "running");
+  return join75(workDir(paths, id), "running");
 }
 function runningFile(paths, id, pid = process.pid) {
-  return join74(runningDir(paths, id), `${pid}.json`);
+  return join75(runningDir(paths, id), `${pid}.json`);
 }
 function legacyFile(paths, id) {
-  return join74(workDir(paths, id), "running.json");
+  return join75(workDir(paths, id), "running.json");
 }
 async function withRunning(paths, id, session, command, run) {
   if (!session)
@@ -26732,7 +26866,7 @@ function permitIn(dir, session, spent, options = {}) {
     return null;
   }
   for (const name of names) {
-    const file = join74(dir, name);
+    const file = join75(dir, name);
     const text = readText(file);
     const marker = text === null ? null : parseMarker(text);
     const shaped = marker !== null && !Number.isNaN(Date.parse(marker.startedAt)) && (!options.release || typeof marker.version === "string" && typeof marker.head === "string");
@@ -26935,8 +27069,8 @@ function handleHook(event, payload, env = process.env) {
 
 // packages/engine/src/journey.ts
 import { randomBytes } from "node:crypto";
-import { existsSync as existsSync27, mkdirSync as mkdirSync14, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join75 } from "node:path";
+import { existsSync as existsSync28, mkdirSync as mkdirSync14, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join76 } from "node:path";
 
 // packages/engine/src/backoff.ts
 function backoffHours(failures) {
@@ -26995,7 +27129,7 @@ function journeyPrompt(record) {
 }
 function startSession(userDir, record, deps) {
   const n = record.sessions.length + 1;
-  const log = join75(journeyDir(userDir, record.id), `session-${n}.log`);
+  const log = join76(journeyDir(userDir, record.id), `session-${n}.log`);
   const paths = resolvePaths(record.root, deps.baseEnv);
   const args = [
     "--name",
@@ -27008,10 +27142,14 @@ function startSession(userDir, record, deps) {
     String(MAX_TURNS),
     "--output-format",
     "json",
+    "--settings",
+    JSON.stringify(journeySandbox(record, userDir)),
     ...deps.pluginDir ? ["--plugin-dir", deps.pluginDir] : [],
     ...BRANCH_FLAGS,
     ...commandGrants(paths ? loadProfile(paths).profile : null)
   ];
+  mkdirSync14(join76(record.worktree, ".crew", "local"), { recursive: true });
+  writeFileSync7(join76(record.worktree, JOURNEY_HOME), canonical(userDir));
   const started = deps.spawn(args, {
     cwd: record.worktree,
     env: sessionEnv(deps.baseEnv, record.allow.includes("push"), record.marker),
@@ -27028,7 +27166,7 @@ function startSession(userDir, record, deps) {
   });
   return null;
 }
-var plistPath = (home) => join75(home, "Library", "LaunchAgents", `${JOURNEY_LABEL}.plist`);
+var plistPath = (home) => join76(home, "Library", "LaunchAgents", `${JOURNEY_LABEL}.plist`);
 function journeyPlist(input) {
   const xml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const strings = [input.node, input.bundle, "journey", "tick"];
@@ -27063,9 +27201,9 @@ function journeyPlist(input) {
     ] : [],
     "\t</dict>",
     "\t<key>StandardOutPath</key>",
-    `	<string>${xml(join75(input.logDir, "agent.log"))}</string>`,
+    `	<string>${xml(join76(input.logDir, "agent.log"))}</string>`,
     "\t<key>StandardErrorPath</key>",
-    `	<string>${xml(join75(input.logDir, "agent.err.log"))}</string>`,
+    `	<string>${xml(join76(input.logDir, "agent.err.log"))}</string>`,
     "</dict>",
     "</plist>",
     ""
@@ -27073,7 +27211,7 @@ function journeyPlist(input) {
 `);
 }
 function installAgent(userDir, deps) {
-  const logDir = join75(userDir, "journeys");
+  const logDir = join76(userDir, "journeys");
   mkdirSync14(logDir, { recursive: true });
   const path = plistPath(deps.home);
   deps.writePlist(path, journeyPlist({
@@ -27110,7 +27248,7 @@ function startJourney(userDir, root, input, deps) {
   const slug = slugOf(input.mission);
   let n = 1;
   const named = () => `${date}-${String(n).padStart(3, "0")}-j-${slug}`;
-  while (existsSync27(journeyFile(userDir, named())))
+  while (existsSync28(journeyFile(userDir, named())))
     n += 1;
   const id = named();
   if (!validItemId(id))
@@ -27389,7 +27527,7 @@ function renderJourneyReport(userDir, id, deps, decisions) {
 `);
 }
 function writeJourneyReport(userDir, id, text) {
-  const path = join75(journeyDir(userDir, id), "report.md");
+  const path = join76(journeyDir(userDir, id), "report.md");
   writeFileSync7(path, text);
   return path;
 }
@@ -27397,7 +27535,7 @@ function writeJourneyReport(userDir, id, text) {
 // packages/engine/src/journey-real.ts
 import { spawn as spawn5, spawnSync as spawnSync3 } from "node:child_process";
 import { closeSync as closeSync7, mkdirSync as mkdirSync15, openSync as openSync7, rmSync as rmSync14, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname14 } from "node:path";
+import { dirname as dirname15 } from "node:path";
 function realJourneyDeps(processEnv) {
   const home = processEnv.HOME ?? "";
   const run = (cmd, args, cwd) => spawnSync3(cmd, args, { encoding: "utf8", ...cwd ? { cwd } : {}, env: processEnv });
@@ -27412,7 +27550,7 @@ function realJourneyDeps(processEnv) {
     pluginDir: pluginDirOf(processEnv),
     baseEnv: processEnv,
     spawn: (args, options) => {
-      mkdirSync15(dirname14(options.log), { recursive: true });
+      mkdirSync15(dirname15(options.log), { recursive: true });
       const fd = openSync7(options.log, "a");
       try {
         const child = spawn5(claudeBinary(processEnv), args, {
@@ -27438,7 +27576,7 @@ function realJourneyDeps(processEnv) {
       run("launchctl", args);
     },
     writePlist: (path, text) => {
-      mkdirSync15(dirname14(path), { recursive: true });
+      mkdirSync15(dirname15(path), { recursive: true });
       writeFileSync8(path, text);
     },
     removePlist: (path) => rmSync14(path, { force: true }),
@@ -27532,8 +27670,8 @@ function endLeft(left, processEnv) {
 }
 
 // packages/engine/src/knowledge.ts
-import { existsSync as existsSync28, lstatSync as lstatSync16, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
-import { basename as basename11, dirname as dirname15, isAbsolute as isAbsolute15, join as join76, relative as relative14, resolve as resolve9 } from "node:path";
+import { existsSync as existsSync29, lstatSync as lstatSync16, readdirSync as readdirSync18, realpathSync as realpathSync13 } from "node:fs";
+import { basename as basename12, dirname as dirname16, isAbsolute as isAbsolute15, join as join77, relative as relative14, resolve as resolve9 } from "node:path";
 var PROJECT_KINDS = [
   "stack-preference",
   "validated-solution",
@@ -27771,7 +27909,7 @@ function harnessLesson(root, input) {
   if (real === "")
     return outside;
   const evidence = relative14(realpathSync13(root), real).split("\\").join("/");
-  if (!evidence.startsWith("docs/improve/") || basename11(evidence) !== "record.json")
+  if (!evidence.startsWith("docs/improve/") || basename12(evidence) !== "record.json")
     return { refused: `${file} is not a run's record: ${EVIDENCE_HINT}` };
   let record;
   try {
@@ -27799,7 +27937,7 @@ function lessonsForCto(base, scope) {
 }
 function fileInsideRoot(root, file) {
   const candidate = resolve9(root, file);
-  if (!existsSync28(candidate))
+  if (!existsSync29(candidate))
     return null;
   try {
     const real = realpathSync13(candidate);
@@ -27827,9 +27965,9 @@ function planInputsPath(plan) {
 var INPUTS_FILE = /^\d{4}-\d{2}-\d{2}-inputs(?:-\d+)?\.json$/;
 function ctoInputsFile(dir, file) {
   try {
-    const real = join76(realpathSync13(dirname15(file)), basename11(file));
+    const real = join77(realpathSync13(dirname16(file)), basename12(file));
     const entry = lstatSync16(real);
-    return dirname15(real) === realpathSync13(dir) && INPUTS_FILE.test(basename11(real)) && entry.isFile() && !entry.isSymbolicLink() ? real : null;
+    return dirname16(real) === realpathSync13(dir) && INPUTS_FILE.test(basename12(real)) && entry.isFile() && !entry.isSymbolicLink() ? real : null;
   } catch {
     return null;
   }
@@ -27851,7 +27989,7 @@ function latestPlan(userDir, workspace) {
     const [db, nb] = order(b);
     return da === db ? na - nb : da.localeCompare(db);
   }).at(-1);
-  return last ? { path: join76(dir, last), date: last.slice(0, 10) } : null;
+  return last ? { path: join77(dir, last), date: last.slice(0, 10) } : null;
 }
 var todayUtc = () => nowIso().slice(0, 10);
 function validDay(value) {
@@ -28003,10 +28141,10 @@ function knowledgeText(id, hits, unreadable, today = todayUtc()) {
 }
 
 // packages/engine/src/learn.ts
-import { join as join78 } from "node:path";
+import { join as join79 } from "node:path";
 
 // packages/engine/src/people-quotes.ts
-import { join as join77, relative as relative15 } from "node:path";
+import { join as join78, relative as relative15 } from "node:path";
 var PEOPLE_KINDS = ["voice", "market", "news"];
 var readsPeople = (kind) => kind !== undefined && PEOPLE_KINDS.includes(kind);
 var QUOTE_FILES = [
@@ -28023,7 +28161,7 @@ var QUOTE_GITIGNORE = [
 ].join(`
 `);
 function keepQuotesOutOfGit(paths, itemDir) {
-  const file = join77(itemDir, ".gitignore");
+  const file = join78(itemDir, ".gitignore");
   if (readTextQuietly(file) === QUOTE_GITIGNORE)
     return;
   writeProtectedText(paths, file, QUOTE_GITIGNORE);
@@ -28110,7 +28248,7 @@ function draftsOf(paths, work, profile, policy, scope, researchKind) {
     const { draft, held } = researchDraft(dir, work, { ...base, commit }, skipped, researchKind);
     return { drafts: [draft], skipped, ...held ? { held } : {} };
   }
-  const problem = section(readText(join78(dir, "spec.md")), "Problem");
+  const problem = section(readText(join79(dir, "spec.md")), "Problem");
   const criteria = work.criteria.map((c) => `${c.id}: ${c.text}`);
   const solutionText = clipKnowledge([...problem ? [problem] : [], ...criteria].join(`
 `));
@@ -28127,7 +28265,7 @@ function draftsOf(paths, work, profile, policy, scope, researchKind) {
     text: solutionText
   });
   if (kindOfItem(work) === "issue") {
-    const cause = section(readText(join78(dir, "analysis.md")), "Cause");
+    const cause = section(readText(join79(dir, "analysis.md")), "Cause");
     const origin = readOrigin(paths, work.id)?.origin ?? null;
     if (cause && origin) {
       const title = `Root cause: ${work.title}`;
@@ -28144,9 +28282,9 @@ function draftsOf(paths, work, profile, policy, scope, researchKind) {
       });
     }
   }
-  const researcher = readText(join78(dir, "conclave", "researcher.md"));
+  const researcher = readText(join79(dir, "conclave", "researcher.md"));
   if (researcher !== null) {
-    const verification = readJson(join78(dir, "conclave", "researcher.verification.json"));
+    const verification = readJson(join79(dir, "conclave", "researcher.verification.json"));
     const status = new Map((verification?.facts ?? []).map((f) => [f.id, f.status ?? ""]));
     for (const fact of parseFacts(researcher)) {
       if (!/^https?:\/\//.test(fact.source))
@@ -28178,7 +28316,7 @@ function draftsOf(paths, work, profile, policy, scope, researchKind) {
     for (const project of loadRegistry(paths.userDir).projects) {
       if (project.workspace !== scope.workspace)
         continue;
-      const other = readJson(join78(project.root, ".crew", "profile.json"));
+      const other = readJson(join79(project.root, ".crew", "profile.json"));
       if (!other || !Array.isArray(other.targets))
         continue;
       for (const stack of new Set(other.targets.map((t) => t.stack)))
@@ -28202,8 +28340,8 @@ function draftsOf(paths, work, profile, policy, scope, researchKind) {
   return { drafts, skipped };
 }
 function researchDraft(dir, work, base, skipped, researchKind) {
-  const parsed = parseAnswer(readText(join78(dir, "answer.md")) ?? "");
-  const researcher = readText(join78(dir, "conclave", "researcher.md")) ?? "";
+  const parsed = parseAnswer(readText(join79(dir, "answer.md")) ?? "");
+  const researcher = readText(join79(dir, "conclave", "researcher.md")) ?? "";
   const facts = new Map(parseFacts(researcher).map((f) => [f.id, f]));
   const people = readsPeople(researchKind);
   const marks = [...facts.values()].map((f) => ({
@@ -28222,7 +28360,7 @@ function researchDraft(dir, work, base, skipped, researchKind) {
   const question = masked(questionOf(parsed));
   const bullets = bulletsOf(parsed, "Answer").map(masked);
   const byLine = factIdsByLine(researcher);
-  const verification = readJson(join78(dir, "conclave", "researcher.verification.json"));
+  const verification = readJson(join79(dir, "conclave", "researcher.verification.json"));
   const accessed = typeof verification?.at === "string" ? verification.at.slice(0, 10) : "unknown";
   const sources = [];
   const pathsHeld = new Set;
@@ -28313,7 +28451,7 @@ function citedIds(dir, work) {
   const listed = work.knowledge?.listed ?? [];
   if (!listed.length)
     return [];
-  const text = ["spec.md", "strategy.md", "analysis.md", "answer.md"].map((f) => readText(join78(dir, f)) ?? "").join(`
+  const text = ["spec.md", "strategy.md", "analysis.md", "answer.md"].map((f) => readText(join79(dir, f)) ?? "").join(`
 `);
   const cited = citations(text);
   return listed.filter((id) => cited.has(id));
@@ -28364,7 +28502,7 @@ function learnItem(paths, work, profile, policy, mail, proven, options = {}) {
   }
   const cause = drafts.find((d) => d.kind === "root-cause");
   const contradicted = (e) => e.contradictedBy.some((r) => r.item === work.id && r.project === scope.project);
-  const cited = citations(readText(join78(dir, "analysis.md")) ?? "");
+  const cited = citations(readText(join79(dir, "analysis.md")) ?? "");
   const causes = entries.filter((e) => e.kind === "root-cause" && visibleTo(e, scope));
   const common = commonWords(causes);
   const duplicates = cause ? entries.filter((e) => e.kind === "root-cause" && visibleTo(e, scope) && !contradicted(e) && !cited.has(e.id) && sameRootCause(e, cause, common)) : [];
@@ -28453,7 +28591,7 @@ function detectMemoryLine(memories) {
 
 // packages/engine/src/metrics.ts
 import { readdirSync as readdirSync19 } from "node:fs";
-import { join as join79 } from "node:path";
+import { join as join80 } from "node:path";
 function emptyKnowledge() {
   const entries = {};
   for (const kind of PROJECT_KINDS)
@@ -28487,7 +28625,7 @@ function knowledgeFigures(base, scope, projects) {
 }
 function workIds(paths) {
   try {
-    return readdirSync19(join79(paths.crewDir, "work"));
+    return readdirSync19(join80(paths.crewDir, "work"));
   } catch {
     return [];
   }
@@ -28524,7 +28662,7 @@ function computeMetrics(projects, knowledge = emptyKnowledge()) {
     const policy = loadPolicy(paths).policy;
     let ids = [];
     try {
-      ids = readdirSync19(join79(paths.crewDir, "work"));
+      ids = readdirSync19(join80(paths.crewDir, "work"));
     } catch {
       continue;
     }
@@ -28772,14 +28910,14 @@ function ledgerLine(c) {
 
 // packages/engine/src/spec-publish.ts
 import {
-  existsSync as existsSync29,
+  existsSync as existsSync30,
   lstatSync as lstatSync17,
   mkdirSync as mkdirSync16,
-  readFileSync as readFileSync14,
+  readFileSync as readFileSync15,
   realpathSync as realpathSync14,
   writeFileSync as writeFileSync9
 } from "node:fs";
-import { isAbsolute as isAbsolute16, join as join80, relative as relative16 } from "node:path";
+import { isAbsolute as isAbsolute16, join as join81, relative as relative16 } from "node:path";
 function isLink3(path) {
   try {
     return lstatSync17(path).isSymbolicLink();
@@ -28806,10 +28944,10 @@ ${provenance}
     return {
       refused: `${secret.source} line ${secret.line} matches ${secret.rule}: fix it, then crew spec-review ${id} publish`
     };
-  const docs = join80(root, "docs");
-  const folder = join80(docs, "designs");
-  const file = join80(folder, `${id}.md`);
-  const sitemap = join80(folder, "SITEMAP.md");
+  const docs = join81(root, "docs");
+  const folder = join81(docs, "designs");
+  const file = join81(folder, `${id}.md`);
+  const sitemap = join81(folder, "SITEMAP.md");
   for (const path of [docs, folder, file, sitemap])
     if (isLink3(path))
       return { refused: `${relative16(root, path)} is a symlink: nothing written` };
@@ -28819,8 +28957,8 @@ ${provenance}
     if (inside.startsWith("..") || isAbsolute16(inside))
       return { refused: "docs/designs resolves outside the repository: nothing written" };
     writeFileSync9(file, text);
-    if (existsSync29(sitemap)) {
-      const current = readFileSync14(sitemap, "utf8");
+    if (existsSync30(sitemap)) {
+      const current = readFileSync15(sitemap, "utf8");
       if (!current.includes(`| ${id} |`))
         writeFileSync9(sitemap, `${current.trimEnd()}
 ${row}
@@ -28833,10 +28971,10 @@ ${row}
 }
 
 // packages/engine/src/team-sources.ts
-import { join as join83 } from "node:path";
+import { join as join84 } from "node:path";
 
 // packages/engine/src/detect/row-tools.ts
-import { join as join81 } from "node:path";
+import { join as join82 } from "node:path";
 var LOOKML = { files: ["manifest.lkml"] };
 var ATLAS_FILE = ["atlas.hcl"];
 var ROW_TOOLS = [
@@ -28979,7 +29117,7 @@ function rowProjectLine(page, root, targets) {
       continue;
     }
     known.add(target.stack);
-    const dir = join81(root, target.path);
+    const dir = join82(root, target.path);
     if (signsShown(dir, manifestFacts(dir, target.stack), signs))
       shown.add(target.stack);
   }
@@ -28993,7 +29131,7 @@ function rowProjectLine(page, root, targets) {
 
 // packages/engine/src/sources-record.ts
 import { lstatSync as lstatSync18 } from "node:fs";
-import { join as join82 } from "node:path";
+import { join as join83 } from "node:path";
 var DECISIONS = ["installed", "declined", "consented"];
 var SOURCES_RECORD_NAME = ".crew/local/sources.json";
 var MAX_BYTES2 = 256 * 1024;
@@ -29009,7 +29147,7 @@ var MAX_PLUGINS = 20;
 var MAX_PLUGIN_NAME = 200;
 var PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function sourcesRecordFile(root) {
-  return join82(root, ".crew", "local", "sources.json");
+  return join83(root, ".crew", "local", "sources.json");
 }
 function standing(path) {
   try {
@@ -29019,7 +29157,7 @@ function standing(path) {
   }
 }
 function place(root) {
-  const found = [join82(root, ".crew"), join82(root, ".crew", "local")].map(standing);
+  const found = [join83(root, ".crew"), join83(root, ".crew", "local")].map(standing);
   if (found.includes("other"))
     return "refused";
   return found.includes("absent") ? "absent" : "folders";
@@ -29113,7 +29251,7 @@ function recordSourceRow(root, row, at) {
 `;
   if (Buffer.byteLength(text) > MAX_BYTES2)
     return { ok: false, why: "bounds" };
-  ensureDir(join82(root, ".crew", "local"));
+  ensureDir(join83(root, ".crew", "local"));
   writeText(sourcesRecordFile(root), text);
   return { ok: true, entry, replaced, notKept: read.unread };
 }
@@ -29149,7 +29287,7 @@ var notATeam = () => `not a team: the teams are ${teamNames().join(", ")}`;
 function readTeamDeclaration(root, team) {
   if (!Object.hasOwn(TEAMS, team))
     return { refused: notATeam() };
-  const path = join83(root, "teams", `${team}.md`);
+  const path = join84(root, "teams", `${team}.md`);
   const bytes = readRegular(path, DECLARATION_MAX_BYTES);
   if (bytes === null)
     return { refused: `${path}: absent or not a regular file` };
@@ -29994,8 +30132,8 @@ function sourcesCommand(root, args, options = {}) {
 }
 
 // packages/engine/src/workspace.ts
-import { existsSync as existsSync30 } from "node:fs";
-import { join as join84 } from "node:path";
+import { existsSync as existsSync31 } from "node:fs";
+import { join as join85 } from "node:path";
 var NO_WORKSPACE = "no workspace in policy.json (mail.workspace): crew workspace status lists the projects of one workspace";
 var CLOSED = new Set(["done", "refused", "expired"]);
 function isOpen(m) {
@@ -30045,7 +30183,7 @@ function workspaceStatus(paths, policy, env) {
       priorities: 0,
       questions: 0
     };
-    if (!existsSync30(join84(root, ".git")))
+    if (!existsSync31(join85(root, ".git")))
       return { ...empty, gone: true, environment: "none" };
     const projectPaths = pathsFor(root, userDir);
     const ctx = mailContext(projectPaths, loadPolicy(projectPaths).policy, env);
@@ -30306,22 +30444,22 @@ function passesHeldRegister(command, args, parsed) {
 }
 function accept(env, target, parsed) {
   if (target === "profile" || target === "policy" || target === "decisions") {
-    if (!recordIntegrity(env.paths, join85(env.paths.crewDir, `${target}.json`)))
+    if (!recordIntegrity(env.paths, join86(env.paths.crewDir, `${target}.json`)))
       return refuse(`no .crew/${target}.json to accept`);
     return ok(`${target} accepted: its current content is now the trusted version`, {
       accepted: target
     });
   }
   const dir = workDir(env.paths, target);
-  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync31(join85(dir, "work.json")))
+  if (!/^[\w.-]+$/.test(target) || target.includes("..") || !existsSync32(join86(dir, "work.json")))
     return refuse(`unknown work item: ${target}`);
   if (registerTampered(env.paths))
     return refuse(`${tamperMessage({ file: ".crew/decisions.json", accept: "decisions" })}; then crew accept ${target}`);
   const decision = decisionFlag(parsed, env.policy);
   if (isOutcome(decision))
     return decision;
-  const gone = PROTECTED_WORK_FILES.filter((name) => recordedAndGone(env.paths, join85(dir, name)));
-  const changed = PROTECTED_WORK_FILES.filter((name) => protectedTextChanged(env.paths, join85(dir, name)));
+  const gone = PROTECTED_WORK_FILES.filter((name) => recordedAndGone(env.paths, join86(dir, name)));
+  const changed = PROTECTED_WORK_FILES.filter((name) => protectedTextChanged(env.paths, join86(dir, name)));
   if (changed.length > 0 || gone.length > 0)
     decide(env, target, {
       kind: "accept",
@@ -30329,8 +30467,8 @@ function accept(env, target, parsed) {
       by: whoDecides(decision)
     });
   for (const name of gone)
-    forgetIntegrity(env.paths, join85(dir, name));
-  const files = PROTECTED_WORK_FILES.filter((name) => recordIntegrity(env.paths, join85(dir, name)));
+    forgetIntegrity(env.paths, join86(dir, name));
+  const files = PROTECTED_WORK_FILES.filter((name) => recordIntegrity(env.paths, join86(dir, name)));
   const givenUp = gone.flatMap((name) => GIVEN_UP[name] ? [`${name}: ${GIVEN_UP[name]}`] : []);
   const goneText = gone.length ? `; taken as gone: ${gone.join(", ")}${givenUp.length ? `; ${givenUp.join("; ")}` : ""}${gone.includes("design/surface.json") ? `; the item has no design gate until a surface is recorded again (crew design ${target} surface …)` : ""}` : "";
   return ok(`${target} accepted: ${files.join(", ")} now trusted as they are${goneText}`, {
@@ -30627,7 +30765,7 @@ function rulingRecords(env, parsed, gateWord, planned, fingerprint, changed, wor
   if (typeof parsed.flags.ruling !== "string")
     return refuse(usage);
   const rulingPath = resolve10(env.paths.root, parsed.flags.ruling);
-  if (!existsSync31(rulingPath))
+  if (!existsSync32(rulingPath))
     return refuse(`no ruling file at ${rulingPath}`);
   const unbound = rulingBinding(env, roles, workId, rulingPath);
   if (unbound)
@@ -30658,7 +30796,7 @@ function rulingBinding(env, roles, workId, rulingPath) {
   if (!judgeFiles.length)
     return `no ruling of the judge on record for ${workId}: launch the judge; the hook files its answer`;
   const dir = workDir(env.paths, workId);
-  if (!judgeFiles.some((f) => realOrSelf(join85(dir, f)) === realOrSelf(rulingPath)))
+  if (!judgeFiles.some((f) => realOrSelf(join86(dir, f)) === realOrSelf(rulingPath)))
     return `the ruling is the judge's filed answer (${judgeFiles.map((f) => `.crew/work/${workId}/${f}`).join(", ")}), never a file the session wrote: resume the judge when its ruling is missing`;
   return null;
 }
@@ -30668,7 +30806,7 @@ function rulingGates(env, parsed, gateWord, roles, workId) {
   if (typeof parsed.flags.ruling !== "string")
     return [];
   const rulingPath = resolve10(env.paths.root, parsed.flags.ruling);
-  if (!existsSync31(rulingPath) || rulingBinding(env, roles, workId, rulingPath))
+  if (!existsSync32(rulingPath) || rulingBinding(env, roles, workId, rulingPath))
     return [];
   const text = readText(rulingPath);
   if (text === null)
@@ -30686,11 +30824,11 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
   if (!planned)
     return refuse("strategy is not a phase of this item: a strategy ruling is recorded on a new project alone");
   const dir = workDir(env.paths, work.id);
-  const inputs = readJson(join85(dir, "review", "strategy", "inputs.json"));
+  const inputs = readJson(join86(dir, "review", "strategy", "inputs.json"));
   if (!inputs || typeof inputs.hash !== "string" || typeof inputs.at !== "string")
     return refuse(`no strategy check for this item: run crew strategy ${work.id} check first, then the reviewer and the judge`);
-  const research = readText(join85(dir, "conclave", "researcher.md"));
-  const text = readText(join85(dir, "strategy.md"));
+  const research = readText(join86(dir, "conclave", "researcher.md"));
+  const text = readText(join86(dir, "strategy.md"));
   if (research === null)
     return refuse(RESEARCHER_FIRST);
   if (text === null)
@@ -30706,10 +30844,10 @@ async function recordStrategyJudgement(env, opened, parsed, gateWord, usage) {
     return refuse(usage);
   if (record.verdict !== "not-run") {
     if (planned.reviewer === "cto") {
-      const cto = join85(dir, "conclave", "cto.md");
-      if (!existsSync31(cto))
+      const cto = join86(dir, "conclave", "cto.md");
+      if (!existsSync32(cto))
         return refuse("the CTO's review of the strategy comes before the ruling on the full route (conclave/cto.md, launched after crew strategy check)");
-      if (statSync12(cto).mtimeMs < Date.parse(inputs.at))
+      if (statSync13(cto).mtimeMs < Date.parse(inputs.at))
         return refuse("conclave/cto.md predates the check: the CTO reviews the strategy as it is now, then the judge rules");
       if (record.reviewer !== "cto")
         return refuse("on the full route the CTO reviews the strategy: the ruling names reviewer cto");
@@ -30745,16 +30883,16 @@ function recordResearchJudgement(env, opened, parsed, gateWord, usage) {
   if (parsed.flags["not-run"])
     return refuse("a research ruling is the judge's, proven or not proven: it is never recorded as not run");
   const dir = workDir(env.paths, work.id);
-  const inputs = readJson(join85(dir, "review", "research", "inputs.json"));
+  const inputs = readJson(join86(dir, "review", "research", "inputs.json"));
   if (!inputs || typeof inputs.hash !== "string")
     return refuse(`no research check for this item: run crew research ${work.id} check first, then the judge`);
-  const answer = readText(join85(dir, "answer.md"));
-  const research = readText(join85(dir, "conclave", "researcher.md"));
+  const answer = readText(join86(dir, "answer.md"));
+  const research = readText(join86(dir, "conclave", "researcher.md"));
   if (research === null)
     return refuse(RESEARCH_FIRST);
   if (answer === null)
     return refuse(ANSWER_FIRST);
-  const mapRead = readMap(join85(dir, "evidence-map.json"));
+  const mapRead = readMap(join86(dir, "evidence-map.json"));
   const hash = researchHash(answer, research, mapRead && "text" in mapRead ? mapRead.text : null);
   if (hash !== inputs.hash)
     return refuse(`answer.md or conclave/researcher.md changed after the check: run crew research ${work.id} check again, then the judge`);
@@ -30806,7 +30944,7 @@ async function recordTaskJudgement(env, ioEnv, work, tampered, parsed, task) {
     return input;
   const { records, rulingPath } = input;
   fillTokens(records, before.evidence.roles ?? [], inputs.at);
-  const defects = await askDefects(env, ioEnv, records, join85(reviewDir(env.paths, work.id, task), "diff.patch"));
+  const defects = await askDefects(env, ioEnv, records, join86(reviewDir(env.paths, work.id, task), "diff.patch"));
   const notes = [];
   const appendRefusal = appendVerifications(env, work.id, defects?.records ?? []);
   if (appendRefusal)
@@ -30864,18 +31002,18 @@ function guardContext(env, work, tampered) {
   const dir = workDir(env.paths, work.id);
   const result = assess(env.paths, work, env.profile, env.policy, env.tampered || tampered);
   return {
-    specText: readText(join85(dir, "spec.md")),
-    strategyText: readText(join85(dir, "strategy.md")),
-    researcherText: readText(join85(dir, "conclave", "researcher.md")),
+    specText: readText(join86(dir, "spec.md")),
+    strategyText: readText(join86(dir, "strategy.md")),
+    researcherText: readText(join86(dir, "conclave", "researcher.md")),
     research: kindOfItem(work) === "research" ? researchStateOf(env, work) : null,
-    analysisText: readText(join85(dir, "analysis.md")),
-    originRecorded: existsSync31(join85(dir, "analysis", "origin.json")),
+    analysisText: readText(join86(dir, "analysis.md")),
+    originRecorded: existsSync32(join86(dir, "analysis", "origin.json")),
     knownRootCauses: knownCausesOf(env, work),
     gitRepository: isGitRepo(env.paths.root),
-    conclaveText: readText(join85(dir, "conclave.md")),
+    conclaveText: readText(join86(dir, "conclave.md")),
     ledger: loadLedger(env.paths, work.id).ledger,
-    planExists: existsSync31(join85(dir, "plan.md")),
-    planText: readText(join85(dir, "plan.md")),
+    planExists: existsSync32(join86(dir, "plan.md")),
+    planText: readText(join86(dir, "plan.md")),
     evidence: result.evidence,
     proven: result.verdict === "proven",
     unproven: result.unproven,
@@ -30884,7 +31022,7 @@ function guardContext(env, work, tampered) {
 }
 function deliver2(env, opened, evidence) {
   const refused = saveWorkAsItStands(env, opened);
-  writeProtectedText(env.paths, join85(workDir(env.paths, opened.work.id), "report.md"), reportOf(env, opened.work, evidence));
+  writeProtectedText(env.paths, join86(workDir(env.paths, opened.work.id), "report.md"), reportOf(env, opened.work, evidence));
   return refused;
 }
 function isLeadsAnswer(record, by) {
@@ -30910,7 +31048,7 @@ function verdictAfterRecord(env, opened) {
     const notSaved = deliver2(env, opened, written.saved);
     return { result, evidence: written.saved, notes: notSaved ? [notSaved] : [], written: true };
   }
-  writeProtectedText(env.paths, join85(workDir(env.paths, work.id), "report.md"), reportOf(env, work, written.saved));
+  writeProtectedText(env.paths, join86(workDir(env.paths, work.id), "report.md"), reportOf(env, work, written.saved));
   return { result, evidence: written.saved, notes: [], written: true };
 }
 function saveWorkAsItStands(env, opened) {
@@ -30947,7 +31085,7 @@ function reportOf(env, work, evidence) {
     analysis: readOrigin(env.paths, work.id) ?? undefined,
     strategy: strategyOf(env, work, evidence),
     audit: auditViewOf(env, work),
-    knowledge: readText(join85(workDir(env.paths, work.id), "knowledge.md")),
+    knowledge: readText(join86(workDir(env.paths, work.id), "knowledge.md")),
     ctoPlan: env.mail.self.workspace ? latestPlan(env.paths.userDir, env.mail.self.workspace) : null,
     uiEvidence: readUiEvidence(env.paths, work.id),
     designScore: readScore(env.paths, work.id),
@@ -30980,10 +31118,10 @@ function auditSignature(work) {
 }
 async function renderAudit(env, io, work, signed) {
   const dir = workDir(env.paths, work.id);
-  const auditDir = join85(dir, "audit");
+  const auditDir = join86(dir, "audit");
   const assembled = assembleAuditReport({
     auditDir,
-    logsDir: join85(dir, "logs"),
+    logsDir: join86(dir, "logs"),
     root: env.paths.root,
     id: work.id,
     project: env.mail.self.project,
@@ -30995,12 +31133,12 @@ async function renderAudit(env, io, work, signed) {
     return refuse(assembled.refused);
   const { inputs, counts } = assembled;
   const brand = brandOf(io.env, env.paths.root);
-  writeProtectedText(env.paths, join85(auditDir, "report.md"), renderAuditMarkdown(inputs));
-  writeProtectedText(env.paths, join85(auditDir, "report.html"), renderAuditHtml(inputs, brand));
-  const pdfPath = join85(auditDir, "report.pdf");
+  writeProtectedText(env.paths, join86(auditDir, "report.md"), renderAuditMarkdown(inputs));
+  writeProtectedText(env.paths, join86(auditDir, "report.html"), renderAuditHtml(inputs, brand));
+  const pdfPath = join86(auditDir, "report.pdf");
   rmSync15(pdfPath, { force: true });
-  const printed = await printPdf(join85(auditDir, "report.html"), pdfPath, io.env, env.paths.root, {
-    logPath: join85(dir, "logs", "audit-pdf.txt")
+  const printed = await printPdf(join86(auditDir, "report.html"), pdfPath, io.env, env.paths.root, {
+    logPath: join86(dir, "logs", "audit-pdf.txt")
   });
   const record = {
     at: nowIso(),
@@ -31014,7 +31152,7 @@ async function renderAudit(env, io, work, signed) {
     verdict: inputs.verdict,
     signed
   };
-  writeProtectedJson(env.paths, join85(auditDir, "report.json"), record);
+  writeProtectedJson(env.paths, join86(auditDir, "report.json"), record);
   const kept = Object.values(counts).reduce((n, c) => n + c.defects + c.advisories, 0);
   const next = signed ? `crew phase ${work.id} next` : `crew approve ${work.id} audit (a person signs), then crew phase ${work.id} next`;
   return ok(`audit report of ${work.id}: verdict ${inputs.verdict}; ${kept} finding${kept === 1 ? "" : "s"} kept, ${inputs.leftOut.length} left out for want of proof; audit/report.md, audit/report.html, ${printed.ok ? `audit/report.pdf (${printed.by})` : `pdf not produced: ${printed.reason}`}${brand ? "" : "; brand assets not found"}
@@ -31024,7 +31162,7 @@ function strategyOf(env, work, evidence) {
   if (!phasesFor(work).includes("strategy"))
     return null;
   const dir = workDir(env.paths, work.id);
-  return strategyReport(readText(join85(dir, "strategy.md")), readText(join85(dir, "conclave", "researcher.md")), evidence, work.knowledge?.listed ?? []);
+  return strategyReport(readText(join86(dir, "strategy.md")), readText(join86(dir, "conclave", "researcher.md")), evidence, work.knowledge?.listed ?? []);
 }
 function strategyLine(report, planned) {
   const state = report === null ? "no strategy.md yet" : report.faults.length ? `${report.faults.length} fault${report.faults.length === 1 ? "" : "s"}` : "ok";
@@ -31051,11 +31189,11 @@ function auditStatusOf(env, work) {
   };
 }
 function auditLine(env, work) {
-  const dir = join85(workDir(env.paths, work.id), "audit");
-  const runs = readJson(join85(dir, "runs.json"));
+  const dir = join86(workDir(env.paths, work.id), "audit");
+  const runs = readJson(join86(dir, "runs.json"));
   if (!runs)
     return `  audit run: none yet (crew audit ${work.id} run)`;
-  const scope = readJson(join85(dir, "scope.json"));
+  const scope = readJson(join86(dir, "scope.json"));
   return `  audit run: ${auditSummary(runs.runs)}; files ${scope?.files ?? 0}`;
 }
 function startPriority(flag, origin, answers) {
@@ -31323,27 +31461,27 @@ function scratchFolders(env) {
   return [...new Set(folders)];
 }
 function registryLeftOut(raw, root, scratch) {
-  if (!existsSync31(raw))
+  if (!existsSync32(raw))
     return "gone";
   if (scratch.some((dir) => root === dir || root.startsWith(`${dir}${sep10}`)))
     return { reason: "a scratch checkout under the temporary folder" };
-  if (!existsSync31(join85(root, ".git")))
+  if (!existsSync32(join86(root, ".git")))
     return { reason: "not a git checkout" };
-  const crewDir = join85(raw, ".crew");
-  if (!existsSync31(crewDir) && !isLink4(crewDir))
+  const crewDir = join86(raw, ".crew");
+  if (!existsSync32(crewDir) && !isLink4(crewDir))
     return { reason: "no .crew folder" };
   if (isLink4(raw))
     return { reason: "the root is a symbolic link" };
   if (isLink4(crewDir))
     return { reason: ".crew is a symbolic link" };
-  if (isLink4(join85(crewDir, "policy.json")))
+  if (isLink4(join86(crewDir, "policy.json")))
     return { reason: "policy.json is a symbolic link" };
-  if (!statSync12(crewDir).isDirectory())
+  if (!statSync13(crewDir).isDirectory())
     return { reason: "no .crew folder" };
   return null;
 }
 function standingSkipLeftOut(raw) {
-  if (!existsSync31(join85(raw, ".crew", "profile.json")))
+  if (!existsSync32(join86(raw, ".crew", "profile.json")))
     return { reason: "no profile yet" };
   return null;
 }
@@ -31751,7 +31889,7 @@ function logDecision(env, work, answers) {
     kind: work.kind,
     kindFrom: work.kindFrom
   });
-  const file = join85(env.paths.localDir, "decisions.jsonl");
+  const file = join86(env.paths.localDir, "decisions.jsonl");
   writeText(file, `${readText(file) ?? ""}${line}
 `);
 }
@@ -31824,7 +31962,7 @@ async function classify(env, work, answers, context, ioEnv) {
   return out;
 }
 async function lookupForItem(env, work, ioEnv, options = {}) {
-  const file = join85(workDir(env.paths, work.id), "knowledge.md");
+  const file = join86(workDir(env.paths, work.id), "knowledge.md");
   const readAt = nowIso();
   const read = options.base ?? readBase(env.paths.userDir);
   if (read.base === null) {
@@ -32170,12 +32308,12 @@ function statusView(env, active) {
   if (plan)
     extra.push(`  research plan: ${plan.kind}, depth ${plan.depth} (${plan.by}): ${planSize(plan.depth)}`);
   const wdir = workDir(env.paths, work.id);
-  if (existsSync31(join85(wdir, "review", "research", "ledger.md"))) {
-    const counted = ledgerText(work.id, readText(join85(wdir, "conclave", "researcher.md")) ?? "", readJson(join85(wdir, "conclave", "researcher.verification.json")));
+  if (existsSync32(join86(wdir, "review", "research", "ledger.md"))) {
+    const counted = ledgerText(work.id, readText(join86(wdir, "conclave", "researcher.md")) ?? "", readJson(join86(wdir, "conclave", "researcher.verification.json")));
     if (counted)
       extra.push(ledgerLine(counted.counts));
   }
-  const mapRead = readMap(join85(wdir, "evidence-map.json"));
+  const mapRead = readMap(join86(wdir, "evidence-map.json"));
   const research = kindOfItem(work) === "research" ? researchStateOf(env, work) : null;
   if (mapRead && "text" in mapRead && research && research.faults.length === 0 && research.hash !== null && research.checked === research.hash) {
     const counts = mapCounts(mapRead.text);
@@ -32324,7 +32462,7 @@ async function researchCommand(env, parsed, args, io) {
   if (args[1] !== "verify")
     return refuse(usage);
   const dir = workDir(env.paths, opened.work.id);
-  const file = typeof parsed.flags.file === "string" ? resolve10(env.paths.root, parsed.flags.file) : join85(dir, "conclave", "researcher.md");
+  const file = typeof parsed.flags.file === "string" ? resolve10(env.paths.root, parsed.flags.file) : join86(dir, "conclave", "researcher.md");
   const named = rel(env.paths, file);
   if (named.startsWith("..") || isAbsolute17(named))
     return refuse(`${parsed.flags.file} is not under the root`);
@@ -32395,7 +32533,7 @@ async function researchCommand(env, parsed, args, io) {
       tail = `jev unavailable: ${out.unavailable}`;
   }
   const ordered = facts.map((f) => statuses.get(f.id));
-  writeProtectedJson(env.paths, join85(dir, "conclave", "researcher.verification.json"), {
+  writeProtectedJson(env.paths, join86(dir, "conclave", "researcher.verification.json"), {
     at: nowIso(),
     hash: sha256(text),
     facts: ordered
@@ -32473,8 +32611,8 @@ function readByHand(env, work, parsed, factId) {
   if (parsed.flags.mode !== undefined)
     return refuse("a fact is read by hand on a person's word alone: no --mode");
   const dir = workDir(env.paths, work.id);
-  const researcher = readText(join85(dir, "conclave", "researcher.md"));
-  const file = join85(dir, "conclave", "researcher.verification.json");
+  const researcher = readText(join86(dir, "conclave", "researcher.md"));
+  const file = join86(dir, "conclave", "researcher.verification.json");
   const verification = readJson(file);
   if (researcher === null || !verification || verification.hash !== sha256(researcher))
     return refuse(`no verification of conclave/researcher.md as it is (crew research ${work.id} verify)`);
@@ -32559,7 +32697,7 @@ async function collect2(env, work, parsed, args, io) {
   const dir = workDir(env.paths, work.id);
   if (readsPeople(work.researchPlan?.kind))
     keepQuotesOutOfGit(env.paths, dir);
-  writeProtectedJson(env.paths, join85(dir, file), {
+  writeProtectedJson(env.paths, join86(dir, file), {
     source: name,
     host: built.source.host,
     query,
@@ -32610,27 +32748,27 @@ function researchCheck(env, work) {
   if (!work.researchPlan)
     return refuse(`no research plan: crew research ${work.id} plan --kind <kind> [--depth quick|normal|deep] first`);
   const dir = workDir(env.paths, work.id);
-  const researcher = readText(join85(dir, "conclave", "researcher.md"));
+  const researcher = readText(join86(dir, "conclave", "researcher.md"));
   if (researcher === null)
     return refuse(RESEARCH_FIRST);
   const notFiled = filedRefusal(researcher, loadEvidence(env.paths, work.id).evidence.roles ?? []);
   if (notFiled)
     return refuse(notFiled);
-  const answer = readText(join85(dir, "answer.md"));
+  const answer = readText(join86(dir, "answer.md"));
   if (answer === null)
     return refuse(ANSWER_FIRST);
-  const verification = readJson(join85(dir, "conclave", "researcher.verification.json"));
+  const verification = readJson(join86(dir, "conclave", "researcher.verification.json"));
   const faults = [
     ...checkAnswer(work.id, answer, researcher, verification, work.knowledge?.listed ?? []).map((f) => `answer.md: ${f}`),
     ...coverageFaults(researcher).map((f) => `conclave/researcher.md: ${f}`)
   ];
-  const map = mapState(work.id, readMap(join85(dir, "evidence-map.json")), researcher, work.researchPlan?.depth ?? null);
+  const map = mapState(work.id, readMap(join86(dir, "evidence-map.json")), researcher, work.researchPlan?.depth ?? null);
   faults.push(...map.faults);
   if (faults.length)
     return refuse(faults.join(`
 `), { faults });
   const hash = researchHash(answer, researcher, map.text);
-  writeProtectedJson(env.paths, join85(dir, "review", "research", "inputs.json"), {
+  writeProtectedJson(env.paths, join86(dir, "review", "research", "inputs.json"), {
     at: nowIso(),
     hash,
     answer: "answer.md",
@@ -32640,7 +32778,7 @@ function researchCheck(env, work) {
   });
   const ledger = ledgerText(work.id, researcher, verification);
   if (ledger)
-    writeProtectedText(env.paths, join85(dir, "review", "research", "ledger.md"), ledger.text);
+    writeProtectedText(env.paths, join86(dir, "review", "research", "ledger.md"), ledger.text);
   const claims = claimsOf(answer);
   return ok(`research ok: ${claims} claim${claims === 1 ? "" : "s"} marked; hash ${hash.slice(0, 12)}; launch the judge as verifier of the research`, { hash, claims });
 }
@@ -32654,8 +32792,8 @@ function specReviewCommand(env, args, parsed) {
     return refuse(`${work.id} has no spec review: it belongs to an item on the full route`);
   const verb = args[1];
   const dir = workDir(env.paths, work.id);
-  const specText = readText(join85(dir, "spec.md"));
-  const planText = readText(join85(dir, "plan.md"));
+  const specText = readText(join86(dir, "spec.md"));
+  const planText = readText(join86(dir, "plan.md"));
   const hash = specReviewHash(specText ?? "", planText ?? "");
   const { evidence } = loadEvidence(env.paths, work.id);
   const record = evidence.specReview ?? emptySpecReview();
@@ -32676,7 +32814,7 @@ function specReviewCommand(env, args, parsed) {
     case "status":
       return ok(`${work.id} spec review: ${specReviewLine(record)}`, { specReview: record });
     case "report": {
-      writeText(join85(dir, "spec-review", "consolidated.md"), renderSpecReview(record));
+      writeText(join86(dir, "spec-review", "consolidated.md"), renderSpecReview(record));
       return ok(`.crew/work/${work.id}/spec-review/consolidated.md`, {});
     }
     case "check": {
@@ -32725,7 +32863,7 @@ function specReviewCommand(env, args, parsed) {
         }
         const row = roles.filter((r) => r.agent === role).at(-1);
         const file = `spec-review/${role}.md`;
-        const text = readText(join85(dir, file));
+        const text = readText(join86(dir, file));
         const notRunWay = `record it as not run: crew spec-review ${work.id} record ${due.stage} ${role} --not-run --reason "<why>"`;
         if (!row || text === null)
           return refuse(`${role} has not answered this stage: launch it fresh, or ${notRunWay}`);
@@ -32747,7 +32885,7 @@ function specReviewCommand(env, args, parsed) {
         if (!a.parsed)
           continue;
         record.agentIds.push(a.agentId);
-        writeText(join85(dir, "spec-review", `round${round.n}-stage${due.stage}-${a.role}.md`), a.text);
+        writeText(join86(dir, "spec-review", `round${round.n}-stage${due.stage}-${a.role}.md`), a.text);
       }
       const unsaved = save();
       if (unsaved)
@@ -32765,7 +32903,7 @@ function specReviewCommand(env, args, parsed) {
 `), {});
     }
     case "brief": {
-      const text = readText(join85(dir, "concepts_brief.md"));
+      const text = readText(join86(dir, "concepts_brief.md"));
       if (text === null)
         return refuse("concepts_brief.md is not in the item's folder");
       const missing = briefProblems(text);
@@ -32972,7 +33110,7 @@ function specEvidenceProblem(root, itemDir, evidence) {
   if (!file || !symbol)
     return `--evidence is <file:symbol>, not "${evidence}"`;
   const own = file === "spec.md" || file === "plan.md";
-  const path = own ? join85(itemDir, file) : resolve10(root, file);
+  const path = own ? join86(itemDir, file) : resolve10(root, file);
   const inside = relative17(root, path);
   if (inside.startsWith("..") || isAbsolute17(inside))
     return `${file} is outside the repository`;
@@ -33164,7 +33302,7 @@ async function designCommand(env, args, parsed) {
       }
     }
     case "score": {
-      const text = readTextQuietly(join85(workDir(env.paths, work.id), "review", "ui-ux.findings.md"));
+      const text = readTextQuietly(join86(workDir(env.paths, work.id), "review", "ui-ux.findings.md"));
       const readings = readRound(env.paths, work.id);
       if (readings.filed === READERS - 1)
         return refuse(READERS_REFUSALS.third);
@@ -33219,12 +33357,12 @@ async function designCommand(env, args, parsed) {
         const dir = compDir(env.paths, work.id);
         ensureDir(dir);
         for (const n of [1, 2, 3]) {
-          const out = join85(dir, `comp-${n}.png`);
+          const out = join86(dir, `comp-${n}.png`);
           const command = tool.split(/(\{prompt\}|\{out\})/).map((part) => part === "{prompt}" ? quoteWord(`${prompt} (composition ${n} of 3)`) : part === "{out}" ? quoteWord(out) : part).join("");
           const run = await runCommand(command, {
             cwd: env.paths.root,
             timeoutMs: 300000,
-            logPath: join85(dir, `comp-${n}.log`)
+            logPath: join86(dir, `comp-${n}.log`)
           });
           if (run.exit !== 0)
             return refuse(`the image tool failed on comp ${n} (exit ${run.exit})`);
@@ -33236,7 +33374,7 @@ async function designCommand(env, args, parsed) {
         if (![1, 2, 3].includes(n))
           return refuse("approve takes 1 to 3");
         const comp = `comp-${n}.png`;
-        if (!existsSync31(join85(compDir(env.paths, work.id), comp)))
+        if (!existsSync32(join86(compDir(env.paths, work.id), comp)))
           return refuse(`no ${comp} (crew design ${work.id} comp generate "<prompt>")`);
         const file = flag("regions");
         if (!file)
@@ -33317,7 +33455,7 @@ async function dispatch(parsed, io) {
 `), {});
   let paths = resolvePaths(io.cwd, io.env);
   if (!paths && command === "detect") {
-    ensureDir(join85(resolve10(io.cwd), ".crew"));
+    ensureDir(join86(resolve10(io.cwd), ".crew"));
     paths = resolvePaths(io.cwd, io.env);
   }
   if (!paths)
@@ -33325,7 +33463,7 @@ async function dispatch(parsed, io) {
   try {
     const adopted = adoptFirstUse(paths);
     if (adopted.length)
-      io.stderr(`first use of this project on this machine: ${adopted.length} file(s) recorded as they stand (${dirname16(paths.integrityFile)})
+      io.stderr(`first use of this project on this machine: ${adopted.length} file(s) recorded as they stand (${dirname17(paths.integrityFile)})
 `);
   } catch (error) {
     io.stderr(`the project's files were not recorded: ${error.message}
@@ -33355,7 +33493,7 @@ async function dispatch(parsed, io) {
       if (parsed.flags.refresh) {
         saveProfile(env.paths, profile);
         if (integrityOf(env.paths)[".crew/policy.json"] === undefined) {
-          recordIntegrity(env.paths, join85(env.paths.crewDir, "policy.json"));
+          recordIntegrity(env.paths, join86(env.paths.crewDir, "policy.json"));
         }
       }
       return profileView(env, profile, detectMemoryLine(projectMemories(io.env, env.paths.root)));
@@ -34017,10 +34155,10 @@ ${originNotes.join(`
       }
       if (args[1] === "close") {
         const jev = jevConfig(io.env, env.config);
-        const conclaveDir = join85(workDir(env.paths, opened.work.id), "conclave");
-        const researcherText = readText(join85(conclaveDir, "researcher.md"));
+        const conclaveDir = join86(workDir(env.paths, opened.work.id), "conclave");
+        const researcherText = readText(join86(conclaveDir, "researcher.md"));
         if (jev.configured && askAllowed(env.policy, "fact") && researcherText !== null) {
-          const read = readProtectedJson(env.paths, join85(conclaveDir, "researcher.verification.json"));
+          const read = readProtectedJson(env.paths, join86(conclaveDir, "researcher.verification.json"));
           if (read.tampered || read.data?.hash !== sha256(researcherText))
             return refuse(`run crew research ${opened.work.id} verify first (the researcher's facts are unverified)`);
         }
@@ -34118,7 +34256,7 @@ ${originNotes.join(`
         return refuse(cappedRefusal(result.capped));
       if ("stale" in result)
         return refuse(staleRefusal(work.id, result.stale));
-      const scope = readJson(join85(workDir(env.paths, work.id), "audit", "scope.json"));
+      const scope = readJson(join86(workDir(env.paths, work.id), "audit", "scope.json"));
       const areas = scope?.riskAreas.length ? scope.riskAreas.join(", ") : "none";
       const text = [
         `audit run of ${work.id} at ${result.head ? result.head.slice(0, 12) : "no git"}:`,
@@ -34139,10 +34277,10 @@ ${originNotes.join(`
       if (!plannedCheck)
         return refuse("strategy is not a phase of this item: a strategy belongs to a new project");
       const dir = workDir(env.paths, opened.work.id);
-      const research = readText(join85(dir, "conclave", "researcher.md"));
+      const research = readText(join86(dir, "conclave", "researcher.md"));
       if (research === null)
         return refuse(RESEARCHER_FIRST);
-      const text = readText(join85(dir, "strategy.md"));
+      const text = readText(join86(dir, "strategy.md"));
       if (text === null)
         return refuse("strategy.md in the work folder (references/strategy.md)");
       const faults = checkStrategy(text, research, opened.work.knowledge?.listed ?? []);
@@ -34151,7 +34289,7 @@ ${originNotes.join(`
 `), { faults });
       const hash = strategyHash(text, research);
       const reviewer = plannedCheck.reviewer;
-      writeProtectedJson(env.paths, join85(dir, "review", "strategy", "inputs.json"), {
+      writeProtectedJson(env.paths, join86(dir, "review", "strategy", "inputs.json"), {
         at: nowIso(),
         hash,
         strategy: "strategy.md",
@@ -34264,7 +34402,7 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
           const dir = workDir(env.paths, opened.work.id);
           const evidence = loadEvidence(env.paths, opened.work.id).evidence;
           const outcome = await verifyValidator(jev, env.policy, {
-            conclave: readText(join85(dir, "conclave.md")) ?? "",
+            conclave: readText(join86(dir, "conclave.md")) ?? "",
             decisions: (opened.work.decisions ?? []).map((d) => ({
               id: d.id,
               question: d.question,
@@ -34353,7 +34491,7 @@ ${rendered.text}`, { approvals: opened.work.approvals, ...rendered.data });
       ];
       if (opened.work.specReview) {
         const dir = workDir(env.paths, opened.work.id);
-        const published = publishedDesign(env, opened.work, loadEvidence(env.paths, opened.work.id).evidence.specReview, readText(join85(dir, "spec.md")), readText(join85(dir, "plan.md")));
+        const published = publishedDesign(env, opened.work, loadEvidence(env.paths, opened.work.id).evidence.specReview, readText(join86(dir, "spec.md")), readText(join86(dir, "plan.md")));
         lines.push("refused" in published ? `not published: ${published.refused}` : `${published.path}: commit it; it is outside what the proof covers`);
       }
       const memory = memoryLine(projectMemories(io.env, env.paths.root), outcome.entries);
@@ -34558,7 +34696,7 @@ ${filedBySession}` : ""}` : "";
       const reviewLine = outcome.reviewNote ? `
 diff.patch: ${outcome.reviewNote}` : "";
       const captures = outcome.review ? readReviewInputs(env.paths, opened.work.id)?.captures ?? [] : [];
-      const silent = captures.filter((c) => c.console === null).map((c) => basename12(c.file));
+      const silent = captures.filter((c) => c.console === null).map((c) => basename13(c.file));
       const said = capturesLine(screensSummary(expectedScreens(opened.work), captures), silent);
       const capturesNote = said ? `
 ${said}` : "";
@@ -34628,7 +34766,7 @@ ${workNotSaved}` : ""),
         return input;
       const { records } = input;
       fillTokens(records, before.evidence.roles ?? [], readReviewInputs(env.paths, opened.work.id)?.at);
-      const defects = await askDefects(env, io.env, records, join85(reviewDir(env.paths, opened.work.id), "diff.patch"));
+      const defects = await askDefects(env, io.env, records, join86(reviewDir(env.paths, opened.work.id), "diff.patch"));
       const saved = updateEvidence(env.paths, opened.work.id, (fresh) => {
         for (const record of records)
           recordJudgement(fresh, record);
@@ -34758,7 +34896,7 @@ ${report}`, {
       });
       if ("refused" in saved)
         return refuse(saved.refused);
-      writeProtectedText(env.paths, join85(workDir(env.paths, opened.work.id), "report.md"), report);
+      writeProtectedText(env.paths, join86(workDir(env.paths, opened.work.id), "report.md"), report);
       return ok(report, { verdict: result.verdict, unproven: result.unproven });
     }
     case "task": {
@@ -34788,7 +34926,7 @@ ${out.notes.join(`
         const scope = commaList(parsed.flags.scope);
         if (!task || !criteria.length || args.length > 3)
           return refuse(usage);
-        const planText = readText(join85(workDir(env.paths, opened.work.id), "plan.md"));
+        const planText = readText(join86(workDir(env.paths, opened.work.id), "plan.md"));
         const part = typeof parsed.flags.part === "string" ? parsed.flags.part : null;
         const out = noteTask(opened.work, task, {
           criteria,
@@ -34821,7 +34959,7 @@ ${out.notes.join(`
         if ("refused" in record)
           return refuse(record.refused);
         if (parsed.flags.print) {
-          const brief = record.brief ? readText(join85(workDir(env.paths, opened.work.id), record.brief)) : null;
+          const brief = record.brief ? readText(join86(workDir(env.paths, opened.work.id), record.brief)) : null;
           if (brief === null)
             return refuse(`${task} has no brief yet (crew task <id> brief ${task})`);
           return ok(brief.endsWith(`
@@ -34916,7 +35054,7 @@ test-first not credited: ${out.uncredited}` : "";
         return seatJudgement(env, parsed, opened, args.slice(2));
       const changed = changedWatchedPaths(env.paths.root, env.profile, opened.work);
       const audit = kindOfItem(opened.work) === "audit";
-      const scope = audit ? readJson(join85(workDir(env.paths, opened.work.id), "audit", "scope.json")) : null;
+      const scope = audit ? readJson(join86(workDir(env.paths, opened.work.id), "audit", "scope.json")) : null;
       const registry = teamsFor(env.policy, packTemplates(env.paths.userDir));
       const research = kindOfItem(opened.work) === "research";
       const seats = audit ? auditSeats({ riskAreas: scope?.riskAreas ?? opened.work.riskAreas }, env.policy) : research ? researchSeats() : plannedSeats(opened.work.route, opened.work.riskAreas, changed, env.policy, {
@@ -34991,10 +35129,10 @@ test-first not credited: ${out.uncredited}` : "";
       if (filed.fileHash !== undefined && filed.fileHash !== contentHash)
         return refuse(`${name} changed after its filing: its content is not the one ${oneLine(filed.agent)} filed; resume the lead for a new answer; nothing recorded`);
       const contentChecked = filed.fileHash !== undefined;
-      const specText = readText(join85(dir, "spec.md"));
+      const specText = readText(join86(dir, "spec.md"));
       if (what === "spec" && specText === null)
         return refuse(`no spec.md to validate: write .crew/work/${work.id}/spec.md first (the route asks for it)`);
-      const hash = validationHash(what, specText, readText(join85(dir, "plan.md")), evidence.fingerprint ?? "");
+      const hash = validationHash(what, specText, readText(join86(dir, "plan.md")), evidence.fingerprint ?? "");
       const rounds = work.rounds ?? { judgement: 0, validation: 0 };
       const { round, newRound } = validationRound(work.validations ?? [], what, by, hash, rounds.validation);
       if (what === "spec" && newRound) {
@@ -35298,7 +35436,7 @@ ${drafted.lesson}`, "lesson")[0];
         return refuse(`${work.id} is not open (phase ${work.phase})`);
       if (!ROLE_NAMES.includes(role))
         return refuse(`unknown role ${role} (one of: ${ROLE_NAMES.join(", ")})`);
-      if (!existsSync31(file))
+      if (!existsSync32(file))
         return refuse(`no file at ${file}`);
       const observed = work.runtimes?.length ? work.runtimes : ["claude"];
       const byHook = observed.filter((n) => runtimeOf(n)?.guarantees.some((g) => g.what === "the roles' answers filed" && g.tier === "enforced"));
@@ -35309,7 +35447,7 @@ ${drafted.lesson}`, "lesson")[0];
         return refuse("crew is inactive here");
       try {
         const done = fileAnswerBySession(ctx, work.id, role, {
-          answer: readFileSync15(file, "utf8").replace(/\n$/, ""),
+          answer: readFileSync16(file, "utf8").replace(/\n$/, ""),
           ...as ? { as } : {}
         });
         const lines = [
@@ -35497,7 +35635,7 @@ ${drafted.lesson}`, "lesson")[0];
           `registered: ${r.registeredAt} by ${r.by}`,
           `core: ${m.core} · verified against: ${Object.entries(m.verifiedAgainst).map(([k, v]) => `${k} ${v}`).join(", ")}`,
           `detectors: ${m.detectors.length ? m.detectors.map((d) => `${d.stack}${d.extends ? ` extends ${d.extends}` : ""} (${Object.entries(d.gates).map(([g, c]) => `${g} "${c}"`).join(", ")})`).join("; ") : "none"}`,
-          `checklists: ${m.checklists.map((p) => basename12(p, ".md")).join(", ") || "none"}`,
+          `checklists: ${m.checklists.map((p) => basename13(p, ".md")).join(", ") || "none"}`,
           `knowledge: ${Object.keys(m.knowledge).join(", ") || "none"}`,
           `template: ${m.team ? `${m.team.template} (${Object.entries(m.team.teams).map(([t, d]) => `${t}: ${d.mandatory.globs.join(", ")}`).join("; ")})` : "none"}`,
           `evals: ${m.evals.join(", ") || "none"}`,
@@ -35641,7 +35779,7 @@ ${drafted.lesson}`, "lesson")[0];
       let inputs = null;
       if (typeof inputsFlag === "string") {
         const given = resolve10(env.paths.root, inputsFlag);
-        if (!existsSync31(given))
+        if (!existsSync32(given))
           return refuse(`no inputs file at ${given}; nothing was filed`);
         const real = ctoInputsFile(dir, given);
         if (real === null)
@@ -35972,7 +36110,24 @@ var HELP = `crew ${VERSION}
   status | mode [m] | config <key> [v]  state and settings
   --json on any command prints the machine form`;
 var LESSON_ARGS = 'lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low';
+function confinementOf(io) {
+  return confinementOrRefusal(() => {
+    const paths = resolvePaths(io.cwd, io.env);
+    if (!paths)
+      return null;
+    const userDir = journeyHome(paths.root, paths.userDir);
+    return confinement(userDir, paths.root, io.env, process.platform, io.sandboxExec);
+  });
+}
 async function main(argv, io) {
+  confineRuns(confinementOf(io));
+  try {
+    return await run(argv, io);
+  } finally {
+    confineRuns(null);
+  }
+}
+async function run(argv, io) {
   const parsed = parse2(argv);
   let outcome;
   try {

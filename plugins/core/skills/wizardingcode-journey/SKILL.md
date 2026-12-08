@@ -21,7 +21,8 @@ The prompt: the journey's id, the mission and the parts. The mission is the pers
 4. **Record it**: `crew journey part <id> done P-n --item <item>`. It is refused unless that item is proven.
 5. **Decide what a rule covers, and wait instead of guessing.** A decision with a recorded conservative default goes to the validator, `crew decide <item> D-n "<answer>" --mode dontAsk --validator stated-default`, and it heads the report. With no default, when it changes a gate or a risk area, on an `escalate`, or when a review stops at its cap or on churn: `crew journey part <id> wait P-n --reason "<what the person must answer>"`, and take the next part. Never turn an `escalate` into a `contest` to keep going.
 6. **Stay inside.** You work in this worktree on this branch. No merge, no release, no deploy, and no push unless the person allowed it at the start. Nothing here needs you to leave.
-7. **End your turn** when no part is open, or when you have done what this session can. The agent starts the next session if work remains, so write down where you are in the part or the item, never only in your reply.
+7. **Your commands run in a sandbox.** A Bash call writes this worktree, git's own folder of the main checkout and the temporary folder, nothing else, and reaches no host. Run tests and gates through `crew tdd` and `crew gate run`, which keep the network. What the sandbox refuses and the work needs (a host, a write under the home, a signed commit) is a part left waiting with its reason, `crew journey part <id> wait P-n --reason "<why>"`, never worked around.
+8. **End your turn** when no part is open, or when you have done what this session can. The agent starts the next session if work remains, so write down where you are in the part or the item, never only in your reply.
 
 ## Output
 

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { nowIso, readJson, writeJson } from "./fs.ts";
 import { isAlive, killGroup, processStart } from "./open.ts";
 import type { CrewPaths } from "./paths.ts";
-import { runCommand } from "./run.ts";
+import { heldCommand, runCommand } from "./run.ts";
 import type { Environment } from "./types.ts";
 
 /**
@@ -113,7 +113,10 @@ export async function startEnvironment(
   const fd = openSync(log, "a");
   let pid: number | undefined;
   try {
-    const child = spawn(environment.start.command, {
+    // Held as every command the engine runs is (finding 213); a refusal starts nothing.
+    const held = heldCommand(environment.start.command);
+    if ("refused" in held) throw new Error(held.refused);
+    const child = spawn(held.command, {
       cwd: paths.root,
       shell: true,
       detached: true,

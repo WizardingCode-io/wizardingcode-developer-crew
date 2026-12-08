@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { backoffHours } from "./backoff.ts";
+import { JOURNEY_HOME, journeySandbox } from "./confine.ts";
 import { validItemId } from "./design.ts";
 import { loadEvidence } from "./evidence.ts";
 import { writeJson } from "./fs.ts";
@@ -17,12 +18,12 @@ import {
 } from "./journey-record.ts";
 import { withLock } from "./lock.ts";
 import { BRANCH_FLAGS, commandGrants, OPENER_STRIPS, readOutcome } from "./open.ts";
-import { resolvePaths } from "./paths.ts";
+import { canonical, resolvePaths } from "./paths.ts";
 import { loadProfile } from "./profile.ts";
 import { addWorktree, worktreePath } from "./worktree.ts";
 
 export type { JourneyRecord } from "./journey-record.ts";
-export { backoffHours, journeyForRoot, readJourney };
+export { backoffHours, journeyForRoot, journeySandbox, readJourney };
 
 export const JOURNEY_LABEL = "com.wizardingcode.crew-journey";
 const DEFAULT_HOURS = 12;
@@ -151,10 +152,17 @@ function startSession(userDir: string, record: JourneyRecord, deps: JourneyDeps)
     String(MAX_TURNS),
     "--output-format",
     "json",
+    // Claude Code's own sandbox, for this session alone (finding 213).
+    "--settings",
+    JSON.stringify(journeySandbox(record, userDir)),
     ...(deps.pluginDir ? ["--plugin-dir", deps.pluginDir] : []),
     ...BRANCH_FLAGS,
     ...commandGrants(paths ? loadProfile(paths).profile : null),
   ];
+  // The denial names a folder that exists: a missing path's denial is documented for Linux alone.
+  mkdirSync(join(record.worktree, ".crew", "local"), { recursive: true });
+  // Where the engine reads this worktree's journey from, whatever a later line's HOME says.
+  writeFileSync(join(record.worktree, JOURNEY_HOME), canonical(userDir));
   const started = deps.spawn(args, {
     cwd: record.worktree,
     env: sessionEnv(deps.baseEnv, record.allow.includes("push"), record.marker),

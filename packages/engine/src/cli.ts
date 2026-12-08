@@ -53,6 +53,7 @@ import {
   queryCharRefusal,
 } from "./collect.ts";
 import { loadConfig, saveConfig, setConfigValue } from "./config.ts";
+import { confinement, confinementOrRefusal, journeyHome } from "./confine.ts";
 import { continuationsView, isEngineEntry } from "./continuations.ts";
 import {
   appendDecision,
@@ -359,7 +360,7 @@ import {
   type VerificationFile,
 } from "./research-answer.ts";
 import { coverageFaults, ledgerLine, ledgerText } from "./research-ledger.ts";
-import { runCommand } from "./run.ts";
+import { type Confinement, confineRuns, runCommand } from "./run.ts";
 import { withRunning } from "./running.ts";
 import {
   checkRuntime,
@@ -619,6 +620,8 @@ export interface CliIo {
   stdin(): Promise<string>;
   env: NodeJS.ProcessEnv;
   cwd: string;
+  /** The sandbox's launcher, for a test that needs it missing; macOS's own when absent. */
+  sandboxExec?: string;
 }
 
 // The flags each command knows, besides the global --json. A flag outside the list is refused, so
@@ -8594,7 +8597,28 @@ const HELP = `crew ${VERSION}
 const LESSON_ARGS =
   'lesson add --cue "<t>" --lesson "<t>" --evidence docs/improve/<run>/record.json --proposal P-n --confidence high|medium|low';
 
+/** How the commands of this run are held, read from where it runs; a read that throws holds them all back. */
+function confinementOf(io: CliIo): Confinement | null {
+  return confinementOrRefusal(() => {
+    const paths = resolvePaths(io.cwd, io.env);
+    if (!paths) return null;
+    const userDir = journeyHome(paths.root, paths.userDir);
+    return confinement(userDir, paths.root, io.env, process.platform, io.sandboxExec);
+  });
+}
+
 export async function main(argv: string[], io: CliIo): Promise<number> {
+  // In a running journey's worktree every command this run starts is held by the engine's
+  // sandbox (finding 213); anywhere else, and once the run is over, by none.
+  confineRuns(confinementOf(io));
+  try {
+    return await run(argv, io);
+  } finally {
+    confineRuns(null);
+  }
+}
+
+async function run(argv: string[], io: CliIo): Promise<number> {
   const parsed = parse(argv);
   let outcome: Outcome;
   try {
