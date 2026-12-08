@@ -1,6 +1,6 @@
 // The test, e2e, eval and frontend tools a row of a team's declaration is for, and what in a
 // project shows each (ADR 0025's amendment of 2026-12-08, item 2026-12-08-005): a second table of
-// the shape of `ROW_TOOLS`, keyed by the row's page, and the lookup over both. A row at one of
+// the shape of `ROW_TOOLS`, keyed by the row's page; `row-tool-named.ts` looks a page up. A row at one of
 // these pages is told of whatever its state, and the line is no input of that state.
 
 import { ROW_TOOLS, type RowTool } from "./row-tools.ts";
@@ -127,11 +127,3 @@ export const TEST_AND_FRONTEND_ROW_TOOLS: readonly RowTool[] = [
     "https://github.com/expo/skills",
   ),
 ];
-
-/** The entry one of the row tools' two tables holds for a row's page, or none. */
-export function rowToolNamed(page: string): RowTool | undefined {
-  return (
-    ROW_TOOLS.find((entry) => entry.page === page) ??
-    TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page)
-  );
-}

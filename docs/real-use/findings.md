@@ -2139,7 +2139,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 ### 262. The hosted hold reads the word hosted with no regard for a negation before it
 
 - Date: 2026-12-08. Project: this repository, in the research of item `2026-12-08-005`. Category: `defect`. Severity: low.
-- What happened: the row of promptfoo's server in `plugins/core/teams/agentic-os.md` says in its second cell "it has no hosted address", and the engine holds the row as hosted. The hold asks whether the cell names the word "hosted" (`packages/engine/src/team-sources.ts`, `recordedInstall`) and does not read what stands before it.
+- What happened: the row of promptfoo's server in `plugins/core/teams/agentic-os.md` says in its second cell "it has no hosted address", and the engine holds the row as hosted. The hold asks whether the cell names the word "hosted" (`packages/engine/src/team-sources.ts`, `holdOf`) and does not read what stands before it.
 - Expected: a cell that says a tool is not hosted does not hold its row as hosted; the row is held or ready by what else its cells say.
 - Evidence: `.crew/work/2026-12-08-005-detection-5-of-the-teams-inventory-a-tea/conclave/researcher.md`. The error is towards a hold, so no row is installed by it.
 - Outcome: open.

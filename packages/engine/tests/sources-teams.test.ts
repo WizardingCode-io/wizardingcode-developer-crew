@@ -678,6 +678,7 @@ test(`${ITEM} AC-15: the usage line, the last line, the help's three lines, the 
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
+    "Amendment of 2026-12-08 (item 2026-12-08-006)",
   ]);
   for (const phrase of [
     "every team",

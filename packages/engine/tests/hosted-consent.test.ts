@@ -505,6 +505,7 @@ test(`${ITEM} AC-11: the usage, the last line, the help, the reference and the A
     "Amendment of 2026-12-08 (item 2026-12-08-003)",
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
+    "Amendment of 2026-12-08 (item 2026-12-08-006)",
   ]);
   for (const said of [
     "--consented <page>",

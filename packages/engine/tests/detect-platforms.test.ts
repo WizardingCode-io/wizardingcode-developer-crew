@@ -17,8 +17,8 @@ import {
   type Platform,
   platformSeer,
 } from "../src/detect/platforms.ts";
+import { rowToolNamed } from "../src/detect/row-tool-named.ts";
 import { ROW_TOOLS } from "../src/detect/row-tools.ts";
-import { rowToolNamed } from "../src/detect/row-tools-tests.ts";
 import { pluginRoot } from "../src/runtimes.ts";
 import { cells, LAST_LINE, recordSourcesCommand, sourcesCommand } from "../src/team-sources.ts";
 import { cliIo, makeRepo, tempDir, testEnv, write } from "./helpers.ts";

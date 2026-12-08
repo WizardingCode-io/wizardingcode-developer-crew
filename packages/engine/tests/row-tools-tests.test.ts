@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PLATFORMS } from "../src/detect/platforms.ts";
+import { rowToolNamed } from "../src/detect/row-tool-named.ts";
 import { ROW_TOOLS } from "../src/detect/row-tools.ts";
-import { rowToolNamed, TEST_AND_FRONTEND_ROW_TOOLS } from "../src/detect/row-tools-tests.ts";
+import { TEST_AND_FRONTEND_ROW_TOOLS } from "../src/detect/row-tools-tests.ts";
 import { signsShown } from "../src/detect/tools.ts";
 import { pluginRoot } from "../src/runtimes.ts";
 import { cells, sourcesCommand } from "../src/team-sources.ts";
@@ -230,6 +231,7 @@ test(`${ITEM} AC-1 and AC-3: over the eight real declarations each of the twenty
   const none = { node: project(node()), python: project(python()) };
   const told = new Set([
     ...PAGES,
+    ...DATA_PAGES,
     ...ROW_TOOLS.map((entry) => entry.page),
     ...PLATFORMS.flatMap((entry) => entry.pages),
   ]);
@@ -323,6 +325,32 @@ test(`${ITEM} AC-1: a name that only holds a sign's, and a sign of another stack
     "  project: does not show Playwright (node)",
   );
 });
+
+// The pages of the data tools' table of item 2026-12-08-006, written here and not read from the engine.
+const DATA_PAGES = [
+  "https://github.com/dbt-labs/dbt-mcp",
+  "https://github.com/dbt-labs/dbt-agent-skills",
+  "https://github.com/astronomer/agents/tree/main/astro-airflow-mcp",
+  "https://dagster.io/docs/getting-started/ai-tools/dagster-mcp",
+  "https://github.com/dagster-io/skills",
+  "https://github.com/PrefectHQ/prefect-mcp-server",
+  "https://github.com/temporalio/temporal-mcp",
+  "https://github.com/temporalio/claude-temporal-plugin",
+  "https://github.com/dlt-hub/dlthub-ai-harness",
+  "https://docs.airbyte.com/platform/airbyte-mcp/install",
+  "https://github.com/airbytehq/airbyte-agent-sdk",
+  "https://github.com/meltano/meltano/tree/main/docs/docs/meltano-ai/meltano-mcp",
+  "https://github.com/meltano/agent-skills",
+  "https://github.com/sodadata/soda-agentic-tools",
+  "https://github.com/confluentinc/mcp-confluent",
+  "https://github.com/confluentinc/agent-skills",
+  "https://github.com/acryldata/mcp-server-datahub",
+  "https://www.metabase.com/docs/latest/ai/mcp",
+  "https://docs.cloud.google.com/looker/docs/connect-ide-to-looker-using-mcp-toolbox",
+  "https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp",
+  "https://github.com/databricks/databricks-agent-skills",
+  "https://docs.greatexpectations.io/docs/core/set_up_a_gx_environment/install_agent_skills",
+];
 
 const HEADER = "| Tool or service | Server or skills | Read at | How it is installed |";
 const RULE = "| :- | :- | :- | :- |";

@@ -14,8 +14,8 @@ import {
 import { FRAMEWORKS, frameworkIds, NOT_IN_A_MANIFEST } from "./detect/frameworks.ts";
 import { detectTargets } from "./detect/index.ts";
 import { platformSeer } from "./detect/platforms.ts";
+import { rowToolNamed } from "./detect/row-tool-named.ts";
 import { rowProjectLine } from "./detect/row-tools.ts";
-import { rowToolNamed } from "./detect/row-tools-tests.ts";
 import { databaseShown, originIsGitHub, SOURCE_ROW } from "./detect/services.ts";
 import { TOOLS, toolIds } from "./detect/tools.ts";
 import { readRegular } from "./fs.ts";

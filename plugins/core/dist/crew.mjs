@@ -29418,40 +29418,98 @@ function platformSeer(root, targets, open = opendirSync) {
   };
 }
 
-// packages/engine/src/detect/row-tools-tests.ts
+// packages/engine/src/detect/row-tools-data.ts
 var at = (name, stacks, ...pages) => pages.map((page) => ({ page, name, stacks }));
+var everyStack = (python, rest) => ({
+  node: rest,
+  php: rest,
+  python: { ...python, ...rest },
+  go: rest,
+  rust: rest
+});
+var signsOf = (name) => ROW_TOOLS.find((entry) => entry.name === name)?.stacks ?? {};
+var DATA_ROW_TOOLS = [
+  ...at("dbt", everyStack({ dependencies: ["dbt", "dbt-core"] }, { files: ["dbt_project.yml"] }), "https://github.com/dbt-labs/dbt-mcp", "https://github.com/dbt-labs/dbt-agent-skills"),
+  ...at("Apache Airflow", { python: { dependencies: ["apache-airflow"] } }, "https://github.com/astronomer/agents/tree/main/astro-airflow-mcp"),
+  ...at("Dagster", { python: { dependencies: ["dagster"] } }, "https://dagster.io/docs/getting-started/ai-tools/dagster-mcp", "https://github.com/dagster-io/skills"),
+  ...at("Prefect", everyStack({ dependencies: ["prefect", "prefect-client"] }, { files: ["prefect.yaml"] }), "https://github.com/PrefectHQ/prefect-mcp-server"),
+  ...at("Temporal", {
+    python: { dependencies: ["temporalio"] },
+    node: {
+      dependencies: ["@temporalio/client", "@temporalio/worker", "@temporalio/workflow"]
+    },
+    go: { dependencies: ["go.temporal.io/sdk"] },
+    php: { dependencies: ["temporal/sdk"] }
+  }, "https://github.com/temporalio/temporal-mcp", "https://github.com/temporalio/claude-temporal-plugin"),
+  ...at("dlt", everyStack({ dependencies: ["dlt"] }, { folders: [".dlt"] }), "https://github.com/dlt-hub/dlthub-ai-harness"),
+  ...at("Airbyte", { python: { dependencies: ["airbyte", "airbyte-agent-sdk"] } }, "https://docs.airbyte.com/platform/airbyte-mcp/install", "https://github.com/airbytehq/airbyte-agent-sdk"),
+  ...at("Meltano", everyStack({ dependencies: ["meltano"] }, { files: ["meltano.yml"] }), "https://github.com/meltano/meltano/tree/main/docs/docs/meltano-ai/meltano-mcp", "https://github.com/meltano/agent-skills"),
+  ...at("Soda", {
+    python: {
+      dependencies: [
+        "soda-athena",
+        "soda-bigquery",
+        "soda-databricks",
+        "soda-duckdb",
+        "soda-fabric",
+        "soda-postgres",
+        "soda-redshift",
+        "soda-snowflake",
+        "soda-sparkdf",
+        "soda-sqlserver",
+        "soda-synapse",
+        "soda-trino"
+      ]
+    }
+  }, "https://github.com/sodadata/soda-agentic-tools"),
+  ...at("Confluent", {
+    python: { dependencies: ["confluent-kafka"] },
+    node: { dependencies: ["@confluentinc/kafka-javascript"] },
+    go: { dependencies: ["github.com/confluentinc/confluent-kafka-go"] }
+  }, "https://github.com/confluentinc/mcp-confluent", "https://github.com/confluentinc/agent-skills"),
+  ...at("DataHub", signsOf("DataHub"), "https://github.com/acryldata/mcp-server-datahub"),
+  ...at("Metabase", signsOf("Metabase"), "https://www.metabase.com/docs/latest/ai/mcp"),
+  ...at("Looker", signsOf("Looker"), "https://docs.cloud.google.com/looker/docs/connect-ide-to-looker-using-mcp-toolbox"),
+  ...at("Databricks", everyStack({ dependencies: ["databricks-sql-connector"] }, { files: ["databricks.yml"] }), "https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp", "https://github.com/databricks/databricks-agent-skills"),
+  ...at("Great Expectations", { python: { dependencies: ["great-expectations"] } }, "https://docs.greatexpectations.io/docs/core/set_up_a_gx_environment/install_agent_skills")
+];
+
+// packages/engine/src/detect/row-tools-tests.ts
+var at2 = (name, stacks, ...pages) => pages.map((page) => ({ page, name, stacks }));
 var PROMPTFOO_FILE = { files: ["promptfooconfig.yaml"] };
 var TEST_AND_FRONTEND_ROW_TOOLS = [
-  ...at("Cypress", ROW_TOOLS.find((entry) => entry.name === "Cypress")?.stacks ?? {}, "https://docs.cypress.io/cloud/integrations/cloud-mcp"),
-  ...at("Chromatic", { node: { dependencies: ["chromatic"], files: ["chromatic.config.json"] } }, "https://www.chromatic.com/docs/mcp", "https://chromatic.com/docs/llms/mcp.txt"),
-  ...at("Checkly", { node: { dependencies: ["checkly"], files: ["checkly.config.ts", "checkly.config.js"] } }, "https://www.checklyhq.com/docs/ai/mcp-server/tools.md", "https://github.com/checkly/checkly-plugin"),
-  ...at("Currents", { node: { dependencies: ["@currents/playwright"], files: ["currents.config.ts"] } }, "https://github.com/currents-dev/playwright-best-practices-skill"),
-  ...at("Allure Report", {
+  ...at2("Cypress", ROW_TOOLS.find((entry) => entry.name === "Cypress")?.stacks ?? {}, "https://docs.cypress.io/cloud/integrations/cloud-mcp"),
+  ...at2("Chromatic", { node: { dependencies: ["chromatic"], files: ["chromatic.config.json"] } }, "https://www.chromatic.com/docs/mcp", "https://chromatic.com/docs/llms/mcp.txt"),
+  ...at2("Checkly", { node: { dependencies: ["checkly"], files: ["checkly.config.ts", "checkly.config.js"] } }, "https://www.checklyhq.com/docs/ai/mcp-server/tools.md", "https://github.com/checkly/checkly-plugin"),
+  ...at2("Currents", { node: { dependencies: ["@currents/playwright"], files: ["currents.config.ts"] } }, "https://github.com/currents-dev/playwright-best-practices-skill"),
+  ...at2("Allure Report", {
     node: { dependencies: ["allure-playwright", "allure-vitest"] },
     python: { dependencies: ["allure-pytest"] }
   }, "https://github.com/allure-framework/skills"),
-  ...at("Playwright", {
+  ...at2("Playwright", {
     node: { dependencies: ["@playwright/test"], files: ["playwright.config.ts"] },
     python: { dependencies: ["pytest-playwright", "playwright"] }
   }, "https://github.com/microsoft/playwright-cli"),
-  ...at("promptfoo", {
+  ...at2("promptfoo", {
     node: { dependencies: ["promptfoo"], files: ["promptfooconfig.yaml"] },
     php: PROMPTFOO_FILE,
     python: PROMPTFOO_FILE,
     go: PROMPTFOO_FILE,
     rust: PROMPTFOO_FILE
   }, "https://www.promptfoo.dev/docs/integrations/mcp-server/", "https://www.promptfoo.dev/docs/integrations/agent-skill/", "https://github.com/promptfoo/promptfoo"),
-  ...at("Inspect", { python: { dependencies: ["inspect-ai"] } }, "https://github.com/meridianlabs-ai/inspect-skills"),
-  ...at("DeepEval", { python: { dependencies: ["deepeval"] } }, "https://github.com/confident-ai/eval-skills"),
-  ...at("Nuxt UI", { node: { dependencies: ["@nuxt/ui"] } }, "https://github.com/nuxt/ui"),
-  ...at("Motion", { node: { dependencies: ["motion"] } }, "https://motion.dev/docs/ai-kit-install.md", "https://github.com/motiondivision/ai-kit"),
-  ...at("Storybook", { node: { folders: [".storybook"] } }, "https://github.com/storybookjs/storybook"),
-  ...at("Next.js", { node: { dependencies: ["next"] } }, "https://github.com/vercel/next.js/tree/canary/skills"),
-  ...at("GSAP", { node: { dependencies: ["gsap"] } }, "https://github.com/greensock/gsap-skills"),
-  ...at("Expo", { node: { dependencies: ["expo"] } }, "https://docs.expo.dev/mcp.md", "https://github.com/expo/skills")
+  ...at2("Inspect", { python: { dependencies: ["inspect-ai"] } }, "https://github.com/meridianlabs-ai/inspect-skills"),
+  ...at2("DeepEval", { python: { dependencies: ["deepeval"] } }, "https://github.com/confident-ai/eval-skills"),
+  ...at2("Nuxt UI", { node: { dependencies: ["@nuxt/ui"] } }, "https://github.com/nuxt/ui"),
+  ...at2("Motion", { node: { dependencies: ["motion"] } }, "https://motion.dev/docs/ai-kit-install.md", "https://github.com/motiondivision/ai-kit"),
+  ...at2("Storybook", { node: { folders: [".storybook"] } }, "https://github.com/storybookjs/storybook"),
+  ...at2("Next.js", { node: { dependencies: ["next"] } }, "https://github.com/vercel/next.js/tree/canary/skills"),
+  ...at2("GSAP", { node: { dependencies: ["gsap"] } }, "https://github.com/greensock/gsap-skills"),
+  ...at2("Expo", { node: { dependencies: ["expo"] } }, "https://docs.expo.dev/mcp.md", "https://github.com/expo/skills")
 ];
+
+// packages/engine/src/detect/row-tool-named.ts
 function rowToolNamed(page) {
-  return ROW_TOOLS.find((entry) => entry.page === page) ?? TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page);
+  return ROW_TOOLS.find((entry) => entry.page === page) ?? TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page) ?? DATA_ROW_TOOLS.find((entry) => entry.page === page);
 }
 
 // packages/engine/src/sources-record.ts

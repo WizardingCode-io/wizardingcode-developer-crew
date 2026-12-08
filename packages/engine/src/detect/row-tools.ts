@@ -3,7 +3,7 @@
 // a target's folder, per stack, in the shape of `tools.ts`' signs and read by its one function. A
 // name is written as the engine's readers give it: a Python name normalised, a Go module path
 // without its `/vN`. The backend's own table is `TOOLS`; this one is the other eight teams', and
-// `row-tools-tests.ts` holds their test, e2e, eval and frontend tools.
+// `row-tools-tests.ts` holds their test, e2e, eval and frontend tools, `row-tools-data.ts` their data tools.
 
 import { join } from "node:path";
 import { CORE_STACKS, type Target } from "../types.ts";
