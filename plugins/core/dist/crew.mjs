@@ -16989,6 +16989,8 @@ function openPipe(browser, folder, env, bounds, keep, platform = process.platfor
     } catch {
       return;
     }
+    if (!isRecord6(parsed))
+      return;
     if (typeof parsed.id === "number") {
       const resolve = waiting.get(parsed.id);
       if (!resolve)

@@ -155,12 +155,16 @@ export function openPipe(
   let pieces: Buffer[] = [];
   let size = 0;
   const take = (message: Buffer): void => {
-    let parsed: Record<string, unknown>;
+    // A message that does not parse, or parses to anything but an object, is passed over: the
+    // bare null is JSON too, and reading a key of it throws where nothing above can catch
+    // (finding 265).
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(message.toString("utf8")) as Record<string, unknown>;
+      parsed = JSON.parse(message.toString("utf8"));
     } catch {
       return;
     }
+    if (!isRecord(parsed)) return;
     if (typeof parsed.id === "number") {
       const resolve = waiting.get(parsed.id);
       if (!resolve) return;
