@@ -63,7 +63,6 @@ export const PAGE_HEIGHT_MAX = 16_384;
 /** The console file's bounds: its entries, and the bytes of each text's JSON string. */
 export const CONSOLE_ENTRIES_MAX = 200;
 export const CONSOLE_TEXT_JSON_MAX = 4000;
-/** What the capture keeps of a tab's events. */
 const PATH_MAX = 2048;
 const TARGETS_MAX = 3;
 

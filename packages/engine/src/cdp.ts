@@ -59,6 +59,8 @@ export interface BrowserPipe {
 }
 
 export const ENDED = "the browser was ended";
+/** Said of a pipe whose client's keep threw on an event: fixed words, never the error's own. */
+export const KEEP_FAILED = "an event of the browser could not be kept";
 
 /** Seconds as a bound is said: `0.3`, `30`. */
 export const seconds = (ms: number): string => String(ms / 1000);
@@ -177,16 +179,24 @@ export function openPipe(
     };
     // What a tab sends is bounded as it arrives (finding 260): an event the client does not read
     // is passed over, one past the bound of its kind is counted, and only a kept one is cut.
-    const kind = keep.kindOf(event);
-    if (kind !== null) {
-      const key = slot(sessionId, kind);
-      const count = held.get(key) ?? 0;
-      if (count < keep.perKind) {
-        held.set(key, count + 1);
-        const list = received.get(sessionId) ?? [];
-        received.set(sessionId, list);
-        list.push(keep.cut(event, kind));
-      } else passed.set(key, (passed.get(key) ?? 0) + 1);
+    // The keep is the client's code, run where nothing above can catch: a throw of it ends the
+    // pipe with fixed words, since the error's own text may hold what a page sent (finding 264).
+    try {
+      const kind = keep.kindOf(event);
+      if (kind !== null) {
+        const key = slot(sessionId, kind);
+        const count = held.get(key) ?? 0;
+        if (count < keep.perKind) {
+          const kept = keep.cut(event, kind);
+          held.set(key, count + 1);
+          const list = received.get(sessionId) ?? [];
+          received.set(sessionId, list);
+          list.push(kept);
+        } else passed.set(key, (passed.get(key) ?? 0) + 1);
+      }
+    } catch {
+      end(KEEP_FAILED);
+      return;
     }
     for (const wake of [...listeners]) wake();
   };

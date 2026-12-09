@@ -7,7 +7,14 @@ import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type BrowserPipe, openPipe, type PipeEvent, type PipeKeep } from "../src/cdp.ts";
+import {
+  type BrowserPipe,
+  KEEP_FAILED,
+  openPipe,
+  type PipeEvent,
+  type PipeKeep,
+} from "../src/cdp.ts";
+import { isAlive } from "../src/open.ts";
 import { CAPTURE_KEEP } from "../src/ui-capture.ts";
 import { tempDir, testEnv } from "./helpers.ts";
 
@@ -20,7 +27,7 @@ const LOAD = "Page.loadEventFired";
 const MIB = 1024 * 1024;
 
 /** A pipe over the stand-in browser under a configuration of pages. */
-function pipeOver(pages: Record<string, unknown>, keep: PipeKeep): BrowserPipe {
+function pipeOver(pages: Record<string, unknown>, keep: PipeKeep, commandMs = 10_000): BrowserPipe {
   const dir = tempDir("crew-pipe-keep-");
   writeFileSync(join(dir, "config.json"), JSON.stringify({ pages }));
   const browser = join(dir, "browser.sh");
@@ -33,7 +40,7 @@ function pipeOver(pages: Record<string, unknown>, keep: PipeKeep): BrowserPipe {
     browser,
     tempDir("crew-pipe-keep-profile-"),
     testEnv(),
-    { commandMs: 10_000, messageBytes: 64 * MIB },
+    { commandMs, messageBytes: 64 * MIB },
     keep,
   );
 }
@@ -274,6 +281,105 @@ test(`${ITEM} AC-4: finding 260 is closed by this item, with what bounds a tab's
     "copies that share nothing with the message",
     "more than 200 document answers before the load",
     "every message is still parsed whole",
+    "packages/engine/tests/pipe-keep.test.ts",
+  ])
+    expect(finding, sentence).toContain(sentence);
+});
+
+// Item 2026-12-09-003 (finding 264): a keep that throws ends the pipe, with fixed words.
+const GUARD = "2026-12-09-003";
+
+/** A tab of its own, attached and not navigated: its session. */
+async function attach(pipe: BrowserPipe): Promise<string> {
+  const created = await pipe.send("Target.createTarget", { url: "about:blank" });
+  if (!("result" in created)) throw new Error("no target");
+  const attached = await pipe.send("Target.attachToTarget", {
+    targetId: created.result.targetId,
+    flatten: true,
+  });
+  if (!("result" in attached)) throw new Error("no session");
+  return String(attached.result.sessionId);
+}
+
+async function gone(pid: number | undefined): Promise<boolean> {
+  if (pid === undefined) return false;
+  const until = Date.now() + 4000;
+  while (isAlive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  return !isAlive(pid);
+}
+
+/** What a pipe whose keep threw answers, with `kept` events of the session read before the throw. */
+async function endsThePipe(keep: PipeKeep, kept: number): Promise<void> {
+  const pipe = pipeOver({ "/": { console: [{ type: "log", text: "a line" }] } }, keep, 2000);
+  try {
+    const session = await attach(pipe);
+    // Sent together: the stand-in answers the navigation, writes the page's events, then answers
+    // the second command, so the second is waiting when the keep throws.
+    const [, second] = await Promise.all([
+      pipe.send("Page.navigate", { url: `${ORIGIN}/` }, session),
+      pipe.send("Runtime.evaluate", { expression: "1" }, session),
+    ]);
+    expect(second).toEqual({ dead: KEEP_FAILED });
+    expect(pipe.dead()).toBe(KEEP_FAILED);
+    expect(await pipe.send("Runtime.evaluate", { expression: "1" }, session)).toEqual({
+      dead: KEEP_FAILED,
+    });
+    expect(await pipe.waitFor(session, LOAD, 200)).toBe(false);
+    expect(pipe.events(session)).toHaveLength(kept);
+    expect(await gone(pipe.pid)).toBe(true);
+  } finally {
+    await pipe.close();
+  }
+}
+
+test(`${GUARD} AC-1: a keep whose cut throws on an event ends the pipe: the command waiting and the next one answer the fixed words, the load is never seen, what was kept before is still read and the browser is gone`, async () => {
+  expect(KEEP_FAILED).toBe("an event of the browser could not be kept");
+  expect(KEEP_FAILED).not.toContain("SECRET");
+  await endsThePipe(
+    {
+      kindOf: (event) =>
+        event.method === "Runtime.consoleAPICalled"
+          ? "console"
+          : event.method === "Network.responseReceived"
+            ? "document"
+            : null,
+      cut: (event, kind) => {
+        if (kind === "console") throw new Error("SECRET-FROM-THE-PAGE");
+        return { method: event.method, params: {} };
+      },
+      perKind: 10,
+    },
+    1,
+  );
+}, 60_000);
+
+test(`${GUARD} AC-1: a keep whose kindOf throws on the first event of a tab ends the pipe the same way, with nothing kept`, async () => {
+  await endsThePipe(
+    {
+      kindOf: (event) => {
+        if (event.sessionId) throw new Error("SECRET-FROM-THE-PAGE");
+        return null;
+      },
+      cut: (event) => ({ method: event.method, params: {} }),
+      perKind: 10,
+    },
+    0,
+  );
+}, 60_000);
+
+test(`${GUARD} AC-3: finding 264 is filed and closed by this item, with what ends the pipe and the test that proves it`, () => {
+  const findings = readFileSync(join(REPO, "docs", "real-use", "findings.md"), "utf8");
+  const heading =
+    "\n### 264. A keep that throws inside the pipe's reader is an uncaught exception\n";
+  const from = findings.slice(findings.indexOf(heading));
+  expect(from.startsWith(heading)).toBe(true);
+  const next = from.indexOf("\n### ", 1);
+  const finding = next === -1 ? from : from.slice(0, next);
+  for (const sentence of [
+    "Category: `defect`. Severity: low.",
+    "- Outcome: closed by item `2026-12-09-003`",
+    "an event of the browser could not be kept",
+    "never the error's own text",
     "packages/engine/tests/pipe-keep.test.ts",
   ])
     expect(finding, sentence).toContain(sentence);

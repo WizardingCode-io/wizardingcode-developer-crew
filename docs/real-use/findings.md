@@ -2153,3 +2153,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Cause: not known. It reads like finding 247, the same symptom; whether this is its return or another path (a second stop that the runtime does not mark as continuing, or an answer whose hash differs) was not traced.
 - Evidence: `.crew/work/2026-12-08-006-detection-6-of-the-teams-inventory-the-e/report.md` (the role records and the line after them) and `evidence.json` there. The judgement gate was ruled on the witnessed answer. `.crew/work/2026-12-08-007-detection-7-of-the-teams-inventory-the-a/report.md:121-122` (the tech lead's two records) and `:130-131` (the judge's).
 - Outcome: open.
+
+### 264. A keep that throws inside the pipe's reader is an uncaught exception
+
+- Date: 2026-12-09. Project: this repository, named by the security lead's validation of the delivery of item `2026-12-09-002`, read from the code and not run. Category: `defect`. Severity: low.
+- What happened: since item `2026-12-09-002` the engine's browser pipe asks its client's keep for an event's kind and its cut inside the reader of the browser's stream (`packages/engine/src/cdp.ts`, `take`), with nothing around the two calls. A throw of the keep was an uncaught exception of the process: the gate run ended where it stood, and the browser's process group, started detached, was left running with its folder. Before that item the same text was built inside the capture's own guarded code. No input is known that makes the capture's keep throw.
+- Expected: the pipe guards the code it is handed; a keep that fails ends the pipe as any other failure of it does.
+- Evidence: `.crew/work/2026-12-09-002-finding-260-the-engines-own-capture-keep/conclave/lead-security.delivery-reply.md`, its first advisory.
+- Outcome: closed by item `2026-12-09-003`: a throw of the keep ends the pipe by its own `end`, with the fixed words "an event of the browser could not be kept" and never the error's own text, which may hold what a page sent; the browser's group is ended, every waiting command and every later one answers those words, and the capture says the page in hand not captured by them. Proven by `packages/engine/tests/pipe-keep.test.ts`, for a `cut` that throws and for a `kindOf` that throws.
+

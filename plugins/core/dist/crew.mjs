@@ -16900,6 +16900,7 @@ import { spawn as spawn4 } from "node:child_process";
 import { rmSync as rmSync8 } from "node:fs";
 import { join as join54 } from "node:path";
 var ENDED = "the browser was ended";
+var KEEP_FAILED = "an event of the browser could not be kept";
 var seconds2 = (ms) => String(ms / 1000);
 var mebibytes = (bytes) => `${bytes / (1024 * 1024)} MiB`;
 function browserArgs(profile) {
@@ -16996,17 +16997,23 @@ function openPipe(browser, folder, env, bounds, keep, platform = process.platfor
       params: isRecord6(parsed.params) ? parsed.params : {},
       ...sessionId ? { sessionId } : {}
     };
-    const kind = keep.kindOf(event);
-    if (kind !== null) {
-      const key = slot(sessionId, kind);
-      const count = held.get(key) ?? 0;
-      if (count < keep.perKind) {
-        held.set(key, count + 1);
-        const list = received.get(sessionId) ?? [];
-        received.set(sessionId, list);
-        list.push(keep.cut(event, kind));
-      } else
-        passed.set(key, (passed.get(key) ?? 0) + 1);
+    try {
+      const kind = keep.kindOf(event);
+      if (kind !== null) {
+        const key = slot(sessionId, kind);
+        const count = held.get(key) ?? 0;
+        if (count < keep.perKind) {
+          const kept = keep.cut(event, kind);
+          held.set(key, count + 1);
+          const list = received.get(sessionId) ?? [];
+          received.set(sessionId, list);
+          list.push(kept);
+        } else
+          passed.set(key, (passed.get(key) ?? 0) + 1);
+      }
+    } catch {
+      end(KEEP_FAILED);
+      return;
     }
     for (const wake of [...listeners])
       wake();
