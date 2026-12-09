@@ -708,7 +708,9 @@ export function fileAnswer(
   } else if (joinTo && !resumedRuling && !resumedResearcher && !newReading) {
     // A resumed role's answer: its reply file holds this answer alone, the earlier reply archived
     // first; a failed archive leaves the plain file, records nothing and is said.
-    const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles);
+    // A reader joined to its reading of the present round stays joined whether the file stands or
+    // not, decided by the protected records above and never by the disk.
+    const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles, !!ofRound);
     if ("failed" in joined)
       return `Crew: ${agent}'s earlier reply could not be archived at ${joined.failed} (${joined.error}): the plain reply file was left as it was; save this answer from the transcript${transcriptNote} and run the role again if it is needed.`;
     saved = { file: joined.file, agent };
@@ -854,7 +856,7 @@ function pendingQuestion(ctx: HookContext, workId: string, agent: string): Messa
 
 /**
  * A resumed role's answer: a reviewer's joins its findings file under the one "Clarifications"
- * section (the judge's questions); any other role's reply file holds the latest answer alone,
+ * section (the judge's questions), or is that file when no findings are there to join; any other role's reply file holds the latest answer alone,
  * the earlier reply archived beside it first (SP6 Task 1 AC-2, findings 104 and 106). The role's
  * first answer is never overwritten (risk review, round 3). Returns the files, or the archive
  * that could not be written with its error, the plain file then left as it was.
@@ -866,11 +868,20 @@ function joinEarlierFile(
   kind: WorkKind,
   earlierFile: string,
   roles: readonly RoleRecord[],
+  /** A reader of a new site's design resumed on code it already read: joined, file or no file. */
+  ofRound: boolean,
 ): { file: string; archived: string | null } | { failed: string; error: string } {
   if (agent.startsWith("review-")) {
     // A reader of a site's design resumed joins its own reading, whichever file that was (2026-11-18-011).
     const file = READING_FILE.test(earlierFile) ? earlierFile : answerFile(agent, answer, kind);
     const current = (readText(join(dir, file)) ?? "").trimEnd();
+    // No findings to join (a gate run for other code removed them, finding 261): the answer is
+    // the round's findings, written as a first answer is. Never for a reading of the round: one
+    // removed by hand is not replaced by its reader's next answer.
+    if (current.trim() === "" && !ofRound) {
+      writeText(join(dir, file), `${answer}\n`);
+      return { file, archived: null };
+    }
     const heading = `\n${CLARIFICATIONS_HEADING}`;
     const body = current.includes(heading) ? current : `${current}\n${heading}`;
     writeText(join(dir, file), `${body}\n- ${answer.replace(/\n/g, "\n  ")}\n`);

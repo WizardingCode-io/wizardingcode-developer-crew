@@ -759,6 +759,8 @@ export interface GateOutcome {
   review: string | null;
   /** What the review's patch lacks, when something could not be cut (review of SP2b, findings 9 and 10). */
   reviewNote: string | null;
+  /** The files of the review folder this run removed as written for other code (finding 261). */
+  reviewSetAside: string[];
   /** Lines the run prints about the project's standing e2e skip (finding 223): why it no longer holds. */
   standingNotes: string[];
   /** Lines the run prints about its plan: an audit the standard route left out, and why. */
@@ -1039,6 +1041,7 @@ export async function runGates(
     judgement,
     review: reviewInputs?.dir ?? null,
     reviewNote: reviewInputs?.note ?? null,
+    reviewSetAside: reviewInputs?.setAside ?? [],
     standingNotes,
     planNotes: leftOut.map(planNote),
     captureLines,

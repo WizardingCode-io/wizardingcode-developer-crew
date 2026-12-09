@@ -268,7 +268,8 @@ export function readReviewInputs(paths: CrewPaths, id: string, task?: string): R
  * `inputs.json` naming the fingerprint they describe. Plain files, rewritten at every gate run; the
  * session writes its findings and its ruling beside them. When the inputs are rewritten for other
  * code, the findings and the ruling written for the old code go with them: a ruling the judge gave
- * on code that no longer exists must not be recorded against the new (review of SP2b, finding 1).
+ * on code that no longer exists must not be recorded against the new (review of SP2b, finding 1);
+ * their names are returned as `setAside`, for the gate run to say.
  * The captures under `review/ui/` are listed with their console files, so the UI/UX reviewer and
  * the gate run can say which page has no console measurement (SP7 §8.3).
  */
@@ -279,10 +280,12 @@ export function writeReviewInputs(
   fingerprint: string,
   /** A todo's review folder, and the code-quality reviewer's inputs when the gate run gives them (2026-10-29-001, P-6). */
   options: { task?: string; signals?: ReviewSignals } = {},
-): { dir: string; note: string | null } {
+): { dir: string; note: string | null; setAside: string[] } {
   const { task, signals } = options;
   const dir = reviewDir(paths, work.id, task);
   const previous = readReviewInputs(paths, work.id, task);
+  // What this call removes, by name: the caller says it (finding 261).
+  const setAside: string[] = [];
   if (previous && previous.fingerprint !== fingerprint) {
     let names: string[] = [];
     try {
@@ -291,7 +294,10 @@ export function writeReviewInputs(
       names = [];
     }
     for (const name of names) {
-      if (name === "ruling.json" || name.endsWith(".findings.md")) unlinkSync(join(dir, name));
+      if (name === "ruling.json" || name.endsWith(".findings.md")) {
+        unlinkSync(join(dir, name));
+        setAside.push(name);
+      }
     }
   }
   const cut = reviewPatch(paths.root, work.baseCommit, changed);
@@ -310,7 +316,25 @@ export function writeReviewInputs(
       2,
     )}\n`,
   );
-  return { dir, note: cut.note };
+  return { dir, note: cut.note, setAside: setAside.sort() };
+}
+
+/** A name of the engine's own shape in a review folder: the ruling, or a gate's findings. */
+const OWN_REVIEW_NAME = /^[a-z0-9][a-z0-9.-]*\.findings\.md$/;
+
+/**
+ * The gate run's line for what `writeReviewInputs` removed (finding 261). The review folder is not
+ * the engine's alone, so only a name of the engine's own shape is printed and the others are
+ * counted: the line is one line and holds no text a file's name chose.
+ */
+export function setAsideLine(names: readonly string[]): string {
+  const own = names.filter((name) => name === "ruling.json" || OWN_REVIEW_NAME.test(name));
+  const others = names.length - own.length;
+  const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const list = own.length
+    ? `${own.join(", ")}${others ? ` and ${counted(others, "other")}` : ""}`
+    : counted(others, "file");
+  return `review: written for other code and removed: ${list}; resume each reviewer for its findings on this code, then the judge`;
 }
 
 export type JudgementState = "planned" | "proven" | "not-proven" | "not-run" | "stale" | "skipped";

@@ -251,14 +251,15 @@ test("resumed AC-4: a reader that has a reading of the round is joined to it, an
   expect(brokenReading(a.paths, a.id)).toBe("the third reading: it holds no score line");
   expect((await a.score()).answer.text).toContain(READERS_REFUSALS.broken);
 
-  // An item that is no new site: a reviewer resumed after the code changed joins the plain file.
+  // An item that is no new site: a reviewer resumed after the code changed has no findings to
+  // join (the round between removed them), so its answer is the plain file (finding 261).
   const b = await site(null);
   b.round();
   const reviewer = b.file(scored(7));
   b.round();
   const reply = b.file("the finding stands", reviewer.agentId);
   expect(reply.file).toBe(PLAIN);
-  expect(b.text(PLAIN).trimStart().startsWith(HEADING)).toBe(true);
+  expect(b.text(PLAIN)).toBe("the finding stands\n");
   expect(b.records().every((r) => r.code === undefined)).toBe(true);
 
   // A new site whose evidence has no fingerprint: joined as before.

@@ -98,6 +98,8 @@ After the deterministic gates pass, `crew gate run <id>` cuts the change for rev
 
 When the judge's answer asks where a finding's line is (a reviewer cited a line of the patch instead of the file), relay it once: `crew mail send --to . --agent review-<gate> --type question "<the judge's question>"`, resume that reviewer with `SendMessage` to its agent id and the same words; the hook appends its answer to `review/<gate>.findings.md` under `## Clarifications` and records the reply. Then resume the judge once with "the reviewer's clarification is under ## Clarifications in <file>"; the hook saves its new ruling as `conclave/judge-reply.md` (a role's first answer is never overwritten), and you record that file: `crew judgement <id> record --ruling .crew/work/<id>/conclave/judge-reply.md`. One question per item; the judge never receives the conversation.
 
+A gate run on changed code removes the findings and the ruling written for the earlier code and says so (`review: written for other code and removed: <names>; …`): resume each reviewer for its findings on this code, then the judge.
+
 Never edit a findings file or a ruling; never launch the judge before every planned reviewer has answered; never re-launch a reviewer to get a different answer. The report's "Judgement gates" section names each gate's verdict, the number of findings and the tokens.
 
 A gate run that raises the route to full (a change that touches a risk path) says at once what the full route now asks: plan.md and the spec review. Run the review (`wizardingcode-spec-review`); the person may skip it on such an item alone with `crew skip <id> spec-review --reason "<why>"`, recorded as their decision and never with `--mode` (finding 255).

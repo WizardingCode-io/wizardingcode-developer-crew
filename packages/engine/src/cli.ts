@@ -188,6 +188,7 @@ import {
   recordJudgement,
   reviewDir,
   scopeHash,
+  setAsideLine,
   stampRuling,
   verdictWord,
   writeReviewInputs,
@@ -6792,7 +6793,10 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         : "";
       // What the reviewers' patch lacks is said here too, never found out from an empty file
       // (review of SP2b, findings 9 and 10).
-      const reviewLine = outcome.reviewNote ? `\ndiff.patch: ${outcome.reviewNote}` : "";
+      const reviewLine =
+        (outcome.reviewNote ? `\ndiff.patch: ${outcome.reviewNote}` : "") +
+        // What this run removed from the review folder is said, never found out from an empty folder (finding 261).
+        (outcome.reviewSetAside.length ? `\n${setAsideLine(outcome.reviewSetAside)}` : "");
       // The captures the session took, and which of them lack the console file the UI/UX rubric
       // needs (rule 5): said at the gate run, before the reviewer is launched.
       const captures = outcome.review
@@ -6830,6 +6834,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           judgement: outcome.judgement,
           review,
           reviewNote: outcome.reviewNote,
+          reviewSetAside: outcome.reviewSetAside,
           standing: outcome.standingNotes,
           planNotes: outcome.planNotes,
           captureLines: outcome.captureLines,

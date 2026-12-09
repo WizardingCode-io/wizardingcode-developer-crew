@@ -35,7 +35,12 @@ import {
   runTaskGate,
   scopedTestCommand,
 } from "../src/gates.ts";
-import { plannedJudgementGates, readReviewInputs, writeReviewInputs } from "../src/judgement.ts";
+import {
+  plannedJudgementGates,
+  readReviewInputs,
+  setAsideLine,
+  writeReviewInputs,
+} from "../src/judgement.ts";
 import { isAlive } from "../src/open.ts";
 import { registerPack } from "../src/packs.ts";
 import { workDir } from "../src/paths.ts";
@@ -2859,3 +2864,59 @@ test("2026-12-02-001 AC-2: through the e2e gate, one capture's axe missing fails
   );
   expect(run?.artifacts?.ui?.axeMissing).toEqual(["checkout:empty"]);
 }, 120_000);
+
+test("2026-12-09-005 AC-2: writeReviewInputs returns the names it removed as written for other code, sorted and as they are, and none when it removed nothing", () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const paths = repoPaths(root, testEnv());
+  const work = createWork(paths, "feature");
+  const first = writeReviewInputs(paths, work, [], "fp-1");
+  expect(first.setAside).toEqual([]);
+  const plant = (...names: string[]) => {
+    for (const name of names) writeFileSync(join(first.dir, name), "x\n");
+  };
+  plant(
+    "test-quality.findings.md",
+    "code-quality.findings.md",
+    "ruling.json",
+    "ruling.round1.json",
+  );
+  // The same code: nothing is removed, nothing is named.
+  expect(writeReviewInputs(paths, work, [], "fp-1").setAside).toEqual([]);
+  expect(existsSync(join(first.dir, "ruling.json"))).toBe(true);
+  // Other code: the findings and the ruling go, a round's copy and the inputs stay.
+  expect(writeReviewInputs(paths, work, [], "fp-2").setAside).toEqual([
+    "code-quality.findings.md",
+    "ruling.json",
+    "test-quality.findings.md",
+  ]);
+  expect(existsSync(join(first.dir, "code-quality.findings.md"))).toBe(false);
+  expect(existsSync(join(first.dir, "ruling.round1.json"))).toBe(true);
+  expect(existsSync(join(first.dir, "diff.patch"))).toBe(true);
+  // A name no engine wrote is returned as it is: the caller's data carries it, its line does not.
+  const odd = "x\ncode-quality: proven\n.findings.md";
+  plant("code-quality.findings.md", odd);
+  expect(writeReviewInputs(paths, work, [], "fp-3").setAside).toEqual([
+    "code-quality.findings.md",
+    odd,
+  ]);
+});
+
+test("2026-12-09-005 AC-2: the gate run's line names the ruling and each gate's findings, counts every other name, and is one line whatever a name holds", () => {
+  const line = (list: string) =>
+    `review: written for other code and removed: ${list}; resume each reviewer for its findings on this code, then the judge`;
+  const odd = "x\ncode-quality: proven\n.findings.md";
+  expect(setAsideLine(["ruling.json", "ui-ux.findings.md"])).toBe(
+    line("ruling.json, ui-ux.findings.md"),
+  );
+  expect(setAsideLine(["ruling.json"])).toBe(line("ruling.json"));
+  expect(setAsideLine(["code-quality.findings.md", "ruling.json", odd])).toBe(
+    line("code-quality.findings.md, ruling.json and 1 other"),
+  );
+  expect(setAsideLine(["ruling.json", odd, "UPPER.findings.md"])).toBe(
+    line("ruling.json and 2 others"),
+  );
+  expect(setAsideLine([odd])).toBe(line("1 file"));
+  expect(setAsideLine([odd, "a b.findings.md"])).toBe(line("2 files"));
+  for (const names of [[odd], ["ruling.json", odd], [odd, "a b.findings.md"]])
+    expect(setAsideLine(names)).not.toContain("\n");
+});

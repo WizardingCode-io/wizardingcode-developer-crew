@@ -9608,6 +9608,7 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
   const { task, signals } = options;
   const dir = reviewDir(paths, work.id, task);
   const previous = readReviewInputs(paths, work.id, task);
+  const setAside = [];
   if (previous && previous.fingerprint !== fingerprint) {
     let names = [];
     try {
@@ -9616,8 +9617,10 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
       names = [];
     }
     for (const name of names) {
-      if (name === "ruling.json" || name.endsWith(".findings.md"))
+      if (name === "ruling.json" || name.endsWith(".findings.md")) {
         unlinkSync(join24(dir, name));
+        setAside.push(name);
+      }
     }
   }
   const cut = reviewPatch(paths.root, work.baseCommit, changed);
@@ -9632,7 +9635,15 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
     captures: listCaptures(paths, work.id, task)
   }, null, 2)}
 `);
-  return { dir, note: cut.note };
+  return { dir, note: cut.note, setAside: setAside.sort() };
+}
+var OWN_REVIEW_NAME = /^[a-z0-9][a-z0-9.-]*\.findings\.md$/;
+function setAsideLine(names) {
+  const own = names.filter((name) => name === "ruling.json" || OWN_REVIEW_NAME.test(name));
+  const others = names.length - own.length;
+  const counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const list = own.length ? `${own.join(", ")}${others ? ` and ${counted(others, "other")}` : ""}` : counted(others, "file");
+  return `review: written for other code and removed: ${list}; resume each reviewer for its findings on this code, then the judge`;
 }
 function judgementRows(work, evidence, planned, currentFingerprint, policy) {
   return planned.map((p) => {
@@ -18349,6 +18360,7 @@ async function runGates(paths, work, profile, policy, options = {}) {
     judgement,
     review: reviewInputs?.dir ?? null,
     reviewNote: reviewInputs?.note ?? null,
+    reviewSetAside: reviewInputs?.setAside ?? [],
     standingNotes,
     planNotes: leftOut.map(planNote),
     captureLines,
@@ -24369,7 +24381,7 @@ function fileAnswer(ctx, id, role, input, transcriptNote, progress) {
     saved = { file: null, agent };
     note = `Crew: ${agent} stopped with no answer (no hand-back in its last turn): its end is recorded with no file; an earlier file of this role, if any, is not this round's answer. Run the role again or save its answer from the transcript${transcriptNote}.`;
   } else if (joinTo && !resumedRuling && !resumedResearcher && !newReading) {
-    const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles);
+    const joined = joinEarlierFile(dir, agent, answer, kindOfItem(work), joinTo, roles, !!ofRound);
     if ("failed" in joined)
       return `Crew: ${agent}'s earlier reply could not be archived at ${joined.failed} (${joined.error}): the plain reply file was left as it was; save this answer from the transcript${transcriptNote} and run the role again if it is needed.`;
     saved = { file: joined.file, agent };
@@ -24460,10 +24472,15 @@ function headlessLeadStem(dir, roles) {
 function pendingQuestion(ctx, workId, agent) {
   return loadItemMail(ctx.paths, workId).box.messages.find((m) => m.relayed && m.to.agent === agent && (mailStatus(m) === "sent" || mailStatus(m) === "read") && !m.replyTo);
 }
-function joinEarlierFile(dir, agent, answer, kind, earlierFile, roles) {
+function joinEarlierFile(dir, agent, answer, kind, earlierFile, roles, ofRound) {
   if (agent.startsWith("review-")) {
     const file = READING_FILE.test(earlierFile) ? earlierFile : answerFile(agent, answer, kind);
     const current = (readText(join71(dir, file)) ?? "").trimEnd();
+    if (current.trim() === "" && !ofRound) {
+      writeText(join71(dir, file), `${answer}
+`);
+      return { file, archived: null };
+    }
     const heading = `
 ${CLARIFICATIONS_HEADING}`;
     const body = current.includes(heading) ? current : `${current}
@@ -35322,8 +35339,9 @@ knowledge for the expert: ${knowledge.join(", ")}` : ""}` : "";
       const judgementNote = pending.length ? `${teamNote}
 Judgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt); record each with crew judgement ${opened.work.id} record --ruling <file>${filedBySession ? `
 ${filedBySession}` : ""}` : "";
-      const reviewLine = outcome.reviewNote ? `
-diff.patch: ${outcome.reviewNote}` : "";
+      const reviewLine = (outcome.reviewNote ? `
+diff.patch: ${outcome.reviewNote}` : "") + (outcome.reviewSetAside.length ? `
+${setAsideLine(outcome.reviewSetAside)}` : "");
       const captures = outcome.review ? readReviewInputs(env.paths, opened.work.id)?.captures ?? [] : [];
       const silent = captures.filter((c) => c.console === null).map((c) => basename13(c.file));
       const said = capturesLine(screensSummary(expectedScreens(opened.work), captures), silent);
@@ -35348,6 +35366,7 @@ ${workNotSaved}` : ""),
           judgement: outcome.judgement,
           review,
           reviewNote: outcome.reviewNote,
+          reviewSetAside: outcome.reviewSetAside,
           standing: outcome.standingNotes,
           planNotes: outcome.planNotes,
           captureLines: outcome.captureLines

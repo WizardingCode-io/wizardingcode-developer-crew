@@ -27,6 +27,7 @@ import {
   roleTranscript,
   teamOf,
 } from "../src/hooks/subagent-stop.ts";
+import { writeReviewInputs } from "../src/judgement.ts";
 import { loadItemMail, mailbox, ROLE_AGENT, send } from "../src/mail.ts";
 import { workDir } from "../src/paths.ts";
 import { clearWorking, recordWorking, workingRoles } from "../src/state.ts";
@@ -2152,4 +2153,64 @@ test(`${TWICE} AC-3: finding 263 is closed by this item, with its cause, what th
     expect(finding, sentence).toContain(sentence);
   expect(finding).not.toContain("Severity: low.");
   expect(finding).not.toContain("- Outcome: open.");
+});
+
+// Item 2026-12-09-005 (finding 261): a gate run for other code removes a reviewer's findings, and
+// the reviewer resumed after it is filed as the round's findings.
+const GONE = "2026-12-09-005";
+
+test(`${GONE} AC-1: a resumed reviewer whose findings file is not there, or is blank, is filed as the round's findings, its answer alone; one whose file is there still joins it under Clarifications`, () => {
+  const { root, ctx, work } = session();
+  const stop = (text: string) =>
+    onSubagentStop(ctx, {
+      agent_id: "r1",
+      agent_type: `${PLUGIN}:review-security`,
+      last_assistant_message: text,
+    });
+  const file = join(root, ".crew", "work", work.id, "review", "security.findings.md");
+  const first = "# security findings\n## Findings\n- F-1 · defect · a.ts:1 · a secret in a log\n";
+  const second = "# security findings\n## Findings\n- none\n";
+  stop(first);
+  expect(readFileSync(file, "utf8")).toBe(first);
+  // A gate run for the code as it was, then one for other code: the findings go with the old code.
+  writeReviewInputs(ctx.paths, work, [], "sha256:one");
+  expect(existsSync(file)).toBe(true);
+  writeReviewInputs(ctx.paths, work, [], "sha256:two");
+  expect(existsSync(file)).toBe(false);
+  stop(second);
+  expect(readFileSync(file, "utf8")).toBe(second);
+  expect(readFileSync(file, "utf8")).not.toContain("## Clarifications");
+  const records = () =>
+    (loadEvidence(ctx.paths, work.id).evidence.roles ?? [])
+      .filter((r) => r.agent === "review-security")
+      .map((r) => r.file);
+  expect(records()).toEqual(["review/security.findings.md", "review/security.findings.md"]);
+  // A file that holds white space alone is no findings either.
+  writeFileSync(file, "\n");
+  stop(first);
+  expect(readFileSync(file, "utf8")).toBe(first);
+  // With findings there, a later answer joins them, once.
+  stop("F-1 holds.");
+  expect(readFileSync(file, "utf8")).toBe(`${first}\n## Clarifications\n- F-1 holds.\n`);
+});
+
+test(`${GONE} AC-4: finding 261 is closed by this item, with what the gate run says and how a resumed reviewer is filed; the gate reference names the line`, () => {
+  const repo = join(import.meta.dir, "..", "..", "..");
+  const findings = readFileSync(join(repo, "docs", "real-use", "findings.md"), "utf8");
+  const from = findings.slice(findings.indexOf("\n### 261. "));
+  const finding = from.slice(0, from.indexOf("\n### ", 1));
+  for (const sentence of [
+    "- Outcome: closed by item `2026-12-09-005`",
+    "review: written for other code and removed",
+    "filed as the round's findings",
+    "no check ties an ordinary reviewer's findings to the code they were written for",
+    "packages/engine/tests/hooks-subagent-stop.test.ts",
+    "packages/engine/tests/cli.test.ts",
+  ])
+    expect(finding, sentence).toContain(sentence);
+  const gate = readFileSync(
+    join(repo, "plugins", "core", "skills", "crew", "references", "gate.md"),
+    "utf8",
+  );
+  expect(gate).toContain("`review: written for other code and removed: ");
 });
