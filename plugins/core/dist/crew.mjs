@@ -29507,42 +29507,136 @@ var DATA_ROW_TOOLS = [
   ...at2("Great Expectations", { python: { dependencies: ["great-expectations"] } }, "https://docs.greatexpectations.io/docs/core/set_up_a_gx_environment/install_agent_skills")
 ];
 
-// packages/engine/src/detect/row-tools-tests.ts
+// packages/engine/src/detect/row-tools-databases.ts
 var at3 = (name, stacks, ...pages) => pages.map((page) => ({ page, name, stacks }));
+var names3 = (...dependencies) => ({ dependencies });
+var clickhouse = ROW_TOOLS.find((entry) => entry.name === "ClickHouse")?.stacks ?? {};
+var DATABASE_ROW_TOOLS = [
+  ...at3("MongoDB", {
+    node: names3("mongodb", "mongoose"),
+    python: names3("pymongo"),
+    go: names3("go.mongodb.org/mongo-driver"),
+    php: names3("mongodb/mongodb"),
+    rust: names3("mongodb")
+  }, "https://github.com/mongodb-js/mongodb-mcp-server", "https://github.com/mongodb/agent-skills"),
+  ...at3("Redis", {
+    node: names3("redis", "ioredis"),
+    python: names3("redis"),
+    go: names3("github.com/redis/go-redis"),
+    php: names3("predis/predis"),
+    rust: names3("redis")
+  }, "https://github.com/redis/mcp-redis", "https://github.com/redis/agent-skills"),
+  ...at3("ClickHouse", clickhouse, "https://github.com/ClickHouse/mcp-clickhouse", "https://clickhouse.com/docs/use-cases/AI/MCP/remote_mcp"),
+  ...at3("DuckDB", {
+    node: names3("@duckdb/node-api"),
+    python: names3("duckdb"),
+    go: names3("github.com/duckdb/duckdb-go"),
+    rust: names3("duckdb")
+  }, "https://github.com/motherduckdb/mcp-server-motherduck", "https://motherduck.com/docs/key-tasks/ai-and-motherduck/mcp-workflows/mcp-setup/", "https://github.com/duckdb/duckdb-skills"),
+  ...at3("MariaDB", { node: names3("mariadb"), python: names3("mariadb") }, "https://github.com/mariadb-corporation/ai-plugins"),
+  ...at3("BigQuery", {
+    node: names3("@google-cloud/bigquery"),
+    python: names3("google-cloud-bigquery"),
+    go: names3("cloud.google.com/go/bigquery"),
+    php: names3("google/cloud-bigquery"),
+    rust: names3("google-cloud-bigquery")
+  }, "https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp"),
+  ...at3("Snowflake", { node: names3("snowflake-sdk"), python: names3("snowflake-connector-python") }, "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp"),
+  ...at3("Azure Cosmos DB", {
+    node: names3("@azure/cosmos"),
+    python: names3("azure-cosmos"),
+    go: names3("github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"),
+    rust: names3("azure_data_cosmos")
+  }, "https://github.com/AzureCosmosDB/MCPToolKit"),
+  ...at3("Supabase", { node: names3("@supabase/supabase-js", "@supabase/ssr"), python: names3("supabase") }, "https://supabase.com/docs/guides/getting-started/mcp", "https://supabase.com/docs/guides/getting-started/mcp.md"),
+  ...at3("Neon", { node: names3("@neondatabase/serverless", "@prisma/adapter-neon") }, "https://github.com/neondatabase/mcp-server-neon", "https://github.com/neondatabase/agent-skills"),
+  ...at3("PlanetScale", { node: names3("@planetscale/database") }, "https://planetscale.com/docs/connect/mcp"),
+  ...at3("Qdrant", {
+    node: names3("@qdrant/js-client-rest"),
+    python: names3("qdrant-client"),
+    go: names3("github.com/qdrant/go-client"),
+    rust: names3("qdrant-client")
+  }, "https://github.com/qdrant/mcp-server-qdrant", "https://github.com/qdrant/skills"),
+  ...at3("Weaviate", {
+    node: names3("@weaviate/node", "weaviate-client"),
+    python: names3("weaviate-client"),
+    go: names3("github.com/weaviate/weaviate-go-client")
+  }, "https://docs.weaviate.io/weaviate/configuration/mcp-server.md", "https://github.com/weaviate/mcp-server-weaviate", "https://github.com/weaviate/agent-skills"),
+  ...at3("Meilisearch", {
+    node: names3("meilisearch"),
+    python: names3("meilisearch"),
+    go: names3("github.com/meilisearch/meilisearch-go"),
+    php: names3("meilisearch/meilisearch-php")
+  }, "https://www.meilisearch.com/docs/getting_started/integrations/mcp.md", "https://github.com/meilisearch/meilisearch-mcp"),
+  ...at3("OpenSearch", {
+    node: names3("@opensearch-project/opensearch"),
+    python: names3("opensearch-py"),
+    go: names3("github.com/opensearch-project/opensearch-go"),
+    php: names3("opensearch-project/opensearch-php"),
+    rust: names3("opensearch")
+  }, "https://github.com/opensearch-project/opensearch-mcp-server-py"),
+  ...at3("Typesense", {
+    node: names3("typesense"),
+    python: names3("typesense"),
+    php: names3("typesense/typesense-php")
+  }, "https://typesense.org/docs/guide/typesense-cloud/mcp-server.md"),
+  ...at3("Chroma", { node: names3("chromadb"), python: names3("chromadb"), rust: names3("chroma") }, "https://github.com/chroma-core/chroma-mcp"),
+  ...at3("Milvus", {
+    node: names3("@zilliz/milvus2-sdk-node"),
+    python: names3("pymilvus"),
+    go: names3("github.com/milvus-io/milvus/client")
+  }, "https://github.com/zilliztech/mcp-server-milvus"),
+  ...at3("Elasticsearch", {
+    node: names3("@elastic/elasticsearch"),
+    python: names3("elasticsearch"),
+    go: names3("github.com/elastic/go-elasticsearch"),
+    php: names3("elasticsearch/elasticsearch"),
+    rust: names3("elasticsearch")
+  }, "https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server.md", "https://github.com/elastic/mcp-server-elasticsearch"),
+  ...at3("LanceDB", { node: names3("@lancedb/lancedb"), python: names3("lancedb"), rust: names3("lancedb") }, "https://github.com/lancedb/lancedb-mcp-server"),
+  ...at3("Pinecone", {
+    node: names3("@pinecone-database/pinecone"),
+    python: names3("pinecone"),
+    go: names3("github.com/pinecone-io/go-pinecone")
+  }, "https://github.com/pinecone-io/pinecone-mcp", "https://github.com/pinecone-io/skills")
+];
+
+// packages/engine/src/detect/row-tools-tests.ts
+var at4 = (name, stacks, ...pages) => pages.map((page) => ({ page, name, stacks }));
 var PROMPTFOO_FILE = { files: ["promptfooconfig.yaml"] };
 var TEST_AND_FRONTEND_ROW_TOOLS = [
-  ...at3("Cypress", ROW_TOOLS.find((entry) => entry.name === "Cypress")?.stacks ?? {}, "https://docs.cypress.io/cloud/integrations/cloud-mcp"),
-  ...at3("Chromatic", { node: { dependencies: ["chromatic"], files: ["chromatic.config.json"] } }, "https://www.chromatic.com/docs/mcp", "https://chromatic.com/docs/llms/mcp.txt"),
-  ...at3("Checkly", { node: { dependencies: ["checkly"], files: ["checkly.config.ts", "checkly.config.js"] } }, "https://www.checklyhq.com/docs/ai/mcp-server/tools.md", "https://github.com/checkly/checkly-plugin"),
-  ...at3("Currents", { node: { dependencies: ["@currents/playwright"], files: ["currents.config.ts"] } }, "https://github.com/currents-dev/playwright-best-practices-skill"),
-  ...at3("Allure Report", {
+  ...at4("Cypress", ROW_TOOLS.find((entry) => entry.name === "Cypress")?.stacks ?? {}, "https://docs.cypress.io/cloud/integrations/cloud-mcp"),
+  ...at4("Chromatic", { node: { dependencies: ["chromatic"], files: ["chromatic.config.json"] } }, "https://www.chromatic.com/docs/mcp", "https://chromatic.com/docs/llms/mcp.txt"),
+  ...at4("Checkly", { node: { dependencies: ["checkly"], files: ["checkly.config.ts", "checkly.config.js"] } }, "https://www.checklyhq.com/docs/ai/mcp-server/tools.md", "https://github.com/checkly/checkly-plugin"),
+  ...at4("Currents", { node: { dependencies: ["@currents/playwright"], files: ["currents.config.ts"] } }, "https://github.com/currents-dev/playwright-best-practices-skill"),
+  ...at4("Allure Report", {
     node: { dependencies: ["allure-playwright", "allure-vitest"] },
     python: { dependencies: ["allure-pytest"] }
   }, "https://github.com/allure-framework/skills"),
-  ...at3("Playwright", {
+  ...at4("Playwright", {
     node: { dependencies: ["@playwright/test"], files: ["playwright.config.ts"] },
     python: { dependencies: ["pytest-playwright", "playwright"] }
   }, "https://github.com/microsoft/playwright-cli"),
-  ...at3("promptfoo", {
+  ...at4("promptfoo", {
     node: { dependencies: ["promptfoo"], files: ["promptfooconfig.yaml"] },
     php: PROMPTFOO_FILE,
     python: PROMPTFOO_FILE,
     go: PROMPTFOO_FILE,
     rust: PROMPTFOO_FILE
   }, "https://www.promptfoo.dev/docs/integrations/mcp-server/", "https://www.promptfoo.dev/docs/integrations/agent-skill/", "https://github.com/promptfoo/promptfoo"),
-  ...at3("Inspect", { python: { dependencies: ["inspect-ai"] } }, "https://github.com/meridianlabs-ai/inspect-skills"),
-  ...at3("DeepEval", { python: { dependencies: ["deepeval"] } }, "https://github.com/confident-ai/eval-skills"),
-  ...at3("Nuxt UI", { node: { dependencies: ["@nuxt/ui"] } }, "https://github.com/nuxt/ui"),
-  ...at3("Motion", { node: { dependencies: ["motion"] } }, "https://motion.dev/docs/ai-kit-install.md", "https://github.com/motiondivision/ai-kit"),
-  ...at3("Storybook", { node: { folders: [".storybook"] } }, "https://github.com/storybookjs/storybook"),
-  ...at3("Next.js", { node: { dependencies: ["next"] } }, "https://github.com/vercel/next.js/tree/canary/skills"),
-  ...at3("GSAP", { node: { dependencies: ["gsap"] } }, "https://github.com/greensock/gsap-skills"),
-  ...at3("Expo", { node: { dependencies: ["expo"] } }, "https://docs.expo.dev/mcp.md", "https://github.com/expo/skills")
+  ...at4("Inspect", { python: { dependencies: ["inspect-ai"] } }, "https://github.com/meridianlabs-ai/inspect-skills"),
+  ...at4("DeepEval", { python: { dependencies: ["deepeval"] } }, "https://github.com/confident-ai/eval-skills"),
+  ...at4("Nuxt UI", { node: { dependencies: ["@nuxt/ui"] } }, "https://github.com/nuxt/ui"),
+  ...at4("Motion", { node: { dependencies: ["motion"] } }, "https://motion.dev/docs/ai-kit-install.md", "https://github.com/motiondivision/ai-kit"),
+  ...at4("Storybook", { node: { folders: [".storybook"] } }, "https://github.com/storybookjs/storybook"),
+  ...at4("Next.js", { node: { dependencies: ["next"] } }, "https://github.com/vercel/next.js/tree/canary/skills"),
+  ...at4("GSAP", { node: { dependencies: ["gsap"] } }, "https://github.com/greensock/gsap-skills"),
+  ...at4("Expo", { node: { dependencies: ["expo"] } }, "https://docs.expo.dev/mcp.md", "https://github.com/expo/skills")
 ];
 
 // packages/engine/src/detect/row-tool-named.ts
 function rowToolNamed(page) {
-  return ROW_TOOLS.find((entry) => entry.page === page) ?? TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page) ?? DATA_ROW_TOOLS.find((entry) => entry.page === page) ?? AGENT_ROW_TOOLS.find((entry) => entry.page === page);
+  return ROW_TOOLS.find((entry) => entry.page === page) ?? TEST_AND_FRONTEND_ROW_TOOLS.find((entry) => entry.page === page) ?? DATA_ROW_TOOLS.find((entry) => entry.page === page) ?? AGENT_ROW_TOOLS.find((entry) => entry.page === page) ?? DATABASE_ROW_TOOLS.find((entry) => entry.page === page);
 }
 
 // packages/engine/src/sources-record.ts
@@ -29965,7 +30059,7 @@ function holdOf(cells, lines, hostedLifted) {
   if (lines.length === 0)
     return HOLD.noCommand;
   const some = (test) => lines.some(test);
-  const said = (cell, phrase) => names3((cell ?? "").toLowerCase(), phrase);
+  const said = (cell, phrase) => names4((cell ?? "").toLowerCase(), phrase);
   if (cells.some((cell) => NOT_STABLE_PHRASES.some((phrase) => said(cell, phrase))) || some((line) => line.split(" ").some((word) => NOT_STABLE_TAG.test(word))))
     return HOLD.notStable;
   if (!hostedLifted && (some(holdsAnAddress) || said(cells[1], "hosted")))
@@ -30121,7 +30215,7 @@ var isLetter = (char) => char !== undefined && /[A-Za-z]/.test(char);
 function shownIds(targets) {
   return new Set(targets.flatMap((target) => frameworkIds(target.frameworks)));
 }
-function names3(text, phrase) {
+function names4(text, phrase) {
   for (let at = text.indexOf(phrase);at >= 0; at = text.indexOf(phrase, at + 1))
     if (!isLetter(text[at - 1]) && !isLetter(text[at + phrase.length]))
       return true;
@@ -30147,15 +30241,15 @@ function projectRows(declaration, targets, entries = []) {
     if (stack === undefined || mine.length === 0)
       return marked("other stack");
     const said = row[1] ?? "";
-    const frameworks = FRAMEWORKS.filter((f) => f.stack === stack && names3(said, f.name));
+    const frameworks = FRAMEWORKS.filter((f) => f.stack === stack && names4(said, f.name));
     if (frameworks.length) {
       const shown = shownIds(mine);
       return marked(frameworks.some((f) => shown.has(f.id)) ? "framework" : "not this project's");
     }
-    const named = TOOLS.filter((tool) => Object.hasOwn(tool.stacks, stack) && names3(said, tool.name));
+    const named = TOOLS.filter((tool) => Object.hasOwn(tool.stacks, stack) && names4(said, tool.name));
     if (named.length)
       return marked(named.some((tool) => tools.has(tool.id)) ? "tool" : "not this project's");
-    const product = NOT_IN_A_MANIFEST.some((entry) => names3(said, entry.name));
+    const product = NOT_IN_A_MANIFEST.some((entry) => names4(said, entry.name));
     return marked(product ? "not this project's" : "by stack");
   });
 }
@@ -30340,7 +30434,7 @@ var NOT_TOLD_OF_A_TEAM = "not told: whether this project uses the tool or the se
 function ownInstall(heading, row, team, entries, bound) {
   if (HELD_HEADINGS.some((opening) => heading.startsWith(opening)))
     return { install: { state: "held", reason: TEAM_HOLD.heading } };
-  if (row.some((cell) => OWED_PHRASES.some((phrase) => names3(cell.toLowerCase(), phrase))))
+  if (row.some((cell) => OWED_PHRASES.some((phrase) => names4(cell.toLowerCase(), phrase))))
     return { install: { state: "held", reason: TEAM_HOLD.owed } };
   return recordedInstall(row, new Set, team, entries, bound);
 }

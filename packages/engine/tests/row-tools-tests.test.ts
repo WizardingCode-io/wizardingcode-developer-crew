@@ -233,6 +233,7 @@ test(`${ITEM} AC-1 and AC-3: over the eight real declarations each of the twenty
     ...PAGES,
     ...DATA_PAGES,
     ...AGENT_PAGES,
+    ...DATABASE_PAGES,
     ...ROW_TOOLS.map((entry) => entry.page),
     ...PLATFORMS.flatMap((entry) => entry.pages),
   ]);
@@ -549,3 +550,41 @@ test(`${ITEM} AC-6: finding 262 is on record, open: the hosted hold reads the wo
   expect(finding).toContain("`plugins/core/teams/agentic-os.md`");
   expect(finding).toContain("- Outcome: open.");
 });
+
+// The pages of the databases' table of item 2026-12-09-001 (`row-tools-databases.ts`), written here and not read from the engine.
+const DATABASE_PAGES = [
+  "https://github.com/mongodb-js/mongodb-mcp-server",
+  "https://github.com/mongodb/agent-skills",
+  "https://github.com/redis/mcp-redis",
+  "https://github.com/redis/agent-skills",
+  "https://github.com/ClickHouse/mcp-clickhouse",
+  "https://clickhouse.com/docs/use-cases/AI/MCP/remote_mcp",
+  "https://github.com/motherduckdb/mcp-server-motherduck",
+  "https://motherduck.com/docs/key-tasks/ai-and-motherduck/mcp-workflows/mcp-setup/",
+  "https://github.com/duckdb/duckdb-skills",
+  "https://github.com/mariadb-corporation/ai-plugins",
+  "https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp",
+  "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp",
+  "https://github.com/AzureCosmosDB/MCPToolKit",
+  "https://supabase.com/docs/guides/getting-started/mcp",
+  "https://supabase.com/docs/guides/getting-started/mcp.md",
+  "https://github.com/neondatabase/mcp-server-neon",
+  "https://github.com/neondatabase/agent-skills",
+  "https://planetscale.com/docs/connect/mcp",
+  "https://github.com/qdrant/mcp-server-qdrant",
+  "https://github.com/qdrant/skills",
+  "https://docs.weaviate.io/weaviate/configuration/mcp-server.md",
+  "https://github.com/weaviate/mcp-server-weaviate",
+  "https://github.com/weaviate/agent-skills",
+  "https://www.meilisearch.com/docs/getting_started/integrations/mcp.md",
+  "https://github.com/meilisearch/meilisearch-mcp",
+  "https://github.com/opensearch-project/opensearch-mcp-server-py",
+  "https://typesense.org/docs/guide/typesense-cloud/mcp-server.md",
+  "https://github.com/chroma-core/chroma-mcp",
+  "https://github.com/zilliztech/mcp-server-milvus",
+  "https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server.md",
+  "https://github.com/elastic/mcp-server-elasticsearch",
+  "https://github.com/lancedb/lancedb-mcp-server",
+  "https://github.com/pinecone-io/pinecone-mcp",
+  "https://github.com/pinecone-io/skills",
+];

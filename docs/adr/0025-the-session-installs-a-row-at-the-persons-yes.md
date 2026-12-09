@@ -275,3 +275,20 @@ Detection 7 of the teams' inventory: the forms of the agentic-os and researchers
   - The researchers' sets of skills and the memory documents, which are no tool a project declares.
   - Laravel MCP, Vercel's mcp-handler and Vercel's server: not agent tools of this detection's list, and the pages of the first two were not read.
 - **Another item's.** The vector and search databases of the agentic-os declaration are not in it: they are what is left of detection 3.
+
+## Amendment of 2026-12-09 (item 2026-12-09-001)
+
+What is left of detection 3 of the teams' inventory: the forms of the ETL and agentic-os teams tell the database a row is for.
+
+- **The table.** `DATABASE_ROW_TOOLS` in `packages/engine/src/detect/row-tools-databases.ts`: twenty-one databases at thirty-four pages. They are MongoDB, Redis, ClickHouse, DuckDB, MariaDB, BigQuery, Snowflake, Azure Cosmos DB, Supabase, Neon, PlanetScale, Qdrant, Weaviate, Meilisearch, OpenSearch, Typesense, Chroma, Milvus, Elasticsearch, LanceDB and Pinecone. On that day thirty-seven rows stood at those pages, seventeen of the ETL declaration and twenty of the agentic-os declaration, thirty-five held and two ready. `rowToolNamed` looks a page up in this table after the four older ones. The backend's form keeps its own detector and never reads this table.
+- **The signs.** A sign of this table is a name of the database's own client a manifest declares, and nothing else: read on 2026-12-09 on an install line of the vendor's own page and matched whole. No file and no folder is a sign here. ClickHouse's signs are the ones `ROW_TOOLS` holds for its skills' page. MotherDuck's rows are told of as DuckDB: MotherDuck has no client of its own, and its page has the project declare `duckdb`.
+- **The limits of a sign.** A short name (`redis`, `mongodb`, `duckdb`, `typesense`, `chroma`) is shown as the database when it is a project's own package or an alias. And a project that reaches a database of the table through a plain driver or an ORM reads "does not show". So a "shows" under a row can be wrong, and a "does not show" too.
+- **The state.** The line is no input of a row's state, and a row shown is no yes to an install and no consent for a hosted row. Many of these rows are hosted, write to a database or need a key; each is held as it was, and the two ready rows are ready as they were.
+- **What is left out.**
+  - A page rows of two purposes share: `https://github.com/supabase/agent-skills` stands at Supabase's own rows and at the row of PostgreSQL's best practices, which is for any PostgreSQL project. A table keyed by page cannot tell them apart.
+  - A server for several databases, which no one client stands for: Google's Toolbox, AWS's servers, Azure's server and Data API builder.
+  - A database reached through a plain PostgreSQL or MySQL driver, which nothing in a manifest tells apart: Tiger Data, CockroachDB, Prisma Postgres and Postgres MCP Pro, and Neon, Supabase and PlanetScale outside the stacks named in the table.
+  - pganalyze: a collector beside the database, no library a project declares.
+  - A name not read on an install line: Snowflake's Go module, Meilisearch's and Typesense's community libraries, and a PHP project's Snowflake.
+  - The memory tools, which the amendment of item 2026-12-08-007 named.
+- **Detection 3.** With this table detection 3 has nothing left for a row of a database.

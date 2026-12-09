@@ -35,7 +35,7 @@ const ATLAS = "https://atlasgo.io/guides/ai-tools/agent-skills";
 const CYPRESS = "https://github.com/cypress-io/ai-toolkit";
 const PACT = "https://github.com/pactflow/pactflow-agent-skills";
 const APOLLO = "https://github.com/apollographql/skills";
-/** The ready rows `ROW_TOOLS` has no entry for. Three of them (Currents, playwright-cli, Allure) are told of by the table of item 2026-12-08-005, in `row-tools-tests.ts`, and six (the skills of dbt, Dagster, Airbyte, Meltano, Confluent and Databricks) by the table of item 2026-12-08-006, in `row-tools-data.ts`. */
+/** The ready rows `ROW_TOOLS` has no entry for. Three of them (Currents, playwright-cli, Allure) are told of by the table of item 2026-12-08-005, in `row-tools-tests.ts`, and six (the skills of dbt, Dagster, Airbyte, Meltano, Confluent and Databricks) by the table of item 2026-12-08-006, in `row-tools-data.ts`, and two (the skills of Redis and of Neon) by the table of item 2026-12-09-001, in `row-tools-databases.ts`. */
 const NO_SIGN = [
   "https://github.com/WizardingCode-io/wizardingcode-mem",
   "https://github.com/mattpocock/skills",
@@ -507,6 +507,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-007)",
+    "Amendment of 2026-12-09 (item 2026-12-09-001)",
   ]);
   for (const phrase of [
     "under a ready row",

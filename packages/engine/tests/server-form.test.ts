@@ -333,6 +333,7 @@ test(`${ITEM} AC-13: ADR 0025 ends with this item's amendment`, () => {
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-007)",
+    "Amendment of 2026-12-09 (item 2026-12-09-001)",
   ]);
   for (const words of [
     "`claude mcp add`",
