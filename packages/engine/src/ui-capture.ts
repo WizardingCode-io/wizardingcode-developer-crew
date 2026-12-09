@@ -6,7 +6,15 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AXE_SHA256, AXE_VERSION, type AxePin, loadAxe } from "./axe-core.ts";
-import { type BrowserPipe, ENDED, mebibytes, openPipe, seconds } from "./cdp.ts";
+import {
+  type BrowserPipe,
+  ENDED,
+  mebibytes,
+  openPipe,
+  type PipeEvent,
+  type PipeKeep,
+  seconds,
+} from "./cdp.ts";
 import { namedEnv, runFolder } from "./design-detect.ts";
 import { NO_ENVIRONMENT_REASON } from "./e2e.ts";
 import { startEnvironment, stopEnvironment } from "./environment.ts";
@@ -55,6 +63,7 @@ export const PAGE_HEIGHT_MAX = 16_384;
 /** The console file's bounds: its entries, and the bytes of each text's JSON string. */
 export const CONSOLE_ENTRIES_MAX = 200;
 export const CONSOLE_TEXT_JSON_MAX = 4000;
+/** What the capture keeps of a tab's events. */
 const PATH_MAX = 2048;
 const TARGETS_MAX = 3;
 
@@ -175,7 +184,7 @@ export async function captureUi(inputs: CaptureInputs): Promise<{ lines: string[
     rmSync(folder, { recursive: true, force: true });
     return notRun(started.refused);
   }
-  const pipe = openPipe(browser, folder, namedEnv(env), bounds);
+  const pipe = openPipe(browser, folder, namedEnv(env), bounds, CAPTURE_KEEP);
   const lines: string[] = [];
   try {
     // 9: the browser's first answer; downloads are denied with it.
@@ -279,9 +288,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** A text cut until its JSON string is inside the bound. */
+/**
+ * A text cut until its JSON string is inside the bound. A text of more characters than the bound
+ * is always over it, so its length is shrunk on the number first and the text sliced once.
+ */
 function cutText(text: string): string {
-  let cut = text;
+  let length = text.length;
+  while (length > CONSOLE_TEXT_JSON_MAX) length = Math.floor(length * 0.9);
+  let cut = length === text.length ? text : text.slice(0, length);
   while (Buffer.byteLength(JSON.stringify(cut)) > CONSOLE_TEXT_JSON_MAX)
     cut = cut.slice(0, Math.floor(cut.length * 0.9));
   return cut;
@@ -312,27 +326,85 @@ export function boundedConsole(entries: readonly ConsoleEntry[]): {
   return { kept, dropped: entries.length - kept.length };
 }
 
-function consoleOf(pipe: BrowserPipe, session: string, page: string): ConsoleEntry[] {
-  const entries: ConsoleEntry[] = [];
-  const at = new Date().toISOString();
-  for (const event of pipe.events(session)) {
-    if (event.method === "Runtime.consoleAPICalled") {
-      const args = Array.isArray(event.params.args) ? event.params.args : [];
-      const text = args
-        .map((arg) =>
-          isRecord(arg) ? String(arg.value ?? arg.description ?? arg.type ?? "") : String(arg),
-        )
-        .join(" ");
-      const type = String(event.params.type ?? "log");
-      entries.push({ page, type: CONSOLE_TYPES.has(type) ? type : "log", text, at });
-    } else if (event.method === "Runtime.exceptionThrown") {
-      const details = isRecord(event.params.exceptionDetails) ? event.params.exceptionDetails : {};
-      const thrown = isRecord(details.exception) ? details.exception : {};
-      const text = String(thrown.description ?? details.text ?? "uncaught exception");
-      entries.push({ page, type: "error", text: text.split("\n")[0] ?? text, at });
-    }
+const LOADED = "Page.loadEventFired";
+const ANSWERED = "Network.responseReceived";
+const CONSOLE_CALLED = "Runtime.consoleAPICalled";
+const THROWN = "Runtime.exceptionThrown";
+/** The method of a kept console event, a call's or an exception's. */
+const CONSOLE = "console";
+
+/** A string of its own: a cut by `slice` keeps the whole text it was cut from alive. */
+const copied = (text: string): string => Buffer.from(text, "utf8").toString("utf8");
+
+/** The type a console call has in the file. */
+function consoleType(event: PipeEvent): string {
+  const type = String(event.params.type ?? "log");
+  return CONSOLE_TYPES.has(type) ? type : "log";
+}
+
+/** A console call's type and text, or an exception's first line as an error. */
+function consoleEntry(event: PipeEvent): { type: string; text: string } {
+  if (event.method === THROWN) {
+    const details = isRecord(event.params.exceptionDetails) ? event.params.exceptionDetails : {};
+    const thrown = isRecord(details.exception) ? details.exception : {};
+    const text = String(thrown.description ?? details.text ?? "uncaught exception");
+    const end = text.indexOf("\n");
+    return { type: "error", text: end === -1 ? text : text.slice(0, end) };
   }
-  return entries;
+  const args = Array.isArray(event.params.args) ? event.params.args : [];
+  const text = args
+    .map((arg) =>
+      isRecord(arg) ? String(arg.value ?? arg.description ?? arg.type ?? "") : String(arg),
+    )
+    .join(" ");
+  return { type: consoleType(event), text };
+}
+
+/**
+ * What the capture keeps of a tab's events (finding 260): the load, the documents' answers and
+ * the console, in two kinds so that a flood of plain lines never takes an error's place. Each is
+ * kept as the fields the capture reads, every string a copy.
+ */
+export const CAPTURE_KEEP: PipeKeep = {
+  kindOf(event) {
+    if (event.method === LOADED) return "load";
+    if (event.method === ANSWERED) return event.params.type === "Document" ? "document" : null;
+    if (event.method === THROWN) return "console-grave";
+    if (event.method === CONSOLE_CALLED)
+      return GRAVE.has(consoleType(event)) ? "console-grave" : "console-plain";
+    return null;
+  },
+  cut(event, kind) {
+    if (kind === "load") return { method: LOADED, params: {} };
+    if (kind === "document") {
+      const { frameId, response } = event.params;
+      const status = isRecord(response) ? response.status : undefined;
+      return {
+        method: ANSWERED,
+        params: {
+          type: "Document",
+          ...(typeof frameId === "string" ? { frameId: copied(frameId) } : {}),
+          response: typeof status === "number" ? { status } : {},
+        },
+      };
+    }
+    const { type, text } = consoleEntry(event);
+    return { method: CONSOLE, params: { type: copied(type), text: copied(cutText(text)) } };
+  },
+  perKind: CONSOLE_ENTRIES_MAX,
+};
+
+function consoleOf(pipe: BrowserPipe, session: string, page: string): ConsoleEntry[] {
+  const at = new Date().toISOString();
+  return pipe
+    .events(session)
+    .filter((event) => event.method === CONSOLE)
+    .map((event) => ({
+      page,
+      type: String(event.params.type),
+      text: String(event.params.text),
+      at,
+    }));
 }
 
 /** One file of a capture, written after its name is removed so a link planted there is never followed. */
@@ -381,17 +453,20 @@ async function capturePage(inputs: PageInputs): Promise<string | null> {
     const navigated = await ask("Page.navigate", { url }, session);
     if (typeof navigated.errorText === "string" && navigated.errorText)
       throw new NotCaptured(navigated.errorText);
-    if (!(await pipe.waitFor(session, "Page.loadEventFired", bounds.loadMs)))
+    if (!(await pipe.waitFor(session, LOADED, bounds.loadMs)))
       throw new NotCaptured(pipe.dead() ?? `no load event in ${seconds(bounds.loadMs)} seconds`);
     // The main document's last answer: a redirect's own answer comes before it.
     const documents = pipe
       .events(session)
       .filter(
         (e) =>
-          e.method === "Network.responseReceived" &&
+          e.method === ANSWERED &&
           e.params.type === "Document" &&
           (navigated.frameId === undefined || e.params.frameId === navigated.frameId),
       );
+    // An answer the pipe did not keep may be the one that decides: the page is not judged by the others.
+    if (pipe.dropped(session, "document") > 0)
+      throw new NotCaptured(`more than ${CAPTURE_KEEP.perKind} document answers before the load`);
     const response = documents[documents.length - 1]?.params.response;
     const status = isRecord(response) && typeof response.status === "number" ? response.status : 0;
     if (status >= 400) throw new NotCaptured(`the page answered ${status}`);
@@ -485,7 +560,13 @@ async function capturePage(inputs: PageInputs): Promise<string | null> {
     }
     // Read again: a page that moved its tab after the load is not captured under the first url.
     const href = await where();
-    const { kept, dropped } = boundedConsole(consoleOf(pipe, session, page));
+    const bounded = boundedConsole(consoleOf(pipe, session, page));
+    const kept = bounded.kept;
+    // What the pipe did not keep was left out too.
+    const dropped =
+      bounded.dropped +
+      pipe.dropped(session, "console-grave") +
+      pipe.dropped(session, "console-plain");
     const consoleName = `console-${base}.json`;
     const axeName = `axe-${base}.json`;
     for (const image of images) writeNew(join(ui, image.name), image.bytes);

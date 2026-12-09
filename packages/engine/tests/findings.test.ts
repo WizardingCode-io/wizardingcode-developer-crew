@@ -109,7 +109,7 @@ function openFindings(text: string): number[] {
 // 206 (the loop's shell at the sync, its any-build check, its commands with no bound, an errored baseline measured)
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
-const OPEN = [77, 114, 210, 213, 214, 222, 249, 260, 261, 262, 263]; // 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+const OPEN = [77, 114, 210, 213, 214, 222, 249, 261, 262, 263]; // 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
@@ -759,7 +759,7 @@ test("2026-11-12-006 AC-13: finding 241 reads fixed with every point named, and 
   expect(probe).toContain("finding 213");
 });
 
-test("2026-12-08-002 (finding 213): its record says a journey's session is held by two sandboxes, names the limits and the run, and stays open for the sessions no sandbox holds; finding 260 is filed open", () => {
+test("2026-12-08-002 (finding 213): its record says a journey's session is held by two sandboxes, names the limits and the run, and stays open for the sessions no sandbox holds", () => {
   const text = readFileSync(FINDINGS, "utf8");
   const section = text.slice(text.indexOf("\n### 213. "), text.indexOf("\n### 214. "));
   for (const sentence of [
@@ -772,5 +772,4 @@ test("2026-12-08-002 (finding 213): its record says a journey's session is held 
   ])
     expect(section, sentence).toContain(sentence);
   expect(openFindings(text)).toContain(213);
-  expect(openFindings(text)).toContain(260);
 });

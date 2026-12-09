@@ -895,3 +895,92 @@ test(`${ITEM} AC-9: the help, the gate reference, the reviewer's page and findin
   const section = findings.slice(findings.indexOf("### 224."), findings.indexOf("### 225."));
   expect(section).toContain("closed by item `2026-12-08-001`");
 }, 120_000);
+
+// Item 2026-12-09-002 (finding 260): the pipe bounds what a tab sends as it arrives; what a person
+// reads of a flooded console is what it was.
+const FLOOD = "2026-12-09-002";
+
+test(`${FLOOD} AC-5: a console flooded far past the bound, amid traffic the capture never reads, keeps its error, counts every entry left out, and the page is captured; errors past the bound keep the first two hundred`, async () => {
+  const one = [{ width: 360, height: 800 }];
+  const bounds = { loadMs: 5000, commandMs: 5000 };
+  const flooded = project({
+    viewports: one,
+    bounds,
+    browser: {
+      pages: {
+        "/": {
+          consoleRepeat: { n: 1000, type: "log", text: "noise" },
+          consoleAfter: [{ type: "error", text: "the real error" }],
+          noise: 500,
+        },
+      },
+    },
+  });
+  await flooded.run();
+  const kept = JSON.parse(readFileSync(join(flooded.ui, "console-home-default.json"), "utf8")) as {
+    type: string;
+    text: string;
+  }[];
+  expect(kept).toHaveLength(200);
+  expect(kept.at(-1)).toMatchObject({ type: "error", text: "the real error" });
+  expect(kept.filter((entry) => entry.type === "log")).toHaveLength(199);
+  expect(json(join(flooded.ui, "home-default.json")).consoleDropped).toBe(801);
+  expect(readUiEvidence(flooded.paths, flooded.work.id)?.screens[0]?.console).toBe("error");
+  // The load event came after the flood: the page has its image.
+  expect(files(flooded.ui)).toContain("home-default@360.png");
+
+  const errors = project({
+    viewports: one,
+    bounds,
+    browser: {
+      pages: {
+        "/": {
+          consoleRepeat: { n: 300, type: "error", text: "broken" },
+          consoleAfter: Array.from({ length: 300 }, () => ({ type: "log", text: "noise" })),
+        },
+      },
+    },
+  });
+  await errors.run();
+  const written = JSON.parse(
+    readFileSync(join(errors.ui, "console-home-default.json"), "utf8"),
+  ) as { type: string }[];
+  expect(written).toHaveLength(200);
+  expect(written.every((entry) => entry.type === "error")).toBe(true);
+  expect(json(join(errors.ui, "home-default.json")).consoleDropped).toBe(400);
+}, 120_000);
+
+test(`${FLOOD} AC-6: a page whose tab sent more than two hundred document answers before its status is read is said not captured and leaves no file; the next page is captured, and so is one with fewer`, async () => {
+  const p = project({
+    screens: [
+      ["many", "default"],
+      ["ok", "default"],
+      ["some", "default"],
+    ],
+    pages: { many: "/many", ok: "/ok", some: "/some" },
+    viewports: [{ width: 360, height: 800 }],
+    bounds: { loadMs: 5000, commandMs: 5000 },
+    browser: {
+      pages: {
+        "/many": { documents: 250, lastStatus: 404 },
+        "/ok": {},
+        "/some": { documents: 150 },
+      },
+    },
+  });
+  const outcome = await p.run();
+  expect(outcome.captureLines.slice(0, 2)).toEqual([
+    "ui capture: many-default not captured: more than 200 document answers before the load",
+    "ui capture: 2 of 3 screens captured by the engine; viewports 360",
+  ]);
+  expect(files(p.ui)).toEqual([
+    "axe-ok-default.json",
+    "axe-some-default.json",
+    "console-ok-default.json",
+    "console-some-default.json",
+    "ok-default.json",
+    "ok-default@360.png",
+    "some-default.json",
+    "some-default@360.png",
+  ]);
+}, 120_000);

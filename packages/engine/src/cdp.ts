@@ -25,6 +25,16 @@ export interface PipeBounds {
   messageBytes: number;
 }
 
+/** What a client keeps of what the browser sends. */
+export interface PipeKeep {
+  /** The kind of an event the client reads, null for one it never reads. Asked of every event: it reads a few fields and builds nothing. */
+  kindOf(event: PipeEvent): string | null;
+  /** The event as kept: the fields the client reads, every string a copy that shares nothing with the message. Asked only of an event the pipe keeps. */
+  cut(event: PipeEvent, kind: string): PipeEvent;
+  /** The events kept of one kind for one session. */
+  perKind: number;
+}
+
 export interface BrowserPipe {
   /** The browser's pid, the leader of its own process group. */
   pid: number | undefined;
@@ -36,8 +46,10 @@ export interface BrowserPipe {
     /** The bound of this command when it is not the pipe's, and the words said when it is passed. */
     own?: { ms: number; why: string },
   ): Promise<Answer>;
-  /** The events of a session received so far, in their order of arrival. */
+  /** The events of a session kept so far, as the client's keep cut them, in their order of arrival. */
   events(sessionId: string): PipeEvent[];
+  /** The events of a kind a session sent past the bound: counted, not kept. */
+  dropped(sessionId: string, kind: string): number;
   /** Waits for an event of a session, one already received or the next; false when the bound passes or the browser is ended. */
   waitFor(sessionId: string, method: string, ms: number): Promise<boolean>;
   /** Why the browser is no longer spoken to, null while it is. */
@@ -78,6 +90,7 @@ export function openPipe(
   folder: string,
   env: NodeJS.ProcessEnv,
   bounds: PipeBounds,
+  keep: PipeKeep,
   platform: NodeJS.Platform = process.platform,
 ): BrowserPipe {
   let dead: string | null =
@@ -85,6 +98,10 @@ export function openPipe(
   let next = 0;
   const waiting = new Map<number, (answer: Answer) => void>();
   const received = new Map<string, PipeEvent[]>();
+  // Per session and kind: how many events are kept, and how many came past the bound.
+  const held = new Map<string, number>();
+  const passed = new Map<string, number>();
+  const slot = (sessionId: string, kind: string): string => `${sessionId}\u0000${kind}`;
   const listeners = new Set<() => void>();
   let child: ChildProcess | null = null;
 
@@ -153,13 +170,24 @@ export function openPipe(
     }
     if (typeof parsed.method !== "string") return;
     const sessionId = typeof parsed.sessionId === "string" ? parsed.sessionId : "";
-    const list = received.get(sessionId) ?? [];
-    received.set(sessionId, list);
-    list.push({
+    const event: PipeEvent = {
       method: parsed.method,
       params: isRecord(parsed.params) ? parsed.params : {},
       ...(sessionId ? { sessionId } : {}),
-    });
+    };
+    // What a tab sends is bounded as it arrives (finding 260): an event the client does not read
+    // is passed over, one past the bound of its kind is counted, and only a kept one is cut.
+    const kind = keep.kindOf(event);
+    if (kind !== null) {
+      const key = slot(sessionId, kind);
+      const count = held.get(key) ?? 0;
+      if (count < keep.perKind) {
+        held.set(key, count + 1);
+        const list = received.get(sessionId) ?? [];
+        received.set(sessionId, list);
+        list.push(keep.cut(event, kind));
+      } else passed.set(key, (passed.get(key) ?? 0) + 1);
+    }
     for (const wake of [...listeners]) wake();
   };
   fromBrowser?.on("data", (chunk: Buffer) => {
@@ -217,6 +245,7 @@ export function openPipe(
       });
     },
     events: (sessionId) => received.get(sessionId) ?? [],
+    dropped: (sessionId, kind) => passed.get(slot(sessionId, kind)) ?? 0,
     waitFor(sessionId, method, ms) {
       const has = (): boolean => (received.get(sessionId) ?? []).some((e) => e.method === method);
       if (has()) return Promise.resolve(true);

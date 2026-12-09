@@ -16915,11 +16915,14 @@ function browserArgs(profile) {
     "about:blank"
   ];
 }
-function openPipe(browser, folder, env, bounds, platform = process.platform) {
+function openPipe(browser, folder, env, bounds, keep, platform = process.platform) {
   let dead = platform === "win32" ? "the debugging pipe is not driven on win32" : null;
   let next = 0;
   const waiting = new Map;
   const received = new Map;
+  const held = new Map;
+  const passed = new Map;
+  const slot = (sessionId, kind) => `${sessionId}\x00${kind}`;
   const listeners = new Set;
   let child = null;
   const killGroup = () => {
@@ -16988,13 +16991,23 @@ function openPipe(browser, folder, env, bounds, platform = process.platform) {
     if (typeof parsed.method !== "string")
       return;
     const sessionId = typeof parsed.sessionId === "string" ? parsed.sessionId : "";
-    const list = received.get(sessionId) ?? [];
-    received.set(sessionId, list);
-    list.push({
+    const event = {
       method: parsed.method,
       params: isRecord6(parsed.params) ? parsed.params : {},
       ...sessionId ? { sessionId } : {}
-    });
+    };
+    const kind = keep.kindOf(event);
+    if (kind !== null) {
+      const key = slot(sessionId, kind);
+      const count = held.get(key) ?? 0;
+      if (count < keep.perKind) {
+        held.set(key, count + 1);
+        const list = received.get(sessionId) ?? [];
+        received.set(sessionId, list);
+        list.push(keep.cut(event, kind));
+      } else
+        passed.set(key, (passed.get(key) ?? 0) + 1);
+    }
     for (const wake of [...listeners])
       wake();
   };
@@ -17049,6 +17062,7 @@ function openPipe(browser, folder, env, bounds, platform = process.platform) {
       });
     },
     events: (sessionId) => received.get(sessionId) ?? [],
+    dropped: (sessionId, kind) => passed.get(slot(sessionId, kind)) ?? 0,
     waitFor(sessionId, method, ms) {
       const has = () => (received.get(sessionId) ?? []).some((e) => e.method === method);
       if (has())
@@ -17235,7 +17249,7 @@ async function captureUi(inputs) {
     rmSync10(folder, { recursive: true, force: true });
     return notRun(started.refused);
   }
-  const pipe = openPipe(browser, folder, namedEnv(env), bounds);
+  const pipe = openPipe(browser, folder, namedEnv(env), bounds, CAPTURE_KEEP);
   const lines = [];
   try {
     const first = await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" }, undefined, {
@@ -17316,7 +17330,10 @@ function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function cutText(text) {
-  let cut = text;
+  let length = text.length;
+  while (length > CONSOLE_TEXT_JSON_MAX)
+    length = Math.floor(length * 0.9);
+  let cut = length === text.length ? text : text.slice(0, length);
   while (Buffer.byteLength(JSON.stringify(cut)) > CONSOLE_TEXT_JSON_MAX)
     cut = cut.slice(0, Math.floor(cut.length * 0.9));
   return cut;
@@ -17336,24 +17353,69 @@ function boundedConsole(entries) {
   const kept = entries.filter((_, index) => keep.has(index)).map((entry) => ({ ...entry, text: cutText(entry.text) }));
   return { kept, dropped: entries.length - kept.length };
 }
-function consoleOf(pipe, session, page) {
-  const entries = [];
-  const at = new Date().toISOString();
-  for (const event of pipe.events(session)) {
-    if (event.method === "Runtime.consoleAPICalled") {
-      const args = Array.isArray(event.params.args) ? event.params.args : [];
-      const text = args.map((arg) => isRecord7(arg) ? String(arg.value ?? arg.description ?? arg.type ?? "") : String(arg)).join(" ");
-      const type = String(event.params.type ?? "log");
-      entries.push({ page, type: CONSOLE_TYPES.has(type) ? type : "log", text, at });
-    } else if (event.method === "Runtime.exceptionThrown") {
-      const details = isRecord7(event.params.exceptionDetails) ? event.params.exceptionDetails : {};
-      const thrown = isRecord7(details.exception) ? details.exception : {};
-      const text = String(thrown.description ?? details.text ?? "uncaught exception");
-      entries.push({ page, type: "error", text: text.split(`
-`)[0] ?? text, at });
-    }
+var LOADED = "Page.loadEventFired";
+var ANSWERED = "Network.responseReceived";
+var CONSOLE_CALLED = "Runtime.consoleAPICalled";
+var THROWN = "Runtime.exceptionThrown";
+var CONSOLE = "console";
+var copied = (text) => Buffer.from(text, "utf8").toString("utf8");
+function consoleType(event) {
+  const type = String(event.params.type ?? "log");
+  return CONSOLE_TYPES.has(type) ? type : "log";
+}
+function consoleEntry(event) {
+  if (event.method === THROWN) {
+    const details = isRecord7(event.params.exceptionDetails) ? event.params.exceptionDetails : {};
+    const thrown = isRecord7(details.exception) ? details.exception : {};
+    const text = String(thrown.description ?? details.text ?? "uncaught exception");
+    const end = text.indexOf(`
+`);
+    return { type: "error", text: end === -1 ? text : text.slice(0, end) };
   }
-  return entries;
+  const args = Array.isArray(event.params.args) ? event.params.args : [];
+  const text = args.map((arg) => isRecord7(arg) ? String(arg.value ?? arg.description ?? arg.type ?? "") : String(arg)).join(" ");
+  return { type: consoleType(event), text };
+}
+var CAPTURE_KEEP = {
+  kindOf(event) {
+    if (event.method === LOADED)
+      return "load";
+    if (event.method === ANSWERED)
+      return event.params.type === "Document" ? "document" : null;
+    if (event.method === THROWN)
+      return "console-grave";
+    if (event.method === CONSOLE_CALLED)
+      return GRAVE.has(consoleType(event)) ? "console-grave" : "console-plain";
+    return null;
+  },
+  cut(event, kind) {
+    if (kind === "load")
+      return { method: LOADED, params: {} };
+    if (kind === "document") {
+      const { frameId, response } = event.params;
+      const status = isRecord7(response) ? response.status : undefined;
+      return {
+        method: ANSWERED,
+        params: {
+          type: "Document",
+          ...typeof frameId === "string" ? { frameId: copied(frameId) } : {},
+          response: typeof status === "number" ? { status } : {}
+        }
+      };
+    }
+    const { type, text } = consoleEntry(event);
+    return { method: CONSOLE, params: { type: copied(type), text: copied(cutText(text)) } };
+  },
+  perKind: CONSOLE_ENTRIES_MAX
+};
+function consoleOf(pipe, session, page) {
+  const at = new Date().toISOString();
+  return pipe.events(session).filter((event) => event.method === CONSOLE).map((event) => ({
+    page,
+    type: String(event.params.type),
+    text: String(event.params.text),
+    at
+  }));
 }
 function writeNew(file, body) {
   rmSync10(file, { force: true });
@@ -17384,9 +17446,11 @@ async function capturePage(inputs) {
     const navigated = await ask("Page.navigate", { url }, session);
     if (typeof navigated.errorText === "string" && navigated.errorText)
       throw new NotCaptured(navigated.errorText);
-    if (!await pipe.waitFor(session, "Page.loadEventFired", bounds.loadMs))
+    if (!await pipe.waitFor(session, LOADED, bounds.loadMs))
       throw new NotCaptured(pipe.dead() ?? `no load event in ${seconds2(bounds.loadMs)} seconds`);
-    const documents = pipe.events(session).filter((e) => e.method === "Network.responseReceived" && e.params.type === "Document" && (navigated.frameId === undefined || e.params.frameId === navigated.frameId));
+    const documents = pipe.events(session).filter((e) => e.method === ANSWERED && e.params.type === "Document" && (navigated.frameId === undefined || e.params.frameId === navigated.frameId));
+    if (pipe.dropped(session, "document") > 0)
+      throw new NotCaptured(`more than ${CAPTURE_KEEP.perKind} document answers before the load`);
     const response = documents[documents.length - 1]?.params.response;
     const status = isRecord7(response) && typeof response.status === "number" ? response.status : 0;
     if (status >= 400)
@@ -17467,7 +17531,9 @@ async function capturePage(inputs) {
         last.dark = dark;
     }
     const href = await where();
-    const { kept, dropped } = boundedConsole(consoleOf(pipe, session, page));
+    const bounded = boundedConsole(consoleOf(pipe, session, page));
+    const kept = bounded.kept;
+    const dropped = bounded.dropped + pipe.dropped(session, "console-grave") + pipe.dropped(session, "console-plain");
     const consoleName = `console-${base}.json`;
     const axeName = `axe-${base}.json`;
     for (const image of images)

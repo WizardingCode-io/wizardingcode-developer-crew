@@ -3,6 +3,7 @@
 // --remote-debugging-pipe. Its first argument is a JSON file that says how it behaves; every
 // message it receives is appended to the file's `log`, one JSON line each, after a first line
 // with its pid and its arguments. It runs no axe: the axe call is answered from the page's `axe`.
+// A page's `noise` and `documents` (item 2026-12-09-002) flood the pipe at a navigation.
 import { appendFileSync, createReadStream, createWriteStream, readFileSync } from "node:fs";
 
 const config = JSON.parse(readFileSync(process.argv[2], "utf8"));
@@ -61,6 +62,33 @@ function navigate(message) {
       response: { url: state.url, status: page ? (page.status ?? 200) : 404 },
     },
   });
+  // More document answers than the page's own: other frames', then one of the page's own frame.
+  for (let i = 0; i < (page?.documents ?? 0); i++)
+    write({
+      sessionId,
+      method: "Network.responseReceived",
+      params: { type: "Document", frameId: "F2", response: { url: state.url, status: 200 } },
+    });
+  if (page?.documents && page.lastStatus !== undefined)
+    write({
+      sessionId,
+      method: "Network.responseReceived",
+      params: {
+        type: "Document",
+        frameId: "F1",
+        response: { url: state.url, status: page.lastStatus },
+      },
+    });
+  // Traffic the capture never reads.
+  for (let i = 0; i < (page?.noise ?? 0); i++) {
+    const filler = "n".repeat(1000);
+    write({ sessionId, method: "Network.requestWillBeSent", params: { requestId: `R${i}`, filler } });
+    write({
+      sessionId,
+      method: "Network.responseReceived",
+      params: { type: "Script", frameId: "F1", response: { url: state.url, status: 200 }, filler },
+    });
+  }
   for (const entry of consoleOf(page))
     write({
       sessionId,
