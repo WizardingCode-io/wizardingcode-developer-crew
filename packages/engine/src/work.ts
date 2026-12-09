@@ -376,7 +376,7 @@ export function openItems(paths: CrewPaths, except?: string): WorkItem[] {
 }
 
 /**
- * The checkout's most recently learned item (latest `learned.at`), with the fingerprint its last
+ * The checkout's most recently learned item that is no research item (latest `learned.at`), with the fingerprint its last
  * gate run proved, as `crew learn` reads it (finding 138): null when no item learned, and a null
  * fingerprint when that run's record is tampered or did not prove (finding 141).
  */
@@ -394,6 +394,9 @@ export function lastLearned(
     if (!existsSync(workJson(paths, id))) continue;
     const { work, tampered } = loadWork(paths, id);
     if (!work?.learned || tampered || work.abandoned) continue;
+    // A research item runs no gate and changes no watched file: it holds no fingerprint of the
+    // tree and takes nothing from what the item learned before it proved (finding 266).
+    if (work.kind === "research") continue;
     if (!latest || (latest.learned?.at ?? "") < work.learned.at) latest = work;
   }
   if (!latest) return null;

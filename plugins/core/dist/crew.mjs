@@ -8968,6 +8968,8 @@ function lastLearned(paths) {
     const { work, tampered } = loadWork(paths, id);
     if (!work?.learned || tampered || work.abandoned)
       continue;
+    if (work.kind === "research")
+      continue;
     if (!latest || (latest.learned?.at ?? "") < work.learned.at)
       latest = work;
   }
