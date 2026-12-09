@@ -499,7 +499,7 @@ test(`${ITEM} AC-4: ADR 0025's amendment names the databases' table, its twenty-
     expect(amendment, sentence).toContain(sentence);
 });
 
-test(`${ITEM} AC-5: finding 263 names the judge's record with no witness and the order the records stand in, is of medium severity and stays open`, () => {
+test(`${ITEM} AC-5: finding 263 names the judge's record with no witness and the order the records stand in, and is of medium severity`, () => {
   const findings = readFileSync(join(REPO, "docs", "real-use", "findings.md"), "utf8");
   const heading =
     "### 263. A reviewer's one answer is filed twice, the second with no runtime witness";
@@ -512,5 +512,4 @@ test(`${ITEM} AC-5: finding 263 names the judge's record with no witness and the
   expect(finding).toContain("a judge's run is now among the records with no witness");
   expect(finding).toContain("Severity: medium.");
   expect(finding).not.toContain("Severity: low.");
-  expect(finding).toContain("- Outcome: open.");
 });

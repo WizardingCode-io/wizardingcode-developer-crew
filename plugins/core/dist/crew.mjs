@@ -24218,18 +24218,43 @@ function answerItem(ctx, answer, active) {
   }
   return active?.id ?? null;
 }
-function onSubagentStop(ctx, payload) {
+var REPORT_ASKED = "[handback-send-enforce]";
+function promptText(line) {
+  const content = line.message?.content;
+  if (typeof content === "string")
+    return content;
+  if (!Array.isArray(content))
+    return "";
+  const first = content.find((p) => p.type === "text");
+  return typeof first?.text === "string" ? first.text : "";
+}
+function awaitsHandback(transcriptPath) {
+  const all = lines(transcriptPath);
+  let start = -1;
+  all.forEach((line, i) => {
+    if (isPrompt(line))
+      start = i;
+  });
+  const asked = all[start];
+  if (!asked || !promptText(asked).startsWith(REPORT_ASKED))
+    return false;
+  return !all.slice(start + 1).some((line) => line.type === "assistant");
+}
+function onSubagentStop(ctx, payload, wait) {
   const role = roleOf(payload.agent_type);
   if (!role)
     return {};
-  clearWorking(ctx.paths, role);
   const tell = (text) => {
     leaveNotice(ctx, text);
     return { systemMessage: text };
   };
   const answer = roleAnswer(payload.agent_transcript_path, payload.last_assistant_message, {
-    ms: handbackWaitMs(ctx.env)
+    ms: handbackWaitMs(ctx.env),
+    ...wait?.sleep ? { sleep: wait.sleep } : {}
   });
+  if (awaitsHandback(payload.agent_transcript_path))
+    return {};
+  clearWorking(ctx.paths, role);
   const active = activeWork(ctx.paths);
   const id = answerItem(ctx, answer, active?.work ?? null);
   if (!id)

@@ -372,7 +372,7 @@ test(`${ITEM} AC-4: ADR 0025's amendment names the agent tools' table, its fourt
     expect(amendment, sentence).toContain(sentence);
 });
 
-test(`${ITEM} AC-5: finding 263 is filed open, names the second filing with no runtime witness and the finding it may be a return of`, () => {
+test(`${ITEM} AC-5: finding 263 names the second filing with no runtime witness and the finding it may be a return of`, () => {
   const findings = readFileSync(join(REPO, "docs", "real-use", "findings.md"), "utf8");
   const heading =
     "### 263. A reviewer's one answer is filed twice, the second with no runtime witness";
@@ -382,5 +382,4 @@ test(`${ITEM} AC-5: finding 263 is filed open, names the second filing with no r
   const finding = next === -1 ? from : from.slice(0, next);
   expect(finding).toContain("answers with no runtime witness: review-code-quality");
   expect(finding).toContain("finding 247");
-  expect(finding).toContain("- Outcome: open.");
 });

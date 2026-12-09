@@ -403,6 +403,35 @@ export function answerItem(
   return active?.id ?? null;
 }
 
+/** How the runtime's own prompt for a role's report starts, as two transcripts of 2026-12-08 show it. */
+const REPORT_ASKED = "[handback-send-enforce]";
+
+/** A prompt's text: its content when that is a string, else its first text part. */
+function promptText(line: Line): string {
+  const content = line.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const first = (content as { type?: string; text?: unknown }[]).find((p) => p.type === "text");
+  return typeof first?.text === "string" ? first.text : "";
+}
+
+/**
+ * Whether the runtime has asked the role for its report and the role has not answered yet: the
+ * transcript's last prompt starts with the runtime's words and no line of the role stands after
+ * it. A role that ends its turn with text and no hand-back is stopped, asked so, and stopped
+ * again after its hand-back (finding 263): the first of those stops is not the role's end.
+ */
+export function awaitsHandback(transcriptPath: string | undefined): boolean {
+  const all = lines(transcriptPath);
+  let start = -1;
+  all.forEach((line, i) => {
+    if (isPrompt(line)) start = i;
+  });
+  const asked = all[start];
+  if (!asked || !promptText(asked).startsWith(REPORT_ASKED)) return false;
+  return !all.slice(start + 1).some((line) => line.type === "assistant");
+}
+
 /**
  * A role of this plugin stopped: its answer is saved where its type says, its end and its tokens
  * go into the active item's evidence, a judge's stop ends a `role` wait, and a resumed role's
@@ -411,13 +440,16 @@ export function answerItem(
  * be saved or recorded, or was not there to save, is said in `systemMessage`, never dropped in
  * silence (risk review): the session then saves the answer from the transcript or runs the role
  * again, instead of reading an earlier round's file as the current answer.
+ * A stop the runtime is about to continue files nothing (`awaitsHandback`); `wait.sleep` is the
+ * hand-back wait's sleep, a test's seam.
  */
-export function onSubagentStop(ctx: HookContext, payload: HookPayload): HookResponse {
+export function onSubagentStop(
+  ctx: HookContext,
+  payload: HookPayload,
+  wait?: { sleep?: (ms: number) => void },
+): HookResponse {
   const role = roleOf(payload.agent_type);
   if (!role) return {};
-  // The role is no longer working, whatever became of its answer (SP7 §14): cleared before any
-  // check of the item or the transcript, so a stop with nothing to record still clears.
-  clearWorking(ctx.paths, role);
   // What this hook says reaches the person in `systemMessage`; the session's model reads it as a
   // notice at its next tool call, prompt or blocked turn end (hooks/notices.ts).
   const tell = (text: string): HookResponse => {
@@ -426,7 +458,15 @@ export function onSubagentStop(ctx: HookContext, payload: HookPayload): HookResp
   };
   const answer = roleAnswer(payload.agent_transcript_path, payload.last_assistant_message, {
     ms: handbackWaitMs(ctx.env),
+    ...(wait?.sleep ? { sleep: wait.sleep } : {}),
   });
+  // Asked only after the wait: a stop can be read before the role's last line reaches the file,
+  // and the hand-back of the role's real stop may be that line. The role is still working, so it
+  // stays on the working list, no witness is spent and nothing is said.
+  if (awaitsHandback(payload.agent_transcript_path)) return {};
+  // The role is no longer working, whatever became of its answer (SP7 §14): cleared before any
+  // check of the item, so a stop with nothing to record still clears.
+  clearWorking(ctx.paths, role);
   // The active item, read once after the hand-back wait: the item the answer goes to is the one
   // read then (the security lead's R-2 of 2026-10-23-005).
   const active = activeWork(ctx.paths);

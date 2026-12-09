@@ -18,6 +18,7 @@ import {
   agentName,
   answerFile,
   archiveExisting,
+  awaitsHandback,
   freeArchiveIndex,
   onSubagentStop,
   personalityOf,
@@ -33,6 +34,7 @@ import * as store from "../src/store.ts";
 import { ROLE_NAMES } from "../src/team.ts";
 import type { Mailbox, RoleRecord, WorkItem } from "../src/types.ts";
 import { fileHash, replyFile } from "../src/validation.ts";
+import { recordSpawn } from "../src/witness.ts";
 import {
   activeWork,
   addCriterion,
@@ -1907,4 +1909,247 @@ test("2026-10-31-005 AC-8: a fresh goldfish's answer lands at its file with the 
     .filter((r) => r.agentId === "g2")
     .at(-1);
   expect(resumed?.file).not.toBe("spec-review/goldfish-zoom-out.md");
+});
+
+// Item 2026-12-09-004 (finding 263): the runtime stops a role that ended its turn with text, asks
+// it for its report by a prompt of its own, and stops it again after the hand-back.
+const TWICE = "2026-12-09-004";
+const ENFORCE =
+  '[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: "<your report>"}) now.';
+const said = (text: string) => ({
+  type: "assistant",
+  message: { content: [{ type: "text", text }] },
+});
+const FINDINGS = "# code-quality findings\n## Findings\n- none\n";
+/** A session whose hook waits `waitMs` for a hand-back, and a reviewer's stop over a transcript of lines. */
+function reviewerStops(waitMs = 0) {
+  const made = session();
+  made.ctx.env.WIZARDINGCODE_CREW_HANDBACK_WAIT_MS = String(waitMs);
+  const dir = tempDir("crew-turns-");
+  const file = join(dir, "agent-turns.jsonl");
+  const payload = (lines: object[], more: Record<string, unknown> = {}) => ({
+    agent_id: "rev-1",
+    agent_type: `${PLUGIN}:review-code-quality`,
+    agent_transcript_path: turns(dir, lines),
+    last_assistant_message: FINDINGS,
+    ...more,
+  });
+  const records = () =>
+    (loadEvidence(made.ctx.paths, made.work.id).evidence.roles ?? []).filter(
+      (r) => r.agent === "review-code-quality",
+    );
+  const filed = join(
+    made.root,
+    ".crew",
+    "work",
+    made.work.id,
+    "review",
+    "code-quality.findings.md",
+  );
+  return { ...made, file, payload, records, filed };
+}
+
+test(`${TWICE} AC-2: a stop that is not the one the runtime continues is filed as before: a role that answered the runtime's prompt with text, a resumed one that did, a role cut off, and a prompt that only quotes the runtime's words`, () => {
+  // The runtime's prompt answered with more text and no hand-back: the payload's text is the answer.
+  const again = reviewerStops();
+  expect(
+    onSubagentStop(
+      again.ctx,
+      again.payload([prompt("go"), said("first"), prompt(ENFORCE), said(FINDINGS)]),
+    ),
+  ).toEqual({});
+  expect(again.records().map((r) => r.file)).toEqual(["review/code-quality.findings.md"]);
+  expect(readFileSync(again.filed, "utf8")).toBe(FINDINGS);
+
+  // The same of a resumed lead: an end with no file, and the session told.
+  const { root, ctx, work } = session();
+  work.route = "standard";
+  work.phase = "conclave";
+  saveWork(ctx.paths, work);
+  ctx.env.WIZARDINGCODE_CREW_HANDBACK_WAIT_MS = "0";
+  const dir = tempDir("crew-turns-");
+  const spec = `# qa lead's validation of ${work.id}: spec\nverdict: validated\n## Returns\n- none\n## Notes\n- round 1\n`;
+  const lead = (lines: object[]) =>
+    onSubagentStop(ctx, {
+      agent_id: "q",
+      agent_type: `${PLUGIN}:tech-lead`,
+      agent_transcript_path: turns(dir, lines),
+      last_assistant_message: "Done.",
+    });
+  const first = [prompt("go"), handback(spec), toolResult()];
+  lead(first);
+  const out = lead([...first, prompt("the delivery"), said("x"), prompt(ENFORCE), said("y")]);
+  expect(out.systemMessage).toContain("Crew: tech-lead stopped with no answer");
+  expect(
+    (loadEvidence(ctx.paths, work.id).evidence.roles ?? [])
+      .filter((r) => r.agent === "tech-lead")
+      .map((r) => r.file),
+  ).toEqual(["conclave/lead-qa.md", null]);
+  expect(readdirSync(join(root, ".crew", "work", work.id, "conclave")).sort()).toEqual([
+    "lead-qa.md",
+  ]);
+
+  // A role cut off before any line of its own.
+  const cut = reviewerStops();
+  expect(onSubagentStop(cut.ctx, cut.payload([prompt("go")]))).toEqual({});
+  expect(cut.records().map((r) => r.file)).toEqual(["review/code-quality.findings.md"]);
+  expect(readFileSync(cut.filed, "utf8")).toBe(FINDINGS);
+
+  // A prompt that holds the runtime's words after other text does not start with them.
+  const quoted = reviewerStops();
+  expect(
+    onSubagentStop(
+      quoted.ctx,
+      quoted.payload([
+        prompt("The runtime said: [handback-send-enforce] Your report has not been delivered."),
+      ]),
+    ),
+  ).toEqual({});
+  expect(quoted.records().map((r) => r.file)).toEqual(["review/code-quality.findings.md"]);
+});
+
+const HANDED = "# code-quality findings\n## Findings\n- F-1 · advisory · a.ts:1 · a name\n";
+/** A reviewer the runtime told of and the session sees working, with the hook's wait. */
+function reviewerAtWork(waitMs = 0) {
+  const r = reviewerStops(waitMs);
+  recordSpawn(r.ctx.paths, "rev-1", "review-code-quality", "s");
+  recordWorking(r.ctx.paths, {
+    agent: "review-code-quality",
+    team: null,
+    since: new Date(Date.now() - 5000).toISOString(),
+    sessionId: "s",
+  });
+  const working = () => workingRoles(r.ctx.paths).map((w) => w.agent);
+  return { ...r, working };
+}
+
+test(`${TWICE} AC-1: a reviewer's stop at the runtime's prompt for its report files nothing, spends no witness and leaves it working; the stop after its hand-back files the answer once, witnessed, whatever mark the runtime gives that stop`, () => {
+  const r = reviewerAtWork();
+  const start = [prompt("go"), said(FINDINGS), prompt(ENFORCE)];
+  expect(onSubagentStop(r.ctx, r.payload(start))).toEqual({});
+  expect(r.records()).toEqual([]);
+  expect(existsSync(r.filed)).toBe(false);
+  expect(r.working()).toEqual(["review-code-quality"]);
+  const out = onSubagentStop(
+    r.ctx,
+    r.payload([...start, handback(HANDED), toolResult()], { stop_hook_active: true }),
+  );
+  expect(out).toEqual({});
+  expect(r.records().map((x) => [x.file, x.witnessed])).toEqual([
+    ["review/code-quality.findings.md", true],
+  ]);
+  expect(readFileSync(r.filed, "utf8")).toBe(HANDED);
+  expect(r.working()).toEqual([]);
+});
+
+test(`${TWICE} AC-1: a resumed lead's stop at the runtime's prompt records no end and says nothing; its hand-back is then filed as its reply, witnessed`, () => {
+  const { ctx, work } = session();
+  work.route = "standard";
+  work.phase = "conclave";
+  saveWork(ctx.paths, work);
+  ctx.env.WIZARDINGCODE_CREW_HANDBACK_WAIT_MS = "0";
+  const dir = tempDir("crew-turns-");
+  const answer = (round: number) =>
+    `# qa lead's validation of ${work.id}: spec\nverdict: validated\n## Returns\n- none\n## Notes\n- round ${round}\n`;
+  const lead = (lines: object[]) =>
+    onSubagentStop(ctx, {
+      agent_id: "q",
+      agent_type: `${PLUGIN}:tech-lead`,
+      agent_transcript_path: turns(dir, lines),
+      last_assistant_message: "Done.",
+    });
+  const records = () =>
+    (loadEvidence(ctx.paths, work.id).evidence.roles ?? [])
+      .filter((r) => r.agent === "tech-lead")
+      .map((r) => [r.file, r.witnessed]);
+  recordSpawn(ctx.paths, "q", "tech-lead", "s");
+  const first = [prompt("go"), handback(answer(1)), toolResult()];
+  lead(first);
+  expect(records()).toEqual([["conclave/lead-qa.md", true]]);
+  // Resumed: the runtime tells of it again, and it ends its turn with text.
+  recordSpawn(ctx.paths, "q", "tech-lead", "s");
+  const asked = [...first, prompt("the spec changed"), said("It holds."), prompt(ENFORCE)];
+  expect(lead(asked)).toEqual({});
+  expect(records()).toEqual([["conclave/lead-qa.md", true]]);
+  const out = lead([...asked, handback(answer(2)), toolResult()]);
+  expect(out.systemMessage ?? "").not.toContain("stopped with no answer");
+  expect(records()).toEqual([
+    ["conclave/lead-qa.md", true],
+    ["conclave/lead-qa-reply.md", true],
+  ]);
+});
+
+test(`${TWICE} AC-1: the hook decides after its wait: a runtime's prompt written during the wait is passed over, and a hand-back written during the wait is filed`, () => {
+  // The stop was read before the runtime's prompt reached the file.
+  const late = reviewerAtWork(100);
+  const during = (line: object) => ({
+    sleep: () => appendFileSync(late.file, `${JSON.stringify(line)}\n`),
+  });
+  expect(
+    onSubagentStop(late.ctx, late.payload([prompt("go"), said(FINDINGS)]), during(prompt(ENFORCE))),
+  ).toEqual({});
+  expect(late.records()).toEqual([]);
+  expect(existsSync(late.filed)).toBe(false);
+  expect(late.working()).toEqual(["review-code-quality"]);
+
+  // The role's last stop, read before its hand-back reached the file.
+  const last = reviewerAtWork(100);
+  expect(
+    onSubagentStop(last.ctx, last.payload([prompt("go"), said(FINDINGS), prompt(ENFORCE)]), {
+      sleep: () => appendFileSync(last.file, `${JSON.stringify(handback(HANDED))}\n`),
+    }),
+  ).toEqual({});
+  expect(last.records().map((x) => [x.file, x.witnessed])).toEqual([
+    ["review/code-quality.findings.md", true],
+  ]);
+  expect(readFileSync(last.filed, "utf8")).toBe(HANDED);
+  expect(last.working()).toEqual([]);
+});
+
+test(`${TWICE} AC-1: awaitsHandback is true only of a transcript whose last prompt starts with the runtime's words and has no line of the role after it`, () => {
+  const dir = tempDir("crew-turns-");
+  const parts = (text: string) => ({
+    type: "user",
+    message: { role: "user", content: [{ type: "text", text }] },
+  });
+  expect(awaitsHandback(join(dir, "missing.jsonl"))).toBe(false);
+  expect(awaitsHandback(undefined)).toBe(false);
+  expect(awaitsHandback(turns(dir, [said("no prompt")]))).toBe(false);
+  expect(awaitsHandback(turns(dir, [prompt("go"), said("x"), prompt(ENFORCE), said("y")]))).toBe(
+    false,
+  );
+  expect(awaitsHandback(turns(dir, [prompt("go"), parts(`See: ${ENFORCE}`)]))).toBe(false);
+  expect(awaitsHandback(turns(dir, [prompt(ENFORCE), toolUse(), toolResult()]))).toBe(false);
+  expect(awaitsHandback(turns(dir, [prompt("go"), said("x"), prompt(ENFORCE)]))).toBe(true);
+  expect(awaitsHandback(turns(dir, [prompt("go"), said("x"), parts(ENFORCE)]))).toBe(true);
+});
+
+test(`${TWICE} AC-3: finding 263 is closed by this item, with its cause, what the hook does at the first stop, what is not known and the tests that prove it`, () => {
+  const findings = readFileSync(
+    join(import.meta.dir, "..", "..", "..", "docs", "real-use", "findings.md"),
+    "utf8",
+  );
+  const heading =
+    "\n### 263. A reviewer's one answer is filed twice, the second with no runtime witness\n";
+  const from = findings.slice(findings.indexOf(heading));
+  expect(from.startsWith(heading)).toBe(true);
+  const finding = from.slice(0, from.indexOf("\n### ", 1));
+  for (const sentence of [
+    "- Outcome: closed by item `2026-12-09-004`",
+    "[handback-send-enforce]",
+    "files nothing",
+    "probes/two-stops-of-one-turn.txt",
+    "the witness entry of that agent stays unspent",
+    "packages/engine/tests/hooks-subagent-stop.test.ts",
+    // What the tests of the items before this one read.
+    "answers with no runtime witness: review-code-quality",
+    "finding 247",
+    "judge stopped with no answer",
+    "before the witnessed record of the same run",
+    "a judge's run is now among the records with no witness",
+    "Severity: medium.",
+  ])
+    expect(finding, sentence).toContain(sentence);
+  expect(finding).not.toContain("Severity: low.");
+  expect(finding).not.toContain("- Outcome: open.");
 });
