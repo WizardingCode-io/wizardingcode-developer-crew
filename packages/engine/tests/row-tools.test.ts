@@ -506,6 +506,7 @@ test(`${ITEM} AC-8: the form's not told line, the reference's bullet and the ADR
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
+    "Amendment of 2026-12-08 (item 2026-12-08-007)",
   ]);
   for (const phrase of [
     "under a ready row",

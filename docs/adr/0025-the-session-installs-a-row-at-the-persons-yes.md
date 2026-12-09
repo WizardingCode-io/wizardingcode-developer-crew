@@ -259,3 +259,19 @@ Detection 6 of the teams' inventory: the form of the ETL team tells the data too
 - **Where a sign is looked for.** A file or a folder is looked for in a target's folder alone. The tools' pages fix the names (`dbt_project.yml`, `prefect.yaml`, `meltano.yml`, `databricks.yml`, the folder `.dlt`) and not always the place, so a project that keeps one in a folder that is no target is not shown by it. The folder `.dlt` is seen and never listed or read, and neither is any of the files. A file or a folder of a fixed name is a sign in a target of every stack the engine reads.
 - **What is left out.** The two rows whose page was never opened (Confluent's and Looker's managed servers) have no address a table can name. Apache Airflow's `dags` folder has no fixed place in the project. datacontract-cli is installed as a tool of the machine. OpenMetadata, Apache Superset, Preset, Power BI and Fabric are an instance or a service with no library read on a page. The page of k6 was not read. The three sets of skills of the user's links are for many technologies.
 - **Another item's.** The databases and the providers of the ETL declaration, and the vector and search databases of the agentic-os declaration, are not in it: they are what is left of detection 3 for the teams other than the backend.
+
+## Amendment of 2026-12-08 (item 2026-12-08-007)
+
+Detection 7 of the teams' inventory: the forms of the agentic-os and researchers teams tell the agent tool a row is for.
+
+- **The table.** `AGENT_ROW_TOOLS` in `packages/engine/src/detect/row-tools-agents.ts`: fourteen tools at thirty pages. They are Langfuse, Opik, Phoenix, Braintrust, Weights & Biases, LangSmith, LangChain, Mastra, the Vercel AI SDK, Mem0, Zep, Exa, Tavily and Firecrawl. On that day thirty-two rows stood at those pages, twenty-eight of the agentic-os declaration and four of the researchers', all held, and no row of another declaration. The lookup of the amendment before this one reads this table as its fourth.
+- **The signs.** A sign of this table is a name a manifest declares and nothing else: the tool's own package, read on 2026-12-08 on an install line of the tool's own page, and matched whole. LangGraph's two names are signs of the LangChain rows, since it is LangChain's library and has no row of its own. A short name (`ai`, `opik`, `weave`, `firecrawl`, `mem0ai`) is the tool's own on its registry; a project's own package or an alias of that name is shown as the tool.
+- **The state.** The line is no input of a row's state, and a row shown is no yes to an install and no consent for a hosted row. Many of these rows are hosted or need a key, and six stand in the table of what is not installed; each is held as it was.
+- **What is left out.**
+  - A page several tools share: `https://github.com/anthropics/claude-plugins-official`, `https://github.com/anthropics/skills` and `https://github.com/laravel/boost`. A table keyed by page cannot tell their rows apart.
+  - A name other tools' projects declare too: `openai`, `anthropic` and `@anthropic-ai/sdk` are installed beside Langfuse, Weave, LangSmith and Phoenix on those tools' own pages, so the rows of OpenAI and of the Claude Platform are not told of.
+  - A tool whose package was not read on a page: Graphiti, Letta, Arize AX, Pydantic, Google's and Gemini's, Cognee, Hindsight, Supermemory, Helicone, Brave Search, Honcho, claude-mem, basic-memory, and Braintrust's TypeScript package.
+  - A tool no manifest declares: Context7, the MCP Inspector and Playwright's server.
+  - The researchers' sets of skills and the memory documents, which are no tool a project declares.
+  - Laravel MCP, Vercel's mcp-handler and Vercel's server: not agent tools of this detection's list, and the pages of the first two were not read.
+- **Another item's.** The vector and search databases of the agentic-os declaration are not in it: they are what is left of detection 3.

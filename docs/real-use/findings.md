@@ -2143,3 +2143,12 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a cell that says a tool is not hosted does not hold its row as hosted; the row is held or ready by what else its cells say.
 - Evidence: `.crew/work/2026-12-08-005-detection-5-of-the-teams-inventory-a-tea/conclave/researcher.md`. The error is towards a hold, so no row is installed by it.
 - Outcome: open.
+
+### 263. A reviewer's one answer is filed twice, the second with no runtime witness
+
+- Date: 2026-12-08. Project: this repository, at the gate of item `2026-12-08-006`. Category: `defect`. Severity: low.
+- What happened: the code reviewer was launched once and answered once. The item's report lists two records of `review/code-quality.findings.md` for it, five seconds apart (22:28:24 and 22:28:29), the first "hook, witnessed" and the second "hook" alone, and the record of the judgement printed "answers with no runtime witness: review-code-quality". The test reviewer, launched in the same message, has one record. In item `2026-12-08-007` the security lead's resumed validation was filed, and the next hook line said the role "stopped with no answer"; whether that is the same second stop was not traced.
+- Expected: a second stop of a run whose answer is already filed adds no record, as finding 247 was closed to have it (item `2026-12-06-003`).
+- Cause: not known. It reads like finding 247, the same symptom; whether this is its return or another path (a second stop that the runtime does not mark as continuing, or an answer whose hash differs) was not traced.
+- Evidence: `.crew/work/2026-12-08-006-detection-6-of-the-teams-inventory-the-e/report.md` (the role records and the line after them) and `evidence.json` there. The judgement gate was ruled on the witnessed answer.
+- Outcome: open.

@@ -22,8 +22,8 @@ const PROMPTFOO_FILE = { files: ["promptfooconfig.yaml"] };
  * Python under them would mislead); shadcn (its page calls `components.json` optional and fixes no
  * place for it); Trunk and Magic UI (no package or file on the page read); Flutter, Dart and
  * Android (stacks whose manifests the engine does not read); `framer-motion`, Storybook's packages
- * and `next.config.*` (not read on a page that day); the eval and observability platforms, which
- * are another item's.
+ * and `next.config.*` (not read on a page that day); the eval and observability platforms (the
+ * table of `row-tools-agents.ts` tells of them).
  */
 export const TEST_AND_FRONTEND_ROW_TOOLS: readonly RowTool[] = [
   // The signs of the Cypress entry of `ROW_TOOLS`, read from it and not written twice.

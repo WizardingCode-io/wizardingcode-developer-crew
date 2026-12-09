@@ -232,6 +232,7 @@ test(`${ITEM} AC-1 and AC-3: over the eight real declarations each of the twenty
   const told = new Set([
     ...PAGES,
     ...DATA_PAGES,
+    ...AGENT_PAGES,
     ...ROW_TOOLS.map((entry) => entry.page),
     ...PLATFORMS.flatMap((entry) => entry.pages),
   ]);
@@ -350,6 +351,40 @@ const DATA_PAGES = [
   "https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp",
   "https://github.com/databricks/databricks-agent-skills",
   "https://docs.greatexpectations.io/docs/core/set_up_a_gx_environment/install_agent_skills",
+];
+
+// The pages of the agent tools' table of item 2026-12-08-007, written here and not read from the engine.
+const AGENT_PAGES = [
+  "https://mcp.reference.langfuse.com",
+  "https://langfuse.com/docs/api-and-data-platform/features/mcp-server.md",
+  "https://github.com/langfuse/mcp-server-langfuse",
+  "https://github.com/langfuse/skills",
+  "https://github.com/comet-ml/opik-mcp",
+  "https://github.com/comet-ml/opik-skills",
+  "https://arize.com/docs/phoenix/integrations/mcp.md",
+  "https://github.com/Arize-ai/phoenix/commit/747b518d1231fc5a8547028025dc3b0b08f1ce5a",
+  "https://github.com/Arize-ai/phoenix",
+  "https://braintrust.dev/docs/integrations/developer-tools/mcp.md",
+  "https://github.com/braintrustdata/braintrust-skills",
+  "https://github.com/wandb/wandb-mcp-server",
+  "https://github.com/wandb/skills",
+  "https://docs.langchain.com/langsmith/langsmith-remote-mcp.md",
+  "https://github.com/langchain-ai/langsmith-mcp-server",
+  "https://github.com/langchain-ai/langsmith-skills",
+  "https://docs.langchain.com/use-these-docs.md",
+  "https://github.com/langchain-ai/langchain-skills",
+  "https://mastra.ai/reference/build-with-ai/llms.txt",
+  "https://github.com/mastra-ai/skills",
+  "https://github.com/vercel/ai",
+  "https://github.com/mem0ai/mem0-mcp",
+  "https://github.com/mem0ai/mem0",
+  "https://docs.mem0.ai/platform/mem0-mcp.md",
+  "https://help.getzep.com/docs-mcp-server.md",
+  "https://help.getzep.com/context-mcp-server.md",
+  "https://github.com/getzep/building-with-zep-plugin",
+  "https://github.com/exa-labs/exa-mcp-server",
+  "https://github.com/tavily-ai/tavily-mcp",
+  "https://github.com/firecrawl/firecrawl-mcp-server",
 ];
 
 const HEADER = "| Tool or service | Server or skills | Read at | How it is installed |";

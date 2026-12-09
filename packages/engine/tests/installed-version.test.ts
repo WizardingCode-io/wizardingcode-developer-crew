@@ -611,6 +611,7 @@ test(`${ITEM} AC-15: the reference tells the session what --installed records fo
     "Amendment of 2026-12-08 (item 2026-12-08-004)",
     "Amendment of 2026-12-08 (item 2026-12-08-005)",
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
+    "Amendment of 2026-12-08 (item 2026-12-08-007)",
   ]);
   for (const words of [
     "installed_plugins.json",
