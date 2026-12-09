@@ -432,7 +432,7 @@ test(`${ITEM} AC-4: ADR 0025's amendment names the data tools' table, its fiftee
     expect(amendment, sentence).toContain(sentence);
 });
 
-test(`${ITEM} AC-5: finding 262 names holdOf as where the word is asked, and stays open`, () => {
+test(`${ITEM} AC-5: finding 262 names holdOf as where the word is asked`, () => {
   const findings = readFileSync(join(REPO, "docs", "real-use", "findings.md"), "utf8");
   const heading =
     "### 262. The hosted hold reads the word hosted with no regard for a negation before it";
@@ -442,5 +442,4 @@ test(`${ITEM} AC-5: finding 262 names holdOf as where the word is asked, and sta
   const finding = next === -1 ? from : from.slice(0, next);
   expect(finding).toContain("(`packages/engine/src/team-sources.ts`, `holdOf`)");
   expect(finding).not.toContain("recordedInstall");
-  expect(finding).toContain("- Outcome: open.");
 });

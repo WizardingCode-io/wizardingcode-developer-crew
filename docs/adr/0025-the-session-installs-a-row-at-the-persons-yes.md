@@ -292,3 +292,14 @@ What is left of detection 3 of the teams' inventory: the forms of the ETL and ag
   - A name not read on an install line: Snowflake's Go module, Meilisearch's and Typesense's community libraries, and a PHP project's Snowflake.
   - The memory tools, which the amendment of item 2026-12-08-007 named.
 - **Detection 3.** With this table detection 3 has nothing left for a row of a database.
+
+## Amendment of 2026-12-09 (item 2026-12-09-006)
+
+Finding 262: the hosted order's word test read the word "hosted" in a row's second cell whatever stood before it, so a row that says its server has no hosted address was held as hosted. The user's word of 2026-12-09: correct it.
+
+- **The rule.** The word test passes over an occurrence of "hosted" inside the phrases "no hosted address" and "no hosted server", whole and with one space between their words, and no other denial. A closed list in the engine, as the words of the not-stable order are.
+- **What still holds a row as hosted.** Any other occurrence of the word in the second cell, a cell that holds a denied occurrence and another among them; a denial in other words ("not hosted", "never hosted", "without the hosted server", "no server hosted by the vendor", "self-hosted"); a denial of something else ("no hosted setup" says nothing of where a session's data goes); and an address in a line, whatever the cell says. Every denial the rule does not read errs towards a hold.
+- **What the rule cannot know: a cell that says a server has no hosted address when it is hosted.** That is a wrong definition. Such a row is then held as hosted only where a line adds the server by an address or another occurrence of the word stands in its cell.
+- **The row it changed.** On that day one row of the nine declarations held such a phrase: the row of promptfoo's server in the agentic-os declaration. It stays held, and by one order alone, "its last cell says more than its lines", which rests on the words of its last cell; its server has tools that write and act, and no other order of the engine holds its line.
+- **A consent.** A consent already recorded for such a row lifts nothing: the row is no longer held as hosted, so the record is not read for it, and `--consented` at its page is refused as for any row not held for being hosted. None could be recorded for the promptfoo row, which a consent never made ready.
+

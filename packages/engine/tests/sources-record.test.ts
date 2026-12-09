@@ -797,6 +797,7 @@ test(`${ITEM} AC-14: the reference, the ADR's amendment, the help and the usage 
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-007)",
     "Amendment of 2026-12-09 (item 2026-12-09-001)",
+    "Amendment of 2026-12-09 (item 2026-12-09-006)",
   ]);
   for (const phrase of [
     NAME,

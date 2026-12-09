@@ -538,7 +538,7 @@ test(`${ITEM} AC-5: ADR 0025's amendment says a held row at a page of the row to
   expect(understand).not.toContain("a cloud or a platform the engine knows a sign of");
 });
 
-test(`${ITEM} AC-6: finding 262 is on record, open: the hosted hold reads the word with no regard for a negation`, () => {
+test(`${ITEM} AC-6: finding 262 is on record: the hosted hold reads the word with no regard for a negation`, () => {
   const findings = readFileSync(join(REPO, "docs", "real-use", "findings.md"), "utf8");
   const heading =
     "### 262. The hosted hold reads the word hosted with no regard for a negation before it";
@@ -548,7 +548,6 @@ test(`${ITEM} AC-6: finding 262 is on record, open: the hosted hold reads the wo
   const finding = next === -1 ? from : from.slice(0, next);
   expect(finding).toContain("it has no hosted address");
   expect(finding).toContain("`plugins/core/teams/agentic-os.md`");
-  expect(finding).toContain("- Outcome: open.");
 });
 
 // The pages of the databases' table of item 2026-12-09-001 (`row-tools-databases.ts`), written here and not read from the engine.

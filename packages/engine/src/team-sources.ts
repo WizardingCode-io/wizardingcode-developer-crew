@@ -447,6 +447,8 @@ const NOT_STABLE_PHRASES: readonly string[] = [
   "pre-release",
   "alpha",
 ];
+/** The phrases of a second cell that deny the server's own hosted address: an occurrence of "hosted" inside one does not make the row hosted (finding 262). Closed: no other denial is read. */
+const NOT_HOSTED_PHRASES: readonly string[] = ["no hosted address", "no hosted server"];
 /** The words that only join the lines of a last cell, in lower case alone; "or" joins alternatives, which say more than the lines (finding 257). */
 const JOINING_WORDS: readonly string[] = ["then", "and"];
 const NOT_STABLE_TAG = /.@(?:rc|beta|alpha|next|canary)$/;
@@ -512,6 +514,27 @@ function holdsAnAddress(line: string): boolean {
   });
 }
 
+/**
+ * Whether a cell says the row's server is hosted: the word "hosted", whole, but for an occurrence
+ * inside one of `NOT_HOSTED_PHRASES`, whole too. A cell that denies in any other words, or that
+ * holds another occurrence beside a denied one, still says it: the error stays towards a hold.
+ */
+function saysHosted(cell: string | undefined): boolean {
+  const text = (cell ?? "").toLowerCase();
+  const word = "hosted";
+  const whole = (at: number, length: number) =>
+    !isLetter(text[at - 1]) && !isLetter(text[at + length]);
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    if (!whole(at, word.length)) continue;
+    const denied = NOT_HOSTED_PHRASES.some((phrase) => {
+      const start = at - phrase.indexOf(word);
+      return text.startsWith(phrase, start) && start >= 0 && whole(start, phrase.length);
+    });
+    if (!denied) return true;
+  }
+  return false;
+}
+
 /** Why a row is held before its lines' forms are asked, by orders 1 to 5 of ADR 0025's table and then by what its last cell says beside its lines; null where none holds. `hostedLifted` leaves the hosted order out. */
 function holdOf(
   cells: readonly string[],
@@ -527,7 +550,7 @@ function holdOf(
     some((line) => line.split(" ").some((word) => NOT_STABLE_TAG.test(word)))
   )
     return HOLD.notStable;
-  if (!hostedLifted && (some(holdsAnAddress) || said(cells[1], "hosted"))) return HOLD.hosted;
+  if (!hostedLifted && (some(holdsAnAddress) || saysHosted(cells[1]))) return HOLD.hosted;
   if (some((line) => VALUE_MARKS.some((mark) => line.includes(mark)))) return HOLD.value;
   if (some((line) => line.startsWith("/") && promptLine(line) === undefined)) return HOLD.prompt;
   if (wordsBeside(cells).length > 0) return HOLD.wordy;

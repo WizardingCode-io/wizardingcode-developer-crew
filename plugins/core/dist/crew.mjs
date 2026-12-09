@@ -30124,6 +30124,7 @@ var NOT_STABLE_PHRASES = [
   "pre-release",
   "alpha"
 ];
+var NOT_HOSTED_PHRASES = ["no hosted address", "no hosted server"];
 var JOINING_WORDS = ["then", "and"];
 var NOT_STABLE_TAG = /.@(?:rc|beta|alpha|next|canary)$/;
 var VALUE_MARKS = [
@@ -30170,6 +30171,22 @@ function holdsAnAddress(line) {
     return dotsAlone(owner) || dotsAlone(repository);
   });
 }
+function saysHosted(cell) {
+  const text = (cell ?? "").toLowerCase();
+  const word = "hosted";
+  const whole = (at, length) => !isLetter(text[at - 1]) && !isLetter(text[at + length]);
+  for (let at = text.indexOf(word);at >= 0; at = text.indexOf(word, at + 1)) {
+    if (!whole(at, word.length))
+      continue;
+    const denied = NOT_HOSTED_PHRASES.some((phrase) => {
+      const start = at - phrase.indexOf(word);
+      return text.startsWith(phrase, start) && start >= 0 && whole(start, phrase.length);
+    });
+    if (!denied)
+      return true;
+  }
+  return false;
+}
 function holdOf(cells, lines, hostedLifted) {
   if (lines.length === 0)
     return HOLD.noCommand;
@@ -30177,7 +30194,7 @@ function holdOf(cells, lines, hostedLifted) {
   const said = (cell, phrase) => names4((cell ?? "").toLowerCase(), phrase);
   if (cells.some((cell) => NOT_STABLE_PHRASES.some((phrase) => said(cell, phrase))) || some((line) => line.split(" ").some((word) => NOT_STABLE_TAG.test(word))))
     return HOLD.notStable;
-  if (!hostedLifted && (some(holdsAnAddress) || said(cells[1], "hosted")))
+  if (!hostedLifted && (some(holdsAnAddress) || saysHosted(cells[1])))
     return HOLD.hosted;
   if (some((line) => VALUE_MARKS.some((mark) => line.includes(mark))))
     return HOLD.value;

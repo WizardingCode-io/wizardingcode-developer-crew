@@ -197,6 +197,7 @@ test(`${ITEM} AC-7: ADR 0025 ends with the amendment that says what the hosted o
     "Amendment of 2026-12-08 (item 2026-12-08-006)",
     "Amendment of 2026-12-08 (item 2026-12-08-007)",
     "Amendment of 2026-12-09 (item 2026-12-09-001)",
+    "Amendment of 2026-12-09 (item 2026-12-09-006)",
   ]);
   for (const said of [
     "`https://github.com/<owner>/<repo>`",

@@ -2142,7 +2142,7 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - What happened: the row of promptfoo's server in `plugins/core/teams/agentic-os.md` says in its second cell "it has no hosted address", and the engine holds the row as hosted. The hold asks whether the cell names the word "hosted" (`packages/engine/src/team-sources.ts`, `holdOf`) and does not read what stands before it.
 - Expected: a cell that says a tool is not hosted does not hold its row as hosted; the row is held or ready by what else its cells say.
 - Evidence: `.crew/work/2026-12-08-005-detection-5-of-the-teams-inventory-a-tea/conclave/researcher.md`. The error is towards a hold, so no row is installed by it.
-- Outcome: open.
+- Outcome: closed by item `2026-12-09-006` (the user's yes of 2026-12-09): the word test passes over an occurrence of "hosted" inside the phrases "no hosted address" and "no hosted server", whole, and no other denial; any other occurrence, a denial in other words and an address in a line hold the row as before. One row of the nine declarations changed, this one: it stays held, by "its last cell says more than its lines", and is no longer said to be hosted. ADR 0025 is amended. Proven by `packages/engine/tests/hosted-word.test.ts`.
 
 ### 263. A reviewer's one answer is filed twice, the second with no runtime witness
 
