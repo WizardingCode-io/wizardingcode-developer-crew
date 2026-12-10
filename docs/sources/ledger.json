@@ -160,6 +160,11 @@
    "name": "loop-de-design",
    "licence": "MIT",
    "commit": "8607b50"
+  },
+  {
+   "name": "pipeline-de-sites",
+   "licence": "MIT",
+   "commit": "5923f6e"
   }
  ],
  "unread": [
@@ -4423,6 +4428,168 @@
    "text": "never rewritten after a FAIL to pass it",
    "proof": "design-loop.test.ts",
    "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the media list before any generation",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "Write `design/media.md` before anything is generated",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a tool that takes reference pictures for a recurring character",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "A recurring character needs a tool that takes more than one reference picture with a prompt",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the cast sheet first and the model sheet second",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "The cast sheet first: every character in one picture",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "every scene made against both sheets",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "Then every scene is made against both",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a flat ground asked three ways",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "asked three ways in the same prompt",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "whole figures asked for",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "Ask for the whole figure: head to feet, nothing cut",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the ratio in the request and never by a crop",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "The ratio is asked for in the request, at the slot's own",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a clip's camera still",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "The camera stays still: locked, with no move of its own",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a clip that ends where it began",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "The clip ends where it began, the last frame matching the first",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "small motion and one subject",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/prompts.md",
+   "text": "One subject moves and the rest stays",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a section's clip never plays by itself",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/clip.md",
+   "text": "A section's clip never plays by itself",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "every frame a keyframe for a section's clip",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/clip.md",
+   "text": "it can afford every frame as a keyframe",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the clip's budgets",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/references/clip.md",
+   "text": "under 900 KB",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a piece at its slot's ratio and never stretched",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "A piece that came back at another ratio is made again",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a new picture joins the page's reveal as its neighbours",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "a new picture arrives as its neighbours do",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "an inventory of every piece with its prompt",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "the prompt that made it",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "sound off and a cheaper variant first",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "Where the tool has a cheaper variant, test the motion on it first",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the user's own footage takes the same path",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-media/SKILL.md",
+   "text": "The user's own footage takes the same path",
+   "proof": "design-media.test.ts",
+   "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
   }
  ]
 }
