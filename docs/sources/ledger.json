@@ -4590,6 +4590,132 @@
    "text": "The user's own footage takes the same path",
    "proof": "design-media.test.ts",
    "note": "read at 5923f6e, gerar-imagem/SKILL.md, its references and modelos/raspagem.js; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the headings and buttons read alone",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "Write down the headings and the buttons alone, in the page's order",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "one ask a screen",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "More than two different asks on one screen is a finding",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "an ask on the first screen",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "A first screen with nothing to press is a finding",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a heading that labels instead of claiming",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "Such a heading spends the most read line of its section on the folder's name",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a vague promise carries a fact",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "carries with it a number, a time or the concrete thing that happens",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the reader's stage decides the opening",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "The reader's stage decides the opening",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "the pain named before the product",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "The pain is named before the product",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a first sentence opens a question",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "The first sentence has one job, to get the second one read",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a rewrite keeps the length",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/scan.md",
+   "text": "A rewritten line stays close to the length of the line it replaces",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a catalogue of tells in the site's own language",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "one language's tells are not the translation of another's",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "stems for an inflected language",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "A list of whole words misses the one form nobody wrote down, so an entry is a stem",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "proof patterns in the language's number format",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "a point between thousands and a comma before decimals",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "both sides of a rewrite checked",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/SKILL.md",
+   "text": "on the text before and on the text after",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "pipeline-de-sites",
+   "rule": "a record of every change with its reason",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/SKILL.md",
+   "text": "where it is, the old text, the new text, and the reason",
+   "proof": "design-copy-scan.test.ts",
+   "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
   }
  ]
 }
