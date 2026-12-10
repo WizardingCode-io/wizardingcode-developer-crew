@@ -36,8 +36,10 @@ const RUNNING = "The running application";
 const KINDS = ["Static analysis", "Dependencies", "Secrets", "Infra", RUNNING, "AI and agents"];
 
 const GDPR = "https://eur-lex.europa.eu/eli/reg/2016/679/oj";
-/** The pages that were not read on 2026-11-15. */
-const NOT_OPENED = [
+/** The mark after the URL of a page not read on 2026-11-15 and opened in a browser on 2026-12-10. */
+const OPENED = " (opened in a browser on 2026-12-10)";
+/** The six pages that carry it (research item 2026-12-10-001). */
+const OPENED_PAGES = [
   GDPR,
   "https://eur-lex.europa.eu/eli/reg_del/2018/389/oj",
   "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
@@ -45,7 +47,7 @@ const NOT_OPENED = [
   "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
   "https://atlas.mitre.org/",
 ];
-const NOT_OPENED_SENTENCE = "Six pages were not read on 2026-11-15";
+const OPENED_SENTENCE = "Six pages not read on 2026-11-15 were opened in a browser on 2026-12-10";
 
 const ENVIRONMENT = "the project's own local or test environment";
 const AUDIT = "The `security-audit` skill";
@@ -229,8 +231,10 @@ function definitionGaps(document: string): string[] {
   if (sources.length !== SUBJECTS.length + 1) gaps.push("row count: section 3");
   if (tools.length !== KINDS.length + 1) gaps.push("row count: section 4");
   gaps.push(...listedGaps(five, HEADER, SERVERS.length));
-  gaps.push(...markGaps(document, NOT_OPENED, MARK, "not opened"));
-  if (!document.includes(NOT_OPENED_SENTENCE)) gaps.push("not opened sentence");
+  gaps.push(...markGaps(document, OPENED_PAGES, OPENED, "opened"));
+  // No page of the document is marked as not opened any more: one that is, is a count of its own.
+  gaps.push(...markGaps(document, [], MARK, "not opened"));
+  if (!document.includes(OPENED_SENTENCE)) gaps.push("opened sentence");
   const running = tools.find((row) => row[0] === RUNNING)?.[1] ?? "";
   if (!running.includes(ENVIRONMENT)) gaps.push("own environment: section 4");
   const library = rowsOf(LIBRARY)[0]?.[1] ?? "";
@@ -347,24 +351,35 @@ test("2026-11-15-001 AC-1: a server or a set of skills whose words pick two rows
     expect(definitionGaps(withRow(5, words, twice)), words).toContain(`server url: ${words}`);
 });
 
-test("2026-11-15-001 AC-1: a page not read that loses its mark, or leaves the document, is named", () => {
+test("2026-12-10-002 AC-1: a page opened in a browser that loses its mark, or leaves the document, is named", () => {
   expect(text).not.toBe("");
-  for (const url of NOT_OPENED) {
-    const gap = `not opened: ${url}`;
-    expect(definitionGaps(text.replace(`${url}${MARK}`, url)), url).toContain(gap);
-    expect(definitionGaps(text.replaceAll(`${url}${MARK}`, "")), `${url} gone`).toContain(gap);
+  for (const url of OPENED_PAGES) {
+    const gap = `opened: ${url}`;
+    expect(definitionGaps(text.replace(`${url}${OPENED}`, url)), url).toContain(gap);
+    expect(definitionGaps(text.replaceAll(`${url}${OPENED}`, "")), `${url} gone`).toContain(gap);
   }
 });
 
-test("2026-11-15-001 AC-1: the mark off the second place a page stands is named while the first keeps its own", () => {
-  const marked = `${GDPR}${MARK}`;
+test("2026-12-10-002 AC-1: a page of the six marked as not opened again is named, and so is the mark on a page that never had it", () => {
+  expect(text).not.toBe("");
+  for (const url of OPENED_PAGES) {
+    const back = definitionGaps(text.replace(`${url}${OPENED}`, `${url}${MARK}`));
+    expect(back, url).toContain(`opened: ${url}`);
+    expect(back, url).toContain("not opened count");
+  }
+  const other = `${text}\nAlso https://example.com/other${MARK}.\n`;
+  expect(definitionGaps(other)).toEqual(["not opened count"]);
+});
+
+test("2026-12-10-002 AC-1: the mark off the second place a page stands is named while the first keeps its own", () => {
+  const marked = `${GDPR}${OPENED}`;
   const first = text.indexOf(marked);
   expect(first).toBeGreaterThan(0);
   const second = text.indexOf(marked, first + marked.length);
   expect(second).toBeGreaterThan(first);
   const changed = `${text.slice(0, second)}${GDPR}${text.slice(second + marked.length)}`;
   expect(changed.indexOf(marked)).toBe(first);
-  expect(definitionGaps(changed)).toContain(`not opened: ${GDPR}`);
+  expect(definitionGaps(changed)).toContain(`opened: ${GDPR}`);
 });
 
 test("2026-11-15-001 AC-1: the project's own environment off the running application's row or the library's row is named", () => {
@@ -418,12 +433,12 @@ test("2026-11-15-004 AC-2: a four-cell row the list does not name, with a URL or
   expect(definitionGaps(withRow(5, first, () => ""))).toContain("server count");
 });
 
-test("2026-11-15-004 AC-2: a seventh page marked as not read, or the sentence that counts them gone, is named", () => {
+test("2026-12-10-002 AC-1: a seventh page marked as opened in a browser, or the sentence that counts the six gone, is named", () => {
   expect(text).not.toBe("");
-  const seventh = `${text}\nAlso https://example.com/seventh${MARK}.\n`;
-  expect(definitionGaps(seventh)).toEqual(["not opened count"]);
-  const recounted = text.replace(NOT_OPENED_SENTENCE, "Some pages were not read");
-  expect(definitionGaps(recounted)).toEqual(["not opened sentence"]);
+  const seventh = `${text}\nAlso https://example.com/seventh${OPENED}.\n`;
+  expect(definitionGaps(seventh)).toEqual(["opened count"]);
+  const recounted = text.replace(OPENED_SENTENCE, "Some pages were opened in a browser");
+  expect(definitionGaps(recounted)).toEqual(["opened sentence"]);
 });
 
 test("2026-11-15-004 AC-2: a row more in a table read by its first cell is named", () => {

@@ -39,3 +39,24 @@ test("2026-11-01-003 AC-32: the repository's own .gitignore keeps Claude Code's 
   expect(biome.status, said).toBe(0);
   expect(said).not.toContain("settings.local.json");
 });
+
+test("2026-12-10-002 AC-3: the repository's own .gitignore keeps the folder Playwright's server writes out of git, and no source file with it (finding 267)", () => {
+  // The .gitignore as this repository holds it, alone in a fresh repository.
+  const root = makeRepo({ ".gitignore": readFileSync(join(REPO, ".gitignore"), "utf8") });
+  // A snapshot as the server names one, at the root, where it writes them.
+  write(root, ".playwright-mcp/page-2026-12-10T11-12-29-210Z.yml", "- region\n");
+  // The user's and the system's git configuration out of the way, so the ignore is the repository's own.
+  const env = childEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" });
+  const git = (...args: string[]) =>
+    spawnSync("git", ["-c", "core.excludesFile=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+      env,
+    });
+  expect(
+    git("check-ignore", "-q", ".playwright-mcp/page-2026-12-10T11-12-29-210Z.yml").status,
+  ).toBe(0);
+  expect(git("status", "--porcelain", "--untracked-files=all").stdout).toBe("");
+  // The line is anchored at the root: a source file of the engine is not ignored (1, not an error).
+  expect(git("check-ignore", "-q", "packages/engine/src/cli.ts").status).toBe(1);
+});

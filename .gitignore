@@ -23,3 +23,6 @@ graphify-out/
 # The deep-research notes and reports of a session (local; committed only on the user's word).
 /research_notes/
 /reports/
+
+# The snapshots, console logs and screenshots Playwright's server writes while a session drives a browser (local, never the change; finding 267).
+/.playwright-mcp/
