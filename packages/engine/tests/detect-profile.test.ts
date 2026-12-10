@@ -6,6 +6,7 @@ import {
   mergeProfile,
   missingTestCommands,
 } from "../src/detect/index.ts";
+import { isWatched } from "../src/fingerprint.ts";
 import { depsAuditCommand } from "../src/gates.ts";
 import { registerPack } from "../src/packs.ts";
 import { ensureProfile, loadProfile, refreshProfile, saveProfile } from "../src/profile.ts";
@@ -26,7 +27,13 @@ test("finds targets up to three levels deep and skips dependency folders", () =>
   const profile = detectProfile(monorepo());
   expect(profile.targets.map((t) => `${t.path}:${t.stack}`)).toEqual([".:node", "apps/api:php"]);
   expect(profile.targets[0]?.gates.test).toEqual({ command: "npm run test", source: "detected" });
-  expect(profile.watch.exclude).toEqual(["**/*.md", "docs/**", ".crew/**", ".claude/**"]);
+  expect(profile.watch.exclude).toEqual([
+    "**/*.md",
+    "docs/**",
+    ".crew/**",
+    ".claude/**",
+    ".playwright-mcp/**",
+  ]);
 });
 
 test("re-detection keeps confirmed commands and timeouts, and replaces a proposed guess (CON6-AC-4)", () => {
@@ -173,6 +180,30 @@ test("re-detection upgrades a watch list that is still an earlier default and ke
     watch: { exclude: ["**/*.md", "generated/**"] },
   };
   expect(detectProfile(dir, custom).watch.exclude).toEqual(["**/*.md", "generated/**"]);
+});
+
+test("2026-12-10-003 AC-1: the folder Playwright's server writes at the root is not watched by default, and a saved list equal to the default of 0.44.0 follows the new one at a re-detection (finding 267)", () => {
+  const dir = monorepo();
+  const profile = detectProfile(dir);
+  expect(isWatched(".playwright-mcp/page-2026-12-10T11-12-29-210Z.yml", profile)).toBe(false);
+  expect(isWatched("src/.playwright-mcp/page.yml", profile)).toBe(true);
+  expect(isWatched("src/a.ts", profile)).toBe(true);
+  const of0440: Profile = {
+    ...profile,
+    watch: { exclude: ["**/*.md", "docs/**", ".crew/**", ".claude/**"] },
+  };
+  expect(detectProfile(dir, of0440).watch.exclude).toEqual([
+    "**/*.md",
+    "docs/**",
+    ".crew/**",
+    ".claude/**",
+    ".playwright-mcp/**",
+  ]);
+  const custom: Profile = {
+    ...profile,
+    watch: { exclude: ["**/*.md", "docs/**", ".crew/**", ".claude/**", "generated/**"] },
+  };
+  expect(detectProfile(dir, custom).watch.exclude).toEqual(custom.watch.exclude);
 });
 
 test("SP7b-T3 AC-1: refreshProfile picks up a compose file as the environment and names the change", () => {

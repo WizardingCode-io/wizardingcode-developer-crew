@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { type CliIo, main } from "../src/cli.ts";
 import { listDecisions } from "../src/decisions.ts";
 import { loadEvidence } from "../src/evidence.ts";
+import { hashPaths } from "../src/fingerprint.ts";
 import { writeJson } from "../src/fs.ts";
 import { buildContext } from "../src/hooks/context.ts";
 import { onPreToolUse } from "../src/hooks/pre-tool-use.ts";
@@ -705,22 +706,83 @@ test("research AC-18 and AC-13: leaving the research phase needs the check and a
   write(root, `.crew/work/${id}/answer.md`, ANSWER);
   expect((await c.json("phase", id, "next")).data.phase).toBe("deliver");
   expect((await c.json("status", id)).data.verdict).toBe("proven");
-  // A watched file changed, uncommitted, committed, untracked: named by path; a committed revert is no change.
+  // A watched file changed and not committed, tracked or untracked, is named by path; a commit is
+  // another item's, and holds nothing (item 2026-12-10-003, finding 267).
   write(root, "src/a.ts", "y");
   expect(await unproven()).toContain(
-    "a research item changes no code: src/a.ts changed against the base commit",
+    "a research item changes no code: src/a.ts changed and not committed",
   );
-  git(root, "commit", "-qam", "change");
-  expect(await unproven()).toContain(
-    "a research item changes no code: src/a.ts changed against the base commit",
-  );
-  write(root, "src/a.ts", "x");
-  git(root, "commit", "-qam", "revert");
+  git(root, "commit", "-qam", "another item's commit");
+  expect(await unproven()).toEqual([]);
   expect((await c.json("status", id)).data.verdict).toBe("proven");
   write(root, "src/new.ts", "z");
   expect(await unproven()).toContain(
-    "a research item changes no code: src/new.ts changed against the base commit",
+    "a research item changes no code: src/new.ts changed and not committed",
   );
+});
+
+/** A research item on the fast route, checked and ruled proven. */
+async function provenResearch(c: Io, root: string): Promise<string> {
+  const id = await researchReady(c, root);
+  expect((await c.run("research", id, "check")).code).toBe(0);
+  const recorded = await ruled(c, root, id);
+  expect(recorded.code, recorded.err).toBe(0);
+  expect((await c.json("status", id)).data.verdict).toBe("proven");
+  return id;
+}
+
+test("2026-12-10-003 AC-1: the files Playwright's server writes into .playwright-mcp/ leave a research item proven, and the hook lets the session write there (finding 267)", async () => {
+  const root = repo();
+  const c = io(root);
+  const id = await provenResearch(c, root);
+  // No .gitignore names the folder: the watch list alone keeps its files out of the change.
+  expect(existsSync(join(root, ".gitignore"))).toBe(false);
+  write(root, ".playwright-mcp/page-2026-12-10T11-12-29-210Z.yml", "- document\n");
+  write(root, ".playwright-mcp/console-2026-12-10T11-12-27-904Z.log", "log\n");
+  expect(git(root, "status", "--porcelain", "--untracked-files=all")).toContain(
+    ".playwright-mcp/page-2026-12-10T11-12-29-210Z.yml",
+  );
+  const status = await c.json("status", id);
+  expect(status.data.unproven, JSON.stringify(status.data.unproven)).toEqual([]);
+  expect(status.data.verdict).toBe("proven");
+  // The same folder deeper in the tree is source like any other.
+  write(root, "src/.playwright-mcp/page.yml", "- document\n");
+  expect((await c.json("status", id)).data.unproven).toContain(
+    "a research item changes no code: src/.playwright-mcp/page.yml changed and not committed",
+  );
+  const ctx = hookContext({ session_id: "s", cwd: root }, c.env);
+  const decision = (command: string) =>
+    (
+      onPreToolUse(ctx, {
+        tool_name: "Bash",
+        tool_input: { command },
+        permission_mode: "default",
+      }).hookSpecificOutput as { permissionDecision?: string } | undefined
+    )?.permissionDecision;
+  expect(decision("rm .playwright-mcp/console-2026-12-10T11-12-27-904Z.log")).not.toBe("deny");
+  expect(decision("echo y > .playwright-mcp/note.yml")).not.toBe("deny");
+  expect(decision("echo y > src/a.ts")).toBe("deny");
+});
+
+test("2026-12-10-003 AC-2: a file an earlier item proved and left uncommitted is not a research item's change; edited again, it is named (finding 267)", async () => {
+  const root = repo();
+  const c = io(root);
+  // The state `crew start` leaves after a proven item with src/a.ts uncommitted: its hash in baseFiles.
+  const id = await provenResearch(c, root);
+  write(root, "src/a.ts", "proven by the item before, not committed");
+  const paths = repoPaths(root, c.env);
+  const reasons = async () => (await c.json("status", id)).data.unproven as string[];
+  expect(await reasons()).toEqual([
+    "a research item changes no code: src/a.ts changed and not committed",
+  ]);
+  const work = loadWork(paths, id).work as WorkItem;
+  work.baseFiles = hashPaths(root, ["src/a.ts"]);
+  saveWork(paths, work);
+  expect(await reasons()).toEqual([]);
+  write(root, "src/a.ts", "edited again during the research item");
+  expect(await reasons()).toEqual([
+    "a research item changes no code: src/a.ts changed and not committed",
+  ]);
 });
 
 test("research AC-13: with no git there is no base commit, and the verdict names it", async () => {

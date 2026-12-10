@@ -21,10 +21,23 @@ export const DETECTORS: readonly Detector[] = [
   goDetector,
   rustDetector,
 ];
-export const DEFAULT_WATCH_EXCLUDE = ["**/*.md", "docs/**", ".crew/**", ".claude/**"];
+/**
+ * What is no source by default. `.playwright-mcp/` at the root is where Playwright's server writes
+ * its snapshots, console logs and screenshots while a session drives a browser (finding 267).
+ */
+export const DEFAULT_WATCH_EXCLUDE = [
+  "**/*.md",
+  "docs/**",
+  ".crew/**",
+  ".claude/**",
+  ".playwright-mcp/**",
+];
 export const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 /** Defaults of earlier releases. A saved list equal to one of them was never the user's choice, so it follows the current default. */
-const FORMER_WATCH_EXCLUDES: readonly (readonly string[])[] = [["**/*.md", "docs/**", ".crew/**"]];
+const FORMER_WATCH_EXCLUDES: readonly (readonly string[])[] = [
+  ["**/*.md", "docs/**", ".crew/**"],
+  ["**/*.md", "docs/**", ".crew/**", ".claude/**"],
+];
 const MAX_DEPTH = 3;
 
 /** True when the saved watch list is the default of an earlier release, so a refresh would move it. */

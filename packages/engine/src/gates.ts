@@ -1067,7 +1067,7 @@ export interface Assessment {
   ledger: ObjectionLedger;
   /** An audit's records as they stand (SP7 §7.5, SP8 Task 5): the run at HEAD or not, the report current or not. */
   audit: { run: boolean; runAtHead: boolean; report: boolean; reportCurrent: boolean };
-  /** A research item's records (item 2026-11-29-001): the check's faults on the files as they are, their hash, the watched files changed and whether there is git; the ruling is read from the evidence. */
+  /** A research item's records (item 2026-11-29-001): the check's faults on the files as they are, their hash, the watched files changed and not committed, and whether there is git; the ruling is read from the evidence. */
   research?: { faults: string[]; hash: string | null; changed: readonly string[]; git: boolean };
   /** Whether any engine-owned file of the item was changed outside the engine. */
   tampered: boolean;
@@ -1148,7 +1148,7 @@ export function assess(
         reportCurrent: audit.reportCurrent,
       },
       ...(kindOfItem(work) === "research"
-        ? { research: researchInputs(paths, work, read.evidence, changed) }
+        ? { research: researchInputs(paths, work, profile, read.evidence) }
         : {}),
     },
     work,
@@ -1156,14 +1156,23 @@ export function assess(
   );
 }
 
-/** A research item's inputs to its verdict (item 2026-11-29-001): the check on the files as they are, and the code changed since the base. */
+/**
+ * A research item's inputs to its verdict (item 2026-11-29-001): the check on the files as they
+ * are, and the watched files changed and not committed, less what an earlier item proved and left
+ * so. A research item writes no watched file, so a commit past its base is another item's and
+ * holds nothing (finding 267).
+ */
 function researchInputs(
   paths: CrewPaths,
   work: WorkItem,
+  profile: Profile,
   evidence: Evidence,
-  changed: readonly string[],
 ): NonNullable<Assessment["research"]> {
   const state = readResearchState(paths, work, evidence);
+  const changed = changedWatchedPaths(paths.root, profile, {
+    baseCommit: null,
+    baseFiles: work.baseFiles,
+  });
   return { faults: state.faults, hash: state.hash, changed, git: isGitRepo(paths.root) };
 }
 

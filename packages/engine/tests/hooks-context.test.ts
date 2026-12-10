@@ -205,6 +205,22 @@ test("finding 12: a watch list left by an earlier release follows the current de
   expect(loadProfile(tampered.paths).profile?.watch.exclude).toEqual(former);
 });
 
+test("2026-12-10-003 AC-1: a saved watch list equal to the default of 0.44.0 follows the new default at session start (finding 267)", () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const env = testEnv();
+  const of0440 = ["**/*.md", "docs/**", ".crew/**", ".claude/**"];
+  const first = context(root, env);
+  saveProfile(first.paths, { ...first.profile, watch: { exclude: [...of0440] } });
+  const ctx = context(root, env);
+  expect(ctx.profile.watch.exclude).toEqual(of0440);
+  const text = (onSessionStart(ctx).hookSpecificOutput as { additionalContext: string })
+    .additionalContext;
+  expect(text).toContain(
+    "The profile's watch list predated this release and now follows the current default",
+  );
+  expect(loadProfile(ctx.paths).profile?.watch.exclude).toEqual([...of0440, ".playwright-mcp/**"]);
+});
+
 test("SP2c AC-1: SessionStart registers the project and prints the inbox line, blockers first; the prompt names what arrived", () => {
   const env = testEnv();
   const a = makeRepo({ "README.md": "# storefront\n" });

@@ -8313,7 +8313,7 @@ function researchUnproven(id, state, changed, git, depth = null) {
   if (!git)
     unproven.push("no base commit: a research item is proven against git's record of the code (no git repository)");
   else if (changed.length)
-    unproven.push(`a research item changes no code: ${changed.join(", ")} changed against the base commit`);
+    unproven.push(`a research item changes no code: ${changed.join(", ")} changed and not committed`);
   return unproven;
 }
 function researchGuard(id, state, depth = null) {
@@ -13321,9 +13321,18 @@ var DETECTORS = [
   goDetector,
   rustDetector
 ];
-var DEFAULT_WATCH_EXCLUDE = ["**/*.md", "docs/**", ".crew/**", ".claude/**"];
+var DEFAULT_WATCH_EXCLUDE = [
+  "**/*.md",
+  "docs/**",
+  ".crew/**",
+  ".claude/**",
+  ".playwright-mcp/**"
+];
 var DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
-var FORMER_WATCH_EXCLUDES = [["**/*.md", "docs/**", ".crew/**"]];
+var FORMER_WATCH_EXCLUDES = [
+  ["**/*.md", "docs/**", ".crew/**"],
+  ["**/*.md", "docs/**", ".crew/**", ".claude/**"]
+];
 var MAX_DEPTH = 3;
 function isFormerWatchDefault(profile) {
   const saved = JSON.stringify(profile.watch.exclude);
@@ -18408,11 +18417,15 @@ function assess(paths, work, profile, policy, tampered = false) {
       report: audit.report !== null,
       reportCurrent: audit.reportCurrent
     },
-    ...kindOfItem(work) === "research" ? { research: researchInputs(paths, work, read.evidence, changed) } : {}
+    ...kindOfItem(work) === "research" ? { research: researchInputs(paths, work, profile, read.evidence) } : {}
   }, work, policy);
 }
-function researchInputs(paths, work, evidence, changed) {
+function researchInputs(paths, work, profile, evidence) {
   const state = readResearchState(paths, work, evidence);
+  const changed = changedWatchedPaths(paths.root, profile, {
+    baseCommit: null,
+    baseFiles: work.baseFiles
+  });
   return { faults: state.faults, hash: state.hash, changed, git: isGitRepo(paths.root) };
 }
 function reassess(a, work, policy) {

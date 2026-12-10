@@ -373,7 +373,7 @@ export function readResearchState(
   );
 }
 
-/** The reasons a research item is not proven, from its state, the code it changed and whether there is git. */
+/** The reasons a research item is not proven, from its state, the watched files changed and not committed, and whether there is git. */
 export function researchUnproven(
   id: string,
   state: ResearchState,
@@ -399,7 +399,7 @@ export function researchUnproven(
     );
   else if (changed.length)
     unproven.push(
-      `a research item changes no code: ${changed.join(", ")} changed against the base commit`,
+      `a research item changes no code: ${changed.join(", ")} changed and not committed`,
     );
   return unproven;
 }
