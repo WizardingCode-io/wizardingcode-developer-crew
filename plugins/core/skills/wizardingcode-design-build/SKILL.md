@@ -36,4 +36,4 @@ The page, its capture spec, `DESIGN.md`.
 
 ## Done when
 
-`design-lint` and `e2e` pass with no `proportion/`, `page/`, `frame/`, `craft/`, `picture/`, `motion/` or `design/too-alike` line, then `wizardingcode-design-review`.
+`design-lint` and `e2e` pass with no `proportion/`, `page/`, `frame/`, `craft/`, `picture/`, `motion/` or `design/too-alike` line; then, where `design/shots.md` holds a reference, `wizardingcode-design-loop`; then `wizardingcode-design-review`.

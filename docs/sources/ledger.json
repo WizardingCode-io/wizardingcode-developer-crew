@@ -155,6 +155,11 @@
    "name": "mozilla-bigquery-etl-skills",
    "licence": "MPL-2.0",
    "commit": "a89cf8f"
+  },
+  {
+   "name": "loop-de-design",
+   "licence": "MIT",
+   "commit": "8607b50"
   }
  ],
  "unread": [
@@ -4292,6 +4297,132 @@
    "text": "Match each table's columns to the shared column definitions by name or alias, and where an alias is in use, propose renaming it to the canonical name.",
    "proof": "etl-skills.test.ts",
    "note": "read at a89cf8f, skills/metadata-manager/SKILL.md; the crew's sentence, written from the passage the item's pairs set beside it"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "the reference opened and never taken from memory",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "a reference is looked at now and never taken from memory",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "a critic that cannot see is said",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "A critic that cannot see is not launched, and its verdict is never assumed",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "five to seven observable mechanisms",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "five to seven lines, each one relation that makes the reference work",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "a number only where measured",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "A number only where it was measured on the picture",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "three or four parts judged alone",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "three or four parts that can be judged alone",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "three critics with different documents",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "It judges whether the part does what was asked, and ignores looks",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "a critic's context has seen nothing of the build",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "Never a fork of the session",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "the visual critic blind and side by side",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "No critic is handed that file or told which picture is the build",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "critics judge the rendered result and never the code",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "a critic that reads the code judges what was meant",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "each prompt written for this page",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "Each prompt is written for this page and this part",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "a verdict of two values and never a score",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "never a score: a score rises from round to round with nothing improved",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "one gap a round, the biggest",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "Any FAIL sends that one gap back to the build",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "a cap is a stop and never a pass",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "A cap never turns a FAIL into a PASS",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "loop-de-design",
+   "rule": "the mechanisms never rewritten after a fail",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-loop/SKILL.md",
+   "text": "never rewritten after a FAIL to pass it",
+   "proof": "design-loop.test.ts",
+   "note": "read at 8607b50, skills/loop-de-design/SKILL.md and its references; the crew's sentence in English, from a source in Portuguese"
   }
  ]
 }
