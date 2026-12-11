@@ -122,8 +122,9 @@ function waitingFindings(text: string): number[] {
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
 // 2026-12-11-004: 77, 114, 210 and 213 wait, each for what its last clause names, and 214 is closed by finding 227's rule.
-const WAITING = [77, 114, 210, 213];
-const OPEN = [222, 249, 268]; // 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+// 2026-12-11-005: 222, 249 and 268 wait, each for its next occurrence (the user's yes of 2026-12-11), so no finding reads open.
+const WAITING = [77, 114, 210, 213, 222, 249, 268];
+const OPEN: number[] = []; // 222, 249 and 268 wait since 2026-12-11-005, 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
@@ -351,13 +352,39 @@ test("2026-12-11-004 AC-2: finding 214 ends closed by finding 227's rule, and fi
   expect(last.get(213)).toContain("a new decision or a route seen used reopens it");
 });
 
-test("2026-12-11-004 AC-4: the record's opening paragraph names the waiting outcome and says what it means", () => {
+test("2026-12-11-004 AC-4 and 2026-12-11-005 AC-2: the record's opening paragraph names the waiting outcome and says what it means", () => {
   const text = readFileSync(FINDINGS, "utf8");
   const opening = text.slice(0, text.indexOf("\n## Findings"));
   expect(opening).toContain("`waits for <what reopens it>`");
   expect(opening).toContain(
-    "A waiting finding has no work owed in this repository now, because it waits for something outside it or for the user's decision, and what its clause names reopens it.",
+    "A waiting finding has no work owed in this repository now, because it waits for something outside it, for the user's decision or for an occurrence nobody can produce on demand, and what its clause names reopens it.",
   );
+});
+
+test("2026-12-11-005 AC-1: findings 222, 249 and 268 wait for their next occurrence, each naming the instrument whose output names the cause, and their earlier clauses are kept", () => {
+  const text = readFileSync(FINDINGS, "utf8");
+  const last = new Map(lastClauses(text).map(({ n, last }) => [n, last]));
+  const section = (n: number) =>
+    text.split(/\n(?=### \d+\. )/).find((s) => s.startsWith(`### ${n}. `)) ?? "";
+  for (const n of [222, 249, 268]) {
+    expect(last.get(n), String(n)).toStartWith("waits for the next occurrence");
+    expect(last.get(n), String(n)).toContain("the user's yes of 2026-12-11");
+    expect(last.get(n), String(n)).toContain("reopens this finding");
+  }
+  expect(last.get(222)).toContain("the command's stdout and stderr");
+  expect(last.get(249)).toContain("the clause that says which command and what git wrote");
+  expect(last.get(268)).toContain("`gatesNotProven`");
+  expect(section(222)).toContain(
+    "Outcome: open, with the row's words fixed in `2026-11-02-002`: its failure message carries the command's stdout and stderr; open until an occurrence carries its cause;",
+  );
+  expect(section(249)).toContain(
+    "Outcome: open. Item `2026-11-19-003` gave the next occurrence its instrument and found no cause:",
+  );
+  expect(section(249)).toContain("the row of finding 248 has no such instrument yet;");
+  expect(section(268)).toContain(
+    "Outcome: open. Item `2026-12-11-003` gave the next occurrence its instrument and found no cause.",
+  );
+  expect(section(268)).toContain("No test was loosened, retried or given a longer bound;");
 });
 
 test("AC-23 (the QA lead's delivery return R-1): a last clause that starts with measured reads as not closed, so an eval's measure never closes a finding by omission", () => {
@@ -829,7 +856,10 @@ test("2026-12-11-003 AC-2: finding 268 reads open and holds what was seen, what 
   expect(openFindings(text)).toContain(268);
   const outcome = /\n- Outcome:(.*)/.exec(section)?.[1]?.trim() ?? "";
   expect(outcome).toStartWith("open");
-  expect(outcome).not.toContain(";");
+  // Since 2026-12-11-005 the record ends in one more clause, the waiting one (the user's yes of
+  // 2026-12-11), so the one semicolon is the one before it and the finding still reads not closed.
+  expect(outcome.split(";")).toHaveLength(2);
+  expect(outcome.split(";")[1]?.trim()).toStartWith("waits for the next occurrence");
   for (const words of [
     ".crew/work/2026-12-11-002-the-copy-skills-portuguese-tells-get-a-l/logs/test-_-1796995966581.txt",
     "record AC-10",
