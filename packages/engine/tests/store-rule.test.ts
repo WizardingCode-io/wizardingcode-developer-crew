@@ -15,7 +15,16 @@ import {
   writeProtectedText,
 } from "../src/store.ts";
 import { addCriterion, addSkip, createWork, saveWork } from "../src/work.ts";
-import { childEnv, cliIo, hookContext, makeRepo, tempDir, testEnv, write } from "./helpers.ts";
+import {
+  childEnv,
+  cliIo,
+  gatesNotProven,
+  hookContext,
+  makeRepo,
+  tempDir,
+  testEnv,
+  write,
+} from "./helpers.ts";
 
 /** A proven item with one open blocking objection, and the commands to drive it. */
 async function item() {
@@ -33,8 +42,7 @@ async function item() {
   saveWork(ctx.paths, work);
   write(root, "src/a.ts", "changed");
   const outcome = await runGates(ctx.paths, work, ctx.profile, ctx.policy);
-  if (outcome.verdict !== "proven")
-    throw new Error(`the fixture's gates did not prove: ${outcome.verdict}`);
+  if (outcome.verdict !== "proven") throw gatesNotProven(outcome);
   const { ledger } = loadLedger(ctx.paths, work.id);
   addObjection(ledger, "the page leaks a key", "gap-round", "blocking");
   saveLedger(ctx.paths, work.id, ledger);

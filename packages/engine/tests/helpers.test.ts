@@ -18,6 +18,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   childEnv,
   enterRun,
+  type FixtureGateRun,
+  gatesNotProven,
   gitTraceOf,
   NO_GIT_MAINTENANCE,
   removeTempDirs,
@@ -371,4 +373,72 @@ test("2026-11-11-001 AC-11 (finding 233): the tests spell git's maintenance sett
   expect(holders(setting)).toEqual(["helpers.ts"]);
   expect(holders(reading)).toEqual(["helpers.ts"]);
   expect(readFileSync(join(dir, "preload.ts"), "utf8")).toContain("enterRun(home)");
+});
+
+const fixtureRun = (over: Partial<FixtureGateRun>): FixtureGateRun => ({
+  gate: "test",
+  target: ".",
+  status: "pass",
+  exit: 0,
+  durationMs: 12,
+  tail: "",
+  ...over,
+});
+const TWELVE = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of the output`).join("\n");
+
+test("2026-12-11-003 AC-1: a fixture whose gate run does not prove names the verdict, every reason, and each failing run's status, exit and last ten lines", () => {
+  const reasons = [
+    "gate test unavailable: its command ended with no exit status",
+    "code changed since the last gate run",
+  ];
+  const plain = gatesNotProven({ verdict: "unproven", unproven: reasons, evidence: { runs: [] } });
+  expect(plain.message).toBe(
+    "the fixture's gates did not prove: unproven: gate test unavailable: its command ended with no exit status; code changed since the last gate run",
+  );
+  const none = gatesNotProven({ verdict: "unproven", unproven: [], evidence: { runs: [] } });
+  expect(none.message).toBe("the fixture's gates did not prove: unproven: no reason given");
+  const withRuns = gatesNotProven({
+    verdict: "unproven",
+    unproven: [reasons[0] ?? ""],
+    evidence: {
+      runs: [
+        fixtureRun({ gate: "build", tail: "the build's own output" }),
+        fixtureRun({ gate: "lint", status: "skipped", exit: null, tail: "the lint's own output" }),
+        fixtureRun({
+          status: "unavailable",
+          exit: null,
+          durationMs: 340,
+          reason: "its command ended with no exit status",
+          tail: TWELVE,
+        }),
+        fixtureRun({
+          gate: "typecheck",
+          status: "fail",
+          exit: 2,
+          durationMs: 7,
+          tail: "src/a.ts: an error",
+        }),
+      ],
+    },
+  }).message.split("\n");
+  expect(withRuns).toEqual([
+    "the fixture's gates did not prove: unproven: gate test unavailable: its command ended with no exit status",
+    "test (.): unavailable, exit none, 340 ms, its command ended with no exit status",
+    ...TWELVE.split("\n")
+      .slice(2)
+      .map((line) => `  ${line}`),
+    "typecheck (.): fail, exit 2, 7 ms",
+    "  src/a.ts: an error",
+  ]);
+  expect(withRuns.join("\n")).not.toContain("line 2 of the output");
+  expect(withRuns.join("\n")).not.toContain("own output");
+});
+
+test("2026-12-11-003 AC-1: the three fixtures that threw the verdict alone throw the helper's error", () => {
+  for (const file of ["helpers.ts", "record-tamper.test.ts", "store-rule.test.ts"]) {
+    const source = readFileSync(join(ROOT, "packages/engine/tests", file), "utf8");
+    // The old error ended at the verdict; the helper's own line goes on after it.
+    expect(source, file).not.toContain(["did not prove: $", "{outcome.verdict}", "`)"].join(""));
+    expect(source, file).toContain("throw gatesNotProven(outcome);");
+  }
 });

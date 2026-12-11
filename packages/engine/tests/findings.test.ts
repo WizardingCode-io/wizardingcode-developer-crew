@@ -109,7 +109,7 @@ function openFindings(text: string): number[] {
 // 206 (the loop's shell at the sync, its any-build check, its commands with no bound, an errored baseline measured)
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
-const OPEN = [77, 114, 210, 213, 214, 222, 249]; // 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+const OPEN = [77, 114, 210, 213, 214, 222, 249, 268]; // 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
@@ -772,4 +772,32 @@ test("2026-12-08-002 (finding 213): its record says a journey's session is held 
   ])
     expect(section, sentence).toContain(sentence);
   expect(openFindings(text)).toContain(213);
+});
+
+test("2026-12-11-003 AC-2: finding 268 reads open and holds what was seen, what was measured, the log that showed it and what is not known", () => {
+  const text = readFileSync(FINDINGS, "utf8");
+  const sections = text.split(/\n(?=### \d+\. )/).filter((s) => s.startsWith("### 268. "));
+  expect(sections).toHaveLength(1);
+  const [section = ""] = sections;
+  expect(openFindings(text)).toContain(268);
+  const outcome = /\n- Outcome:(.*)/.exec(section)?.[1]?.trim() ?? "";
+  expect(outcome).toStartWith("open");
+  expect(outcome).not.toContain(";");
+  for (const words of [
+    ".crew/work/2026-12-11-002-the-copy-skills-portuguese-tells-get-a-l/logs/test-_-1796995966581.txt",
+    "record AC-10",
+    "packages/engine/tests/record-tamper.test.ts",
+    "gate test unavailable: its command ended with no exit status (not started, or ended by a signal); the log holds its output",
+    "code changed since the last gate run",
+    "gate deps unavailable: no lockfile",
+    "113 of the 120",
+    "`--timeout 30000`",
+    "One earlier run of three failed",
+    "none was a gate run that proved what it should not have",
+    "The cause is not traced",
+    "222",
+    "249",
+    "gatesNotProven",
+  ])
+    expect(section, words).toContain(words);
 });

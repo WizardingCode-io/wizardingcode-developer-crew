@@ -30,7 +30,7 @@ import { type CrewPaths, resolvePaths, workDir } from "../src/paths.ts";
 import { updateState } from "../src/state.ts";
 import * as store from "../src/store.ts";
 import { TEAMS } from "../src/team.ts";
-import type { Mailbox, TeamName, WorkItem } from "../src/types.ts";
+import type { GateRun, Mailbox, TeamName, WorkItem } from "../src/types.ts";
 import { fileHash, leadHeading } from "../src/validation.ts";
 import { addCriterion, addSkip, createWork, loadWork, saveWork } from "../src/work.ts";
 
@@ -596,6 +596,42 @@ export function cliIo(
   };
 }
 
+/** What a fixture's error reads of its own gate run (finding 268). */
+export interface FixtureGateOutcome {
+  verdict: string;
+  unproven: readonly string[];
+  evidence: { runs: readonly FixtureGateRun[] };
+}
+export type FixtureGateRun = Pick<
+  GateRun,
+  "gate" | "target" | "status" | "exit" | "durationMs" | "tail" | "reason"
+>;
+
+/** How many of a failing run's last lines the error prints: enough to see what the command said, never its whole log. */
+const FIXTURE_TAIL_LINES = 10;
+
+/**
+ * The error a fixture throws when its own gate run does not prove: the verdict and every reason
+ * the run gave, then each run that failed or was unavailable with its status, its exit, its
+ * duration and its last lines, since the log the reason points at is in a temporary repository
+ * that is gone when the suite's log is read. For fixtures whose repository the test wrote: the
+ * lines printed are a command's output there, so no project's text is in them.
+ */
+export function gatesNotProven(outcome: FixtureGateOutcome): Error {
+  const reasons = outcome.unproven.join("; ") || "no reason given";
+  const lines = [`the fixture's gates did not prove: ${outcome.verdict}: ${reasons}`];
+  for (const run of outcome.evidence.runs) {
+    if (run.status !== "fail" && run.status !== "unavailable") continue;
+    const why = run.reason ? `, ${run.reason}` : "";
+    lines.push(
+      `${run.gate} (${run.target}): ${run.status}, exit ${run.exit ?? "none"}, ${run.durationMs} ms${why}`,
+    );
+    const tail = run.tail.split("\n").filter((line) => line !== "");
+    lines.push(...tail.slice(-FIXTURE_TAIL_LINES).map((line) => `  ${line}`));
+  }
+  return new Error(lines.join("\n"));
+}
+
 /**
  * A session `s` whose one item was proven and left the active slot (finding 141's shape): a fast
  * item with a criterion and a skip, a change, the gates run and proven, learned when `learned`,
@@ -618,8 +654,7 @@ export async function learnedFreedSession(
   addSkip(work, "tdd:AC-1", "manual");
   write(root, "src/a.ts", "changed");
   const outcome = await runGates(ctx.paths, work, ctx.profile, ctx.policy);
-  if (outcome.verdict !== "proven")
-    throw new Error(`the fixture's gates did not prove: ${outcome.verdict}`);
+  if (outcome.verdict !== "proven") throw gatesNotProven(outcome);
   work.phase = "learn";
   saveWork(ctx.paths, work);
   if (learned) {

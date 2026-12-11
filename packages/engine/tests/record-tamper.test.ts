@@ -14,7 +14,7 @@ import { addObjection, loadLedger, saveLedger } from "../src/objections.ts";
 import { writeProtectedText } from "../src/store.ts";
 import { PERMISSION_MODES } from "../src/types.ts";
 import { addCriterion, addSkip, createWork, saveWork } from "../src/work.ts";
-import { cliIo, hookContext, makeRepo, testEnv, write } from "./helpers.ts";
+import { cliIo, gatesNotProven, hookContext, makeRepo, testEnv, write } from "./helpers.ts";
 
 const LEDGER = "objections.json";
 const EVIDENCE = "evidence.json";
@@ -40,8 +40,7 @@ async function item(proven = true) {
   if (proven) {
     write(root, "src/a.ts", "changed");
     const outcome = await runGates(ctx.paths, work, ctx.profile, ctx.policy);
-    if (outcome.verdict !== "proven")
-      throw new Error(`the fixture's gates did not prove: ${outcome.verdict}`);
+    if (outcome.verdict !== "proven") throw gatesNotProven(outcome);
   }
   const folder = join(root, ".crew", "work", work.id);
   const run = cliIo(root, env);
