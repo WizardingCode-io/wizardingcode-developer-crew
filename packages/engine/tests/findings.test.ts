@@ -4,27 +4,39 @@ import { fileURLToPath } from "node:url";
 
 const FINDINGS = fileURLToPath(new URL("../../../docs/real-use/findings.md", import.meta.url));
 
-/**
- * The findings whose record still reads open, by the last clause of their `- Outcome:` line (the
- * text after its final `;`, the whole line when it has none): one that starts with open, deferred,
- * waits or measured (an eval's measure states no outcome), or ends with "Open.". Earlier clauses
- * are history and are not read.
- */
-function openFindings(text: string): number[] {
-  const open: number[] = [];
-  const sections = text.split(/\n(?=### \d+\. )/);
-  for (const section of sections) {
+/** Each finding's number with the last clause of its `- Outcome:` line: the text after its final `;`, the whole line when it has none. Earlier clauses are history and are not read. */
+function lastClauses(text: string): { n: number; last: string }[] {
+  const clauses: { n: number; last: string }[] = [];
+  for (const section of text.split(/\n(?=### \d+\. )/)) {
     const n = /^### (\d+)\. /.exec(section)?.[1];
     if (!n) continue;
     const line = /\n- Outcome:(.*)/.exec(section)?.[1] ?? "";
-    const last = (line.split(";").at(-1) ?? "").trim();
-    if (/^(?:open|deferred|waits|measured)\b/i.test(last) || /\bOpen\.$/.test(last))
-      open.push(Number(n));
+    clauses.push({ n: Number(n), last: (line.split(";").at(-1) ?? "").trim() });
   }
-  return open;
+  return clauses;
 }
 
-// What this release leaves open, each with its reason: git inside the eval kit's sandbox on macOS,
+/**
+ * The findings whose record does not read closed, a waiting one among them: a last clause that
+ * starts with open, deferred, waits or measured (an eval's measure states no outcome), or ends
+ * with "Open.". The name is older than the waiting state (2026-12-11-004).
+ */
+function openFindings(text: string): number[] {
+  return lastClauses(text)
+    .filter(
+      ({ last }) => /^(?:open|deferred|waits|measured)\b/i.test(last) || /\bOpen\.$/.test(last),
+    )
+    .map(({ n }) => n);
+}
+
+/** The findings that wait: a last clause that starts with waits and names what reopens the finding (2026-12-11-004). */
+function waitingFindings(text: string): number[] {
+  return lastClauses(text)
+    .filter(({ last }) => /^waits\b/i.test(last))
+    .map(({ n }) => n);
+}
+
+// What this release leaves not closed, each with its reason: git inside the eval kit's sandbox on macOS,
 // which waits for the upstream fix (77, measured by docs/evals/2026-10-24-sandbox-probe.md), and the
 // PowerShell layer, which waits for Windows users' issues (114, the user's decision of 2026-10-24).
 // After 0.15.0: 163 and 164 closed by 2026-10-25-005 and 2026-10-25-004; the mailbox lock's
@@ -96,7 +108,7 @@ function openFindings(text: string): number[] {
 // 241 (the continuations line on a record no writer makes, and what its leads left) fixed by 2026-11-12-006, which
 // recorded 243 (a script the session writes and runs can call crew hook and file a role's answer) from a probe.
 // 243 fixed by 2026-11-12-007 as far as its design goes (a runtime's witness tells a role's filing from a script's,
-// and a filing with no witness is named); the four points that stay are in 213's record, which stays open.
+// and a filing with no witness is named); the four points that stay are in 213's record, which stays not closed.
 // 244 (what the leads of 2026-11-12-007 left on the runtime's witness) recorded by 2026-11-13-001, which fixed its two
 // code points; closed by 2026-11-14-005 on a live session of the released 0.24.0: three roles in parallel, one of one line, each marked.
 // 247 (a role's second stop is filed as a reply with no mark, and the readers name the role) recorded by 2026-11-14-005, no item.
@@ -109,7 +121,9 @@ function openFindings(text: string): number[] {
 // 206 (the loop's shell at the sync, its any-build check, its commands with no bound, an errored baseline measured)
 // closed by 2026-11-13-005, with what 2026-11-13-004 left to the loop; the limit that stays is in its record.
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
-const OPEN = [77, 114, 210, 213, 214, 222, 249, 268]; // 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+// 2026-12-11-004: 77, 114, 210 and 213 wait, each for what its last clause names, and 214 is closed by finding 227's rule.
+const WAITING = [77, 114, 210, 213];
+const OPEN = [222, 249, 268]; // 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
@@ -306,11 +320,44 @@ test("2026-11-12-007 AC-19 (finding 243): 243 reads closed as far as the design 
     expect(section(213), point).toContain(point);
 });
 
-test("AC-9 (consolidation of 2026-10-24): the findings that read open are the named ones, and the thirteen closed by the consolidation read closed", () => {
-  const open = openFindings(readFileSync(FINDINGS, "utf8"));
-  expect(open).toEqual(OPEN);
+test("AC-9 (consolidation of 2026-10-24) and 2026-12-11-004 AC-1: the findings that wait and the ones that read open are the named ones, and the thirteen closed by the consolidation read closed", () => {
+  const text = readFileSync(FINDINGS, "utf8");
+  const open = openFindings(text);
+  const waiting = waitingFindings(text);
+  expect(waiting).toEqual(WAITING);
+  expect(open.filter((n) => !waiting.includes(n))).toEqual(OPEN);
   for (const n of [3, 11, 15, 17, 28, 40, 47, 49, 60, 71, 113, 140, 142])
     expect(open, String(n)).not.toContain(n);
+});
+
+test("2026-12-11-004 AC-1: a last clause that starts with waits reads as waiting, and an earlier one does not", () => {
+  const record = (outcome: string) => `### 9. A finding\n- Date: x.\n- Outcome: ${outcome}\n`;
+  expect(waitingFindings(record("closed in x; waits for y."))).toEqual([9]);
+  expect(waitingFindings(record("waits for y; closed: z."))).toEqual([]);
+  expect(waitingFindings(record("open, and it waits for y."))).toEqual([]);
+});
+
+test("2026-12-11-004 AC-2: finding 214 ends closed by finding 227's rule, and findings 210 and 213 end with a waits clause that names what reopens each", () => {
+  const last = new Map(lastClauses(readFileSync(FINDINGS, "utf8")).map(({ n, last }) => [n, last]));
+  expect(last.get(214)).toStartWith("closed by finding 227's rule (item `2026-11-08-001`");
+  expect(last.get(214)).toContain("at most two rounds");
+  expect(last.get(214)).toContain("the stop by a rule this finding expected");
+  expect(last.get(210)).toStartWith("waits for a real project's site");
+  expect(last.get(210)).toContain("whose result closes this finding or reopens it");
+  expect(last.get(213)).toStartWith("waits for the user's word on the sessions no sandbox holds");
+  expect(last.get(213)).toContain(
+    "this finding's routes and the four points stay by the decision of 2026-12-08",
+  );
+  expect(last.get(213)).toContain("a new decision or a route seen used reopens it");
+});
+
+test("2026-12-11-004 AC-4: the record's opening paragraph names the waiting outcome and says what it means", () => {
+  const text = readFileSync(FINDINGS, "utf8");
+  const opening = text.slice(0, text.indexOf("\n## Findings"));
+  expect(opening).toContain("`waits for <what reopens it>`");
+  expect(opening).toContain(
+    "A waiting finding has no work owed in this repository now, because it waits for something outside it or for the user's decision, and what its clause names reopens it.",
+  );
 });
 
 test("AC-23 (the QA lead's delivery return R-1): a last clause that starts with measured reads as not closed, so an eval's measure never closes a finding by omission", () => {
@@ -759,7 +806,7 @@ test("2026-11-12-006 AC-13: finding 241 reads fixed with every point named, and 
   expect(probe).toContain("finding 213");
 });
 
-test("2026-12-08-002 (finding 213): its record says a journey's session is held by two sandboxes, names the limits and the run, and stays open for the sessions no sandbox holds", () => {
+test("2026-12-08-002 (finding 213): its record says a journey's session is held by two sandboxes, names the limits and the run, and stays not closed for the sessions no sandbox holds", () => {
   const text = readFileSync(FINDINGS, "utf8");
   const section = text.slice(text.indexOf("\n### 213. "), text.indexOf("\n### 214. "));
   for (const sentence of [
