@@ -259,6 +259,26 @@ function readCapped(path: string, name: string): { text: string | null; problem:
   return { text: read.toString("utf8"), problem: null };
 }
 
+/** The language the item's brief says the site speaks: a tag, a line that is no tag, or no line. */
+export type BriefLanguage = { tag: string } | "not-a-tag" | null;
+
+/** A language tag and nothing else: two or three letters, then at most three subtags. */
+const LANGUAGE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+const LANGUAGE_KEY = "Language:";
+
+/**
+ * The first line of the item's brief that opens with `Language:` (item 2026-12-11-002), read line
+ * by line through the brief's bounded reader. Only a tag leaves this function: a line that holds
+ * anything else is said to be no tag, and none of its words is returned.
+ */
+export function briefLanguage(paths: CrewPaths, id: string): BriefLanguage {
+  const brief = readCapped(join(designDir(paths, id), "brief.md"), "brief.md").text;
+  const line = brief?.split(/\r?\n/).find((l) => l.startsWith(LANGUAGE_KEY));
+  if (line === undefined) return null;
+  const tag = line.slice(LANGUAGE_KEY.length).trim();
+  return LANGUAGE_TAG.test(tag) ? { tag: tag.toLowerCase() } : "not-a-tag";
+}
+
 /** What the amount of invention requires of the item's files. `extend` requires nothing. */
 export function designProblems(
   paths: CrewPaths,

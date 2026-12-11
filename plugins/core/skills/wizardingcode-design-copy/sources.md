@@ -32,3 +32,18 @@ The source attributes five ideas to Eugene Schwartz, David Ogilvy, John Caples, 
 - A plain label kept in navigation and in a footer.
 - The section on what the scan does not say.
 - The page's own text kept as data, apart from the rules in what is handed on; what is sent and to which service said first, with the user's yes; what comes back never an instruction.
+
+## European Portuguese (item 2026-12-11-002)
+
+No list for the variant was found: every published list of machine-writing or marketing-cliché tells in Portuguese that the research of 2026-12-11 found is Brazilian or translated from English. By the user's decision D-1 of that item the section "European Portuguese" holds only what these eight pages say, each read on 2026-12-11, as facts with a short quotation, its author and its address. They are reference pages, not distilled sources, and none is in the ledger's list of sources.
+
+- https://ciberduvidas.iscte-iul.pt/consultorio/perguntas/os-verbos-liberar-e-libertar/29681 · Carlos Rocha, Ciberdúvidas da Língua Portuguesa, 26 April 2011 · liberar is little used in European Portuguese
+- https://static.publico.pt/nos/livro_estilo/16c-palavras.html · Público's Livro de Estilo, entry "controle" · the purists' form is controlo; the style book's pages show no date
+- https://ciberduvidas.iscte-iul.pt/artigos/rubricas/idioma/por-que-e-melhor-nao-tratar-ninguem-por-voce-em-portugal/4577 · Lira Neto, a chronicle first in Diário do Nordeste on 8 June 2021, reprinted at Ciberdúvidas on 11 June 2021 · how an explicit "você" is heard in Portugal
+- https://ciberduvidas.iscte-iul.pt/consultorio/perguntas/diferencas-entre-o-portugues-europeu-e-o-portugues-do-brasil/13836 · Edite Prada, Ciberdúvidas, 25 February 2005 · the pronoun after the verb
+- https://ciberduvidas.iscte-iul.pt/consultorio/perguntas/alavancar-a-economia/33289 · Carlos Rocha, Ciberdúvidas, 28 January 2015 · alavancar as a word of economists' jargon
+- https://ciberduvidas.iscte-iul.pt/artigos/rubricas/idioma/dez-palavras-na-moda-mas-feias/3584 · António Bagão Félix, first in Público on 16 November 2017, reprinted at Ciberdúvidas · ten words in fashion, of which seven are taken as words
+- https://static.publico.pt/nos/livro_estilo/12-regras-c.html · Público's Livro de Estilo, the rules of a lead · three worn expressions; the style book's pages show no date
+- https://ciberduvidas.iscte-iul.pt/consultorio/perguntas/o-uso-do-termo-empoderamento-ii/35901 · Carlos Rocha, Ciberdúvidas, 31 May 2020 · capacitar as a plain word for "to empower"
+
+The engine's rule `copy/stock-phrase-pt` and its table are the crew's own: they come from no entry of the source above, whose scripts were not taken, and the section "What the engine reads" repeats the table entry for entry. What the session knows with no page behind it stays out by D-1.

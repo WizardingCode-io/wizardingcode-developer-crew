@@ -1,5 +1,5 @@
 // The design lint (SP9 Task 6, ADR 0016): what text alone decides about motion and craft in the
-// changed interface files, as a built-in gate like `secrets`. Nine rules, one readable pattern
+// changed interface files, as a built-in gate like `secrets`. Rules of one readable pattern
 // each, with their id in the tail; what needs a browser, a computed value or a design judgement is
 // the reviewer's. A forged file can fail the gate and never pass it: every file is read only as a
 // regular file under the cap, and every string from a file or the policy is made safe.
@@ -7,6 +7,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type BriefLanguage,
+  briefLanguage,
   designProblems,
   extendRefusal,
   type ProcessProblem,
@@ -52,6 +54,8 @@ export const LINT_RULES = [
   "craft/side-border",
   "copy/stock-phrase",
   "copy/generic-action",
+  // Item 2026-12-11-002: the same, in Portuguese, when the item's brief says the site speaks it.
+  "copy/stock-phrase-pt",
   "craft/gradient",
   "craft/resting-shadow",
   "craft/hairline",
@@ -106,8 +110,65 @@ const RESTING_SHADOW =
 const HAIRLINE = /<hr\b|\bdivide-[xy]\b|border-(?:top|bottom)\s*:\s*(?:0?\.5|1)px/;
 const LOOPING = /\banimate-(?:bounce|ping|pulse)\b/;
 
+/**
+ * What a new site that speaks Portuguese is held to (item 2026-12-11-002, the crew's own): the
+ * entries of the copy skill's list with no plain use, which its section "What the engine reads"
+ * repeats entry for entry. A stem takes any ending and is narrowed where a plain word opens with
+ * it (alavanca, revolucionário); a word takes one `s`; a construction takes any continuation.
+ */
+export const STOCK_PHRASES_PT: {
+  readonly stems: readonly string[];
+  readonly words: readonly string[];
+  readonly constructions: readonly string[];
+} = {
+  stems: [
+    "alavancar",
+    "alavancag",
+    "alavancad",
+    "alavancand",
+    "potencializ",
+    "desmistific",
+    "descomplic",
+    "empoder",
+    "disruptiv",
+    "disrupç",
+    "engaj",
+    "revolucionar",
+    "revolucionand",
+  ],
+  words: ["expertise", "insight", "mindset", "know-how", "performante"],
+  constructions: [
+    "não é apenas",
+    "mais do que apenas",
+    "é aí que entra",
+    "diga adeus",
+    "nos dias de hoje",
+    "e o melhor de tudo",
+    "vale ressaltar",
+    "é importante destacar",
+  ],
+};
+const literal = (entry: string) => entry.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const alternatives = (list: readonly string[]) => list.map(literal).join("|");
+// No entry follows a letter or a digit, and a word is followed by none: `\b` without the `u` flag
+// takes an accented letter for a boundary. Literals behind fixed lookarounds: linear on any line.
+const STOCK_PHRASE_PT = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${alternatives([...STOCK_PHRASES_PT.stems, ...STOCK_PHRASES_PT.constructions])}|(?:${alternatives(STOCK_PHRASES_PT.words)})s?(?![\\p{L}\\p{N}]))`,
+  "iu",
+);
+/** Whether a tag is the language itself or one of its variants (`pt`, `pt-PT`; never `ptx`). */
+const isLanguage = (tag: string, language: string) =>
+  tag === language || tag.startsWith(`${language}-`);
+const speaksPortuguese = (language: BriefLanguage | undefined) =>
+  typeof language === "object" && language !== null && isLanguage(language.tag.toLowerCase(), "pt");
+
 /** The strict rules' hits on one line: what a new site is held to and an ordinary change is not. */
-function strictHits(lower: string, raw: string, testFile: boolean): LintRule[] {
+function strictHits(
+  lower: string,
+  raw: string,
+  testFile: boolean,
+  portuguese: boolean,
+): LintRule[] {
   const hits: LintRule[] = [];
   if (OVERUSED_FONT.test(lower)) hits.push("font/overused");
   if (AI_PALETTE.test(lower)) hits.push("colour/ai-palette");
@@ -126,6 +187,8 @@ function strictHits(lower: string, raw: string, testFile: boolean): LintRule[] {
       .toLowerCase();
     if (STOCK_PHRASE.test(visible)) hits.push("copy/stock-phrase");
     if (GENERIC_ACTION.test(lower)) hits.push("copy/generic-action");
+    if (portuguese && STOCK_PHRASE_PT.test(visible.normalize("NFC")))
+      hits.push("copy/stock-phrase-pt");
   }
   if (GRADIENT_FILL.test(lower)) hits.push("craft/gradient");
   if (RESTING_SHADOW.test(lower)) hits.push("craft/resting-shadow");
@@ -190,6 +253,8 @@ export interface LintOptions {
   projectFiles?: readonly string[];
   /** A surface or world item (item 2026-10-30-005): the craft rules a new site is held to run too. */
   strict?: boolean;
+  /** What the item's brief says the site speaks, read only with `strict`: a Portuguese tag brings `copy/stock-phrase-pt`. */
+  language?: BriefLanguage;
 }
 
 export interface LintResult {
@@ -208,6 +273,8 @@ export interface LintResult {
   offByContract?: { rule: string; device: string }[];
   /** The devices this change's contract declares that its base did not: their rules stay on until the declaration is committed. */
   pendingByContract?: { rule: string; device: string }[];
+  /** On a strict run, what the brief says the site speaks: the tail says which copy lists ran. */
+  language?: BriefLanguage;
 }
 
 /** The counts a gate run carries (`GateRun.lint`). */
@@ -425,6 +492,7 @@ export function lintInterfaceFiles(
   const disabled = wanted.filter((id) => known.has(id));
   const unknownDisabled = wanted.filter((id) => !known.has(id));
   const colours = options.contract?.colours === true;
+  const portuguese = speaksPortuguese(options.language);
   // A device the contract adopts turns its rule off for the project (2026-10-29-001, P-2), once
   // the base commit's contract declared it too: a change cannot switch a rule off for itself.
   const devices = new Set(options.contract?.devices ?? []);
@@ -479,7 +547,7 @@ export function lintInterfaceFiles(
         isTestPath(file),
         options.strict === true,
       )
-        .concat(options.strict ? strictHits(lower, raw, isTestPath(file)) : [])
+        .concat(options.strict ? strictHits(lower, raw, isTestPath(file), portuguese) : [])
         .filter((rule) => !offByContract.has(rule));
       if (/:hover\b/.test(lower) && !guarded && !hoverSaid) {
         hoverSaid = true;
@@ -549,6 +617,7 @@ export function lintInterfaceFiles(
     unknownDisabled,
     offByContract: offPairs.map(([rule, device]) => ({ rule, device })),
     pendingByContract: pendingPairs.map(([rule, device]) => ({ rule, device })),
+    ...(options.strict ? { language: options.language ?? null } : {}),
   };
 }
 
@@ -642,6 +711,7 @@ export function lintVerdict(result: LintResult): {
       `${pending.rule} on: DESIGN.md declares ${pending.device} in this change; it takes effect once committed`,
     );
   if (result.skipped.length) lines.push(`skipped: ${result.skipped.join(", ")}`);
+  if (result.language !== undefined) lines.push(copyListsLine(result.language));
   lines.push(`unresolved: ${result.unresolved.length}`);
   lines.push(`inventory: ${result.inventory.length} animated declarations (${DESIGN_LINT_FILE})`);
   const first = defects[0];
@@ -675,6 +745,7 @@ export function writeDesignLint(paths: CrewPaths, id: string, result: LintResult
     unresolved: result.unresolved,
     inventory: result.inventory,
     disabled: result.disabled,
+    ...(result.language !== undefined ? { language: result.language } : {}),
   };
   writeText(join(workDir(paths, id), DESIGN_LINT_FILE), `${JSON.stringify(record, null, 2)}\n`);
   return DESIGN_LINT_FILE;
@@ -738,6 +809,17 @@ function processHits(
   return hits;
 }
 
+/** Which copy lists a strict run held the text to; of the brief only a tag is printed, made safe. */
+function copyListsLine(language: BriefLanguage): string {
+  if (language === null) return "copy lists: English alone; brief.md has no Language: line";
+  if (language === "not-a-tag")
+    return "copy lists: English alone; brief.md's Language: line is not a tag";
+  const tag = safeText(language.tag.toLowerCase());
+  if (isLanguage(tag, "pt")) return `copy lists: English and Portuguese (Language: ${tag})`;
+  if (isLanguage(tag, "en")) return `copy lists: English (Language: ${tag})`;
+  return `copy lists: English alone; the crew holds no list for ${tag}`;
+}
+
 /** What a gate run takes from one design-lint run. */
 export interface DesignLintRun {
   command: string;
@@ -771,6 +853,7 @@ export function runDesignLint(options: {
     contract: readDesignContract(paths.root),
     baseDevices: baseContractDevices(paths.root, work.baseCommit),
     projectFiles: allWatchedFiles(paths.root, profile) ?? [],
+    language: briefLanguage(paths, work.id),
     strict:
       !!surface &&
       surface.invention !== "extend" &&

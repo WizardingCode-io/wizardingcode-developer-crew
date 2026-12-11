@@ -4756,6 +4756,69 @@
    "status": "refused",
    "decision": "D-1",
    "reason": "item 2026-12-10-008, the user's decision of 2026-12-10: the brief skill takes from a third party's reference quality and proportion only, and that rule stands; how such a page behaves under the scroll is written as an observation"
+  },
+  {
+   "source": "crew",
+   "rule": "European forms for the list's Brazilian swaps",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "`libertar` where the table says liberar",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, from what two reference pages say: Ciberdúvidas (Carlos Rocha, 2011) on liberar and Público's Livro de Estilo on controle"
+  },
+  {
+   "source": "crew",
+   "rule": "address as a tell in European Portuguese",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "mark a text written for Brazil or translated",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, from what two reference pages say: Lira Neto's chronicle reprinted at Ciberdúvidas (2021) and Edite Prada at Ciberdúvidas (2005); neither speaks of advertising"
+  },
+  {
+   "source": "crew",
+   "rule": "words in fashion in Portugal",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "Governança and resiliência are also plain words of their fields",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, from what two reference pages say: Ciberdúvidas (Carlos Rocha, 2015) on alavancar and António Bagão Félix's ten words, first in Público in 2017"
+  },
+  {
+   "source": "crew",
+   "rule": "worn expressions of European Portuguese",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "\"como se sabe\", \"registe-se\", \"recorde-se\"",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, from what one reference page says: Público's Livro de Estilo, the rules of a lead"
+  },
+  {
+   "source": "crew",
+   "rule": "an entry left out for a variant where a reference gives it as plain",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-copy/references/tells-pt.md",
+   "text": "since a Portuguese reference gives capacitar as a plain word",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, from what one reference page says: Ciberdúvidas (Carlos Rocha, 2020) on empoderamento"
+  },
+  {
+   "source": "crew",
+   "rule": "copy/stock-phrase-pt: a new site that speaks Portuguese is held to the list's entries with no plain use",
+   "status": "in",
+   "file": "packages/engine/src/design-lint.ts",
+   "text": "\"copy/stock-phrase-pt\"",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own rule and table, item 2026-12-11-002; the eight reference pages are named in the copy skill's sources.md"
+  },
+  {
+   "source": "crew",
+   "rule": "the brief says which language the site speaks",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-brief/SKILL.md",
+   "text": "`Language: <tag>` (the language the site speaks",
+   "proof": "design-tells-pt.test.ts",
+   "note": "the crew's own, item 2026-12-11-002: the line the engine reads before it runs a language's copy list"
   }
  ]
 }

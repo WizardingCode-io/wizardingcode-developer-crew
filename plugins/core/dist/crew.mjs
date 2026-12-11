@@ -5412,6 +5412,16 @@ function readCapped(path, name) {
     return { text: null, problem: `${name} is not a regular file` };
   return { text: read.toString("utf8"), problem: null };
 }
+var LANGUAGE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+var LANGUAGE_KEY = "Language:";
+function briefLanguage(paths, id) {
+  const brief = readCapped(join12(designDir(paths, id), "brief.md"), "brief.md").text;
+  const line = brief?.split(/\r?\n/).find((l) => l.startsWith(LANGUAGE_KEY));
+  if (line === undefined)
+    return null;
+  const tag = line.slice(LANGUAGE_KEY.length).trim();
+  return LANGUAGE_TAG.test(tag) ? { tag: tag.toLowerCase() } : "not-a-tag";
+}
 function designProblems(paths, id, record) {
   if (record.invention === "extend")
     return [];
@@ -16268,6 +16278,7 @@ var LINT_RULES = [
   "craft/side-border",
   "copy/stock-phrase",
   "copy/generic-action",
+  "copy/stock-phrase-pt",
   "craft/gradient",
   "craft/resting-shadow",
   "craft/hairline",
@@ -16304,7 +16315,40 @@ var GRADIENT_FILL = /(?:linear|radial|conic)-gradient\(|\bbg-(?:gradient|linear|
 var RESTING_SHADOW = /box-shadow\s*:(?!\s*(?:none|0 0 #0000|var\(--tw))|text-shadow\s*:(?!\s*none)|\bshadow-(?:sm|md|lg|xl|2xl)\b/;
 var HAIRLINE = /<hr\b|\bdivide-[xy]\b|border-(?:top|bottom)\s*:\s*(?:0?\.5|1)px/;
 var LOOPING = /\banimate-(?:bounce|ping|pulse)\b/;
-function strictHits(lower, raw, testFile) {
+var STOCK_PHRASES_PT = {
+  stems: [
+    "alavancar",
+    "alavancag",
+    "alavancad",
+    "alavancand",
+    "potencializ",
+    "desmistific",
+    "descomplic",
+    "empoder",
+    "disruptiv",
+    "disrupç",
+    "engaj",
+    "revolucionar",
+    "revolucionand"
+  ],
+  words: ["expertise", "insight", "mindset", "know-how", "performante"],
+  constructions: [
+    "não é apenas",
+    "mais do que apenas",
+    "é aí que entra",
+    "diga adeus",
+    "nos dias de hoje",
+    "e o melhor de tudo",
+    "vale ressaltar",
+    "é importante destacar"
+  ]
+};
+var literal = (entry) => entry.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var alternatives = (list) => list.map(literal).join("|");
+var STOCK_PHRASE_PT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives([...STOCK_PHRASES_PT.stems, ...STOCK_PHRASES_PT.constructions])}|(?:${alternatives(STOCK_PHRASES_PT.words)})s?(?![\\p{L}\\p{N}]))`, "iu");
+var isLanguage = (tag, language) => tag === language || tag.startsWith(`${language}-`);
+var speaksPortuguese = (language) => typeof language === "object" && language !== null && isLanguage(language.tag.toLowerCase(), "pt");
+function strictHits(lower, raw, testFile, portuguese) {
   const hits = [];
   if (OVERUSED_FONT.test(lower))
     hits.push("font/overused");
@@ -16330,6 +16374,8 @@ function strictHits(lower, raw, testFile) {
       hits.push("copy/stock-phrase");
     if (GENERIC_ACTION.test(lower))
       hits.push("copy/generic-action");
+    if (portuguese && STOCK_PHRASE_PT.test(visible.normalize("NFC")))
+      hits.push("copy/stock-phrase-pt");
   }
   if (GRADIENT_FILL.test(lower))
     hits.push("craft/gradient");
@@ -16512,6 +16558,7 @@ function lintInterfaceFiles(root, changed, options = {}) {
   const disabled = wanted.filter((id) => known.has(id));
   const unknownDisabled = wanted.filter((id) => !known.has(id));
   const colours = options.contract?.colours === true;
+  const portuguese = speaksPortuguese(options.language);
   const devices = new Set(options.contract?.devices ?? []);
   const atBase = new Set(options.baseDevices ?? options.contract?.devices ?? []);
   const declared = Object.entries(RULE_DEVICE).filter(([, device]) => devices.has(device));
@@ -16555,7 +16602,7 @@ function lintInterfaceFiles(root, changed, options = {}) {
         keyframesDepth = depth;
       }
       const text = safeText(raw);
-      const rules = lineHits(lower, inKeyframes, colours, raw.replace(/crew-lint:[^*\n]*/g, ""), isTestPath(file), options.strict === true).concat(options.strict ? strictHits(lower, raw, isTestPath(file)) : []).filter((rule) => !offByContract.has(rule));
+      const rules = lineHits(lower, inKeyframes, colours, raw.replace(/crew-lint:[^*\n]*/g, ""), isTestPath(file), options.strict === true).concat(options.strict ? strictHits(lower, raw, isTestPath(file), portuguese) : []).filter((rule) => !offByContract.has(rule));
       if (/:hover\b/.test(lower) && !guarded && !hoverSaid) {
         hoverSaid = true;
         rules.push("hover/unguarded");
@@ -16615,7 +16662,8 @@ function lintInterfaceFiles(root, changed, options = {}) {
     disabled,
     unknownDisabled,
     offByContract: offPairs.map(([rule, device]) => ({ rule, device })),
-    pendingByContract: pendingPairs.map(([rule, device]) => ({ rule, device }))
+    pendingByContract: pendingPairs.map(([rule, device]) => ({ rule, device })),
+    ...options.strict ? { language: options.language ?? null } : {}
   };
 }
 function frontDevices(front) {
@@ -16684,6 +16732,8 @@ function lintVerdict(result) {
     lines.push(`${pending.rule} on: DESIGN.md declares ${pending.device} in this change; it takes effect once committed`);
   if (result.skipped.length)
     lines.push(`skipped: ${result.skipped.join(", ")}`);
+  if (result.language !== undefined)
+    lines.push(copyListsLine(result.language));
   lines.push(`unresolved: ${result.unresolved.length}`);
   lines.push(`inventory: ${result.inventory.length} animated declarations (${DESIGN_LINT_FILE})`);
   const first = defects[0];
@@ -16711,7 +16761,8 @@ function writeDesignLint(paths, id, result) {
     hits: result.hits,
     unresolved: result.unresolved,
     inventory: result.inventory,
-    disabled: result.disabled
+    disabled: result.disabled,
+    ...result.language !== undefined ? { language: result.language } : {}
   };
   writeText(join51(workDir(paths, id), DESIGN_LINT_FILE), `${JSON.stringify(record, null, 2)}
 `);
@@ -16752,6 +16803,18 @@ function processHits(paths, work, files, surface) {
     hits.push(at("process/choice-evidence", `${choice.id}: ${choice.evidence} is no longer a regular file inside the project`));
   return hits;
 }
+function copyListsLine(language) {
+  if (language === null)
+    return "copy lists: English alone; brief.md has no Language: line";
+  if (language === "not-a-tag")
+    return "copy lists: English alone; brief.md's Language: line is not a tag";
+  const tag = safeText(language.tag.toLowerCase());
+  if (isLanguage(tag, "pt"))
+    return `copy lists: English and Portuguese (Language: ${tag})`;
+  if (isLanguage(tag, "en"))
+    return `copy lists: English (Language: ${tag})`;
+  return `copy lists: English alone; the crew holds no list for ${tag}`;
+}
 function runDesignLint(options) {
   const { paths, work, profile, files, policy, writes } = options;
   const started = Date.now();
@@ -16761,6 +16824,7 @@ function runDesignLint(options) {
     contract: readDesignContract(paths.root),
     baseDevices: baseContractDevices(paths.root, work.baseCommit),
     projectFiles: allWatchedFiles(paths.root, profile) ?? [],
+    language: briefLanguage(paths, work.id),
     strict: !!surface && surface.invention !== "extend" && (surface.surface === "persuade" || surface.surface === "experience")
   });
   result.hits.unshift(...processHits(paths, work, files, surface));

@@ -449,7 +449,7 @@ test("SP9-T6 AC-7: the inventory lists every animated declaration with its kind,
     "src/ex.css",
     "src/ex.css",
   ]);
-  // The rule ids are the nine, and the gate's name sits right after secrets.
+  // The rule ids, in their order, and the gate's name sits right after secrets.
   expect(LINT_RULES).toEqual([
     "motion/transition-all",
     "motion/scale-from-zero",
@@ -478,6 +478,7 @@ test("SP9-T6 AC-7: the inventory lists every animated declaration with its kind,
     "craft/side-border",
     "copy/stock-phrase",
     "copy/generic-action",
+    "copy/stock-phrase-pt",
     "craft/gradient",
     "craft/resting-shadow",
     "craft/hairline",
