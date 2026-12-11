@@ -72,6 +72,7 @@ const KINDS = [
   "Frameworks per stack and platform",
   "CSS and component libraries",
   "Motion libraries",
+  "3D on the web",
   "Design tokens",
   "Measurement and verification",
   "Performance",
@@ -97,6 +98,18 @@ const OWN_SKILLS = [
   "Mobile app",
   "B2B lead generation",
 ];
+
+/** The ninth kind of section 4, the user's yes of 2026-12-11 (item 2026-12-11-001), and what its row must say. */
+const THREE = "3D on the web";
+const THREE_LIMITS = [
+  "three.js, npm package `three` 0.187.0 of 2026-10-30, MIT (https://registry.npmjs.org/three)",
+  "it is a new dependency, which the session puts to the person and records",
+  "never one a skill installs",
+  "the published plugin carries none of it",
+];
+const NINE_KINDS =
+  "Nine kinds. The ninth, 3D on the web, is the user's yes of 2026-12-11 (item `2026-12-11-001`)";
+const THREE_READ = '; the row "3D on the web" was read on 2026-12-11';
 
 /** The tables of four cells of section 5, by the heading each stands under. */
 const TABLES = [
@@ -740,6 +753,8 @@ const STATED: [number, string][] = [
     1,
     "After the definition and the building, the new team runs on a real project of the user's, of one of the ten kinds, with real photographs, and the result is judged blind against today's crew by the user and other people the user names, besides the gates.",
   ],
+  [4, NINE_KINDS],
+  [4, THREE_READ],
   [5, 'in rule 5 the first sentence is the user\'s choice, "Destiladas, e impeccable instalado"'],
   [6, "The QA team's definition carries the same order"],
   [6, "How a session tells a test or development environment from production"],
@@ -1114,6 +1129,7 @@ const PHRASES: [number, string, string][] = [
   ],
   [4, "Reference study", "which the team does not read as permission"],
   [4, "Reference study", "so the team takes nothing from them beyond a link"],
+  ...THREE_LIMITS.map((words): [number, string, string] => [4, THREE, words]),
 ];
 
 const NOT_OPENED_SENTENCE =
@@ -1606,4 +1622,46 @@ test("2026-11-16-005 AC-1: one more page marked as not read, or the sentence tha
   const elsewhere = recounted.replace(first, `${first}\n\n${NOT_OPENED_SENTENCE}`);
   expect(elsewhere).toContain(NOT_OPENED_SENTENCE);
   expect(definitionGaps(elsewhere)).toEqual(["not opened sentence"]);
+});
+
+const DECLARATION = new URL("../../../plugins/core/teams/frontend.md", import.meta.url);
+const ADR_0017 = new URL(
+  "../../../docs/adr/0017-outside-sources-enter-the-core-distilled.md",
+  import.meta.url,
+);
+const THREE_NOTE = "## Note of 2026-12-11 (item 2026-12-11-001, the user's yes of 2026-12-11)";
+const THREE_NOTE_SENTENCES = [
+  "three.js is named in section 4 of the frontend team's definition (`docs/specs/2026-11-16-frontend-team-design.md`), in a row of its own, \"3D on the web\", by the user's yes of 2026-12-11 to the point research item `2026-12-10-004` left open.",
+  "It is named as a tool the team runs and not as a source of rules: no rule was distilled from it, so no ledger row comes with it.",
+  "Nothing of three.js enters the published plugin.",
+  "The note of 2026-11-18 (item 2026-11-18-017) stands: in a project the dependency is put to the person and recorded, never installed by a skill, and this repository's development dependency stays at its fixed version.",
+];
+const threeRows = (document: string) =>
+  document.split("\n").filter((line) => line.startsWith(`| ${THREE} |`));
+
+test("2026-12-11-001 AC-1: section 4 holds the row 3D on the web with its four limits, and says nine kinds, the ninth by the user's yes", () => {
+  const four = section(text, 4);
+  expect(threeRows(four)).toHaveLength(1);
+  const cell = rows(four).find((row) => row[0] === THREE)?.[1] ?? "";
+  for (const words of THREE_LIMITS) expect(cell.split(words), words).toHaveLength(2);
+  expect(four.split(NINE_KINDS)).toHaveLength(2);
+  expect(four.split(THREE_READ)).toHaveLength(2);
+  expect(definitionGaps(text)).toEqual([]);
+  const none = text.replace(NINE_KINDS, "Kinds");
+  expect(definitionGaps(none)).toEqual([`sentence: ${NINE_KINDS}`]);
+});
+
+test("2026-12-11-001 AC-2: the declaration holds the row 3D on the web once, as the definition writes it", () => {
+  const declared = threeRows(readFileSync(DECLARATION, "utf8"));
+  expect(declared).toHaveLength(1);
+  expect(declared).toEqual(threeRows(text));
+});
+
+test("2026-12-11-001 AC-3: ADR 0017 holds the note of the row once, and the note alone holds its four sentences", () => {
+  const adr = readFileSync(ADR_0017, "utf8");
+  const parts = adr.split(`${THREE_NOTE}\n`);
+  expect(parts).toHaveLength(2);
+  const note = (parts[1] ?? "").split("\n## ")[0] ?? "";
+  for (const sentence of THREE_NOTE_SENTENCES)
+    expect(note.split(sentence), sentence).toHaveLength(2);
 });
