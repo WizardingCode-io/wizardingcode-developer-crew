@@ -165,6 +165,11 @@
    "name": "pipeline-de-sites",
    "licence": "MIT",
    "commit": "5923f6e"
+  },
+  {
+   "name": "scrollar",
+   "licence": "MIT",
+   "commit": "9598c57"
   }
  ],
  "unread": [
@@ -179,7 +184,8 @@
   "taste-skill: palettes, photos, sites and app JSON unopened by the reader; rows enter through the build script, scanned",
   "impeccable: live.md past :90, live-setup.md past :50, manual-edit-applier past :25, the native references",
   "ui-ux-pro-max: brand and design-system references by heading, design, slides, banner-design, ui-styling",
-  "cook: scripts/side-by-side.mjs read and not run; .gitignore not read"
+  "cook: scripts/side-by-side.mjs read and not run; .gitignore not read",
+  "scrollar: read at 9598c57 were CHANGELOG.md, referencias/referencia.md, modelos/perfil.md and modelos/REGISTRO.md of the skill; not read: its eight translated references, SKILL.md, CHANGELOG-original.md, EXEMPLOS.md, the engine (its changelog says it is scroll-craft's, byte for byte) and the scripts beyond a search for network and process calls"
  ],
  "rows": [
   {
@@ -4716,6 +4722,40 @@
    "text": "where it is, the old text, the new text, and the reason",
    "proof": "design-copy-scan.test.ts",
    "note": "read at 5923f6e, super-copy/SKILL.md, its two references and its three scripts; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "scrollar",
+   "rule": "what draws the person kept in their own words",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-brief/SKILL.md",
+   "text": "ask what draws the person to it, and keep the answer in their own words",
+   "proof": "design-brief-reference.test.ts",
+   "note": "read at 9598c57, referencias/referencia.md of the scrollar skill; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "scrollar",
+   "rule": "what stays and what changes of the client's own site",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-brief/SKILL.md",
+   "text": "ask what stays and what changes, in their words",
+   "proof": "design-brief-reference.test.ts",
+   "note": "read at 9598c57, referencias/referencia.md of the scrollar skill; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "scrollar",
+   "rule": "a scrolling reference read by scrolling it twice",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-brief/SKILL.md",
+   "text": "is read by scrolling it twice, once without stopping and once stopping at each change",
+   "proof": "design-brief-reference.test.ts",
+   "note": "read at 9598c57, referencias/referencia.md of the scrollar skill; the crew's sentence in English, from a source in Portuguese"
+  },
+  {
+   "source": "scrollar",
+   "rule": "the look of a third party's reference followed when asked",
+   "status": "refused",
+   "decision": "D-1",
+   "reason": "item 2026-12-10-008, the user's decision of 2026-12-10: the brief skill takes from a third party's reference quality and proportion only, and that rule stands; how such a page behaves under the scroll is written as an observation"
   }
  ]
 }
