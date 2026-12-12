@@ -2303,3 +2303,17 @@ test("2026-11-13-003 AC-18 (finding 183): the modes reference says a session nob
     "A runtime with no witness has no record of the roles a session launched: a session nobody watches ends its turn at a role wait there as before, and `crew await <id> role --here` finds no role to wait for.",
   );
 });
+
+test("2026-12-12-004 AC-1: the README's Requirements say on which operating systems the crew has a recorded run", () => {
+  const readme = readFileSync(
+    fileURLToPath(new URL("../../../README.md", import.meta.url)),
+    "utf8",
+  );
+  const requirements = readme.slice(
+    readme.indexOf("## Requirements"),
+    readme.indexOf("## Quick start"),
+  );
+  expect(requirements).toContain(
+    "- macOS, for a recorded run: the crew is developed, measured and used on it. The engine holds code for Linux and for Windows, and no run on either is on record; a report from one is a finding ([Testing on another runtime](#runtimes)).",
+  );
+});

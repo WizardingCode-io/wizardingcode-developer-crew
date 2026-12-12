@@ -35,6 +35,7 @@ This page describes release 0.46.1 (2026-12-12). The [wiki](https://github.com/W
 - Claude Code, for the plugin (the mod's status strip needs 2.1.287 or later; the hooks and the command do not depend on it). For Codex CLI, Cursor, GitHub Copilot CLI, Gemini CLI or OpenCode, see [Runtimes](#runtimes).
 - Node.js 20 or later on `PATH`: the hooks and the `crew` command run on it.
 - A git repository to work in. Outside one, the crew stays silent unless the folder already holds `.crew/`.
+- macOS, for a recorded run: the crew is developed, measured and used on it. The engine holds code for Linux and for Windows, and no run on either is on record; a report from one is a finding ([Testing on another runtime](#runtimes)).
 - No key and no service. Jev, the second reader, is optional and off until `WIZARDINGCODE_JEV_API_KEY` is set.
 
 ## Quick start
