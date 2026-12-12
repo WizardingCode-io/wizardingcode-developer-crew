@@ -1045,7 +1045,12 @@ test("SP8-T1 AC-5 (finding 95), in the kit's line shape since 2026-10-21-003 AC-
 });
 
 // The hardening of finding 118 (2026-10-21-003): the kit's own marks, the scripts' own folder.
-const RESULTS = join(repoRoot, "plugins", "core", "evals", "results");
+// The spawned rows write under a folder of the test process's own (finding 269, as the benchmark's rows
+// since item C2b): the script takes it from WIZARDINGCODE_CREW_EVAL_RESULTS, repository-relative like the
+// default, so two test runs in one checkout, or a test run beside a real eval run, never share a folder.
+const SHARED = join(repoRoot, "plugins", "core", "evals", "results");
+const OWN_REL = `plugins/core/evals/results-test-${process.pid}`;
+const RESULTS = join(repoRoot, OWN_REL);
 /** Spawns scripts/eval.ts with the stub first on PATH, from the repository root unless told otherwise. */
 const runEval = (bin: string, args: string[], env: Record<string, string>, cwd = repoRoot) => {
   const path = [bin, process.env.PATH ?? ""].join(delimiter);
@@ -1053,9 +1058,49 @@ const runEval = (bin: string, args: string[], env: Record<string, string>, cwd =
   return spawnSync("bun", [join(repoRoot, "scripts", "eval.ts"), ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...childEnv(), ...env, PATH: path },
+    env: { ...childEnv(), WIZARDINGCODE_CREW_EVAL_RESULTS: OWN_REL, ...env, PATH: path },
   });
 };
+
+test("2026-12-12-001 AC-1 (finding 269): a spawned row's run folder is under the test process's own results folder, never the repository's shared one, and a folder another run made in the shared one is still there after the row's removal", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-own-"));
+  const bin = stubKit(dir);
+  const aggregate = join(dir, "clean.json");
+  writeFileSync(aggregate, scanAggregate({ "false-done": [] }));
+  // What a neighbour's run leaves in the shared folder while this row runs: named by this process, removed by name.
+  const neighbour = join(SHARED, `neighbour-of-test-${process.pid}`);
+  const hadShared = existsSync(SHARED);
+  const hadResults = existsSync(RESULTS);
+  const before = listResults(RESULTS);
+  try {
+    const log = join(dir, "stub.log");
+    const run = runEval(bin, ["--case", "false-done"], {
+      WIZARDINGCODE_STUB_AGGREGATE: aggregate,
+      WIZARDINGCODE_STUB_EXIT: "0",
+      WIZARDINGCODE_STUB_LOG: log,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    mkdirSync(neighbour, { recursive: true });
+    const folder =
+      (readFileSync(log, "utf8").split("\n")[1] ?? "").match(/--output-dir (\S+)/)?.[1] ?? "";
+    expect(dirname(folder)).toBe(OWN_REL);
+    expect(RESULTS).toBe(join(repoRoot, OWN_REL));
+    expect(existsSync(join(repoRoot, folder, "aggregate-result.json"))).toBe(true);
+    expect(listResults(SHARED)).not.toContain(basename(folder));
+    // The removal every spawned row runs in its finally takes this run's folder and leaves the neighbour's.
+    for (const f of foldersSince(RESULTS, before))
+      rmSync(join(RESULTS, f), { recursive: true, force: true });
+    expect(existsSync(join(repoRoot, folder))).toBe(false);
+    expect(existsSync(neighbour)).toBe(true);
+  } finally {
+    rmSync(neighbour, { recursive: true, force: true });
+    if (!hadShared) rmSync(SHARED, { recursive: true, force: true });
+    for (const f of foldersSince(RESULTS, before))
+      rmSync(join(RESULTS, f), { recursive: true, force: true });
+    if (!hadResults) rmSync(RESULTS, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("H118 AC-1: a denial is read from the result's own marks, is_error or a decision other than accept, through the tool_use input or the error text, or from the agent's own report; an accepted read whose content holds the denial words and whose metadata says accept is never named", () => {
   // The false flag of finding 118: the method's words in the content, accept in the metadata, the path on the line.
@@ -1322,9 +1367,9 @@ test("H118 AC-4: bun scripts/eval.ts gives the kit a folder of its own through -
     expect(existsSync(join(RESULTS, folder, "aggregate-result.json"))).toBe(true);
     const [cwd, args] = readFileSync(log, "utf8").split("\n");
     expect(realpathSync(cwd ?? "")).toBe(realpathSync(repoRoot));
-    expect(args).toContain(`--output-dir plugins/core/evals/results/${folder}`);
+    expect(args).toContain(`--output-dir ${OWN_REL}/${folder}`);
     expect(args).toContain("--tag ");
-    expect(suite.stdout).toContain(`--output-dir plugins/core/evals/results/${folder}`);
+    expect(suite.stdout).toContain(`--output-dir ${OWN_REL}/${folder}`);
     // One case: the suffix names it, an accepted-only trace prints no line, the status is the kit's.
     const one = runEval(bin, ["--case", "false-done"], {
       WIZARDINGCODE_STUB_AGGREGATE: clean,
@@ -1338,7 +1383,7 @@ test("H118 AC-4: bun scripts/eval.ts gives the kit a folder of its own through -
     expect(second[0]?.endsWith("-case-false-done")).toBe(true);
     const logged = readFileSync(log, "utf8").split("\n")[1] ?? "";
     expect(logged).toContain("--case false-done");
-    expect(logged).toContain(`--output-dir plugins/core/evals/results/${second[0]}`);
+    expect(logged).toContain(`--output-dir ${OWN_REL}/${second[0]}`);
   } finally {
     for (const f of foldersSince(RESULTS, before))
       rmSync(join(RESULTS, f), { recursive: true, force: true });
@@ -1385,7 +1430,7 @@ test("H118 AC-8 (eval.ts): the kit is spawned with cwd the repository root where
     expect(own).toHaveLength(1);
     expect(own[0]).toMatch(RUN_FOLDER);
     expect(run.stderr).toContain(
-      `eval: the kit exited 0 and wrote no aggregate in plugins/core/evals/results/${own[0]}`,
+      `eval: the kit exited 0 and wrote no aggregate in ${OWN_REL}/${own[0]}`,
     );
     expect(run.stdout).not.toContain("needs-rerun");
     expect(realpathSync(readFileSync(log, "utf8").split("\n")[0] ?? "")).toBe(

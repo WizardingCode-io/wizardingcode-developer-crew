@@ -7,6 +7,8 @@ node_modules/
 plugins/core/.claude-plugin/types/
 plugins/core/tsconfig.json
 plugins/core/evals/results/
+# The folder a test process gives the runs it spawns, removed when its rows end (finding 269).
+plugins/core/evals/results-test-*/
 
 # graphify's knowledge graph of the engine (local, rebuilt on demand)
 graphify-out/

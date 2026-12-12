@@ -878,3 +878,22 @@ test("2026-12-11-003 AC-2: finding 268 reads open and holds what was seen, what 
   ])
     expect(section, words).toContain(words);
 });
+
+test("2026-12-12-001 AC-3: finding 269 is on record once, closed by its item, with what the hunt showed and what was read in the code and not seen", () => {
+  const text = readFileSync(FINDINGS, "utf8");
+  const sections = text.split(/\n(?=### \d+\. )/).filter((s) => s.startsWith("### 269. "));
+  expect(sections).toHaveLength(1);
+  const [section = ""] = sections;
+  expect(openFindings(text)).not.toContain(269);
+  for (const sentence of [
+    "ten of the twelve ended red",
+    "`run folder … exists`",
+    "the kit exited 0 and wrote no aggregate",
+    "No row of findings 222, 249 or 268 failed in the twelve runs",
+    "read in the code and not seen",
+    "Outcome: closed by item `2026-12-12-001`",
+    "`WIZARDINGCODE_CREW_EVAL_RESULTS`",
+    "three at once, four rounds",
+  ])
+    expect(section, sentence).toContain(sentence);
+});
