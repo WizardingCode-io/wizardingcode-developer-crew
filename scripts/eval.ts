@@ -336,6 +336,21 @@ const common = (target: string): string[] => [
 /** The model the agent under test runs on when a run names none (2026-10-25-005: a provider names its own). */
 export const DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
 
+/**
+ * Whether a case is tagged needs-real-opener, read from its own case.yaml: the session the engine
+ * opens for such a case has no login inside the eval sandbox (spike A6), so it cannot pass there.
+ * A name with no case folder is not this check's to refuse.
+ */
+export function needsRealOpener(root: string, caseName: string): boolean {
+  const file = join(root, "plugins/core/evals", caseName, "case.yaml");
+  if (!existsSync(file)) return false;
+  const tags = readFileSync(file, "utf8").match(/^tags:\s*\[([^\]]*)\]/m)?.[1] ?? "";
+  return tags
+    .split(",")
+    .map((tag) => tag.trim())
+    .includes("needs-real-opener");
+}
+
 export function evalInvocation(options: EvalOptions): {
   path: string;
   args: string[];
@@ -923,6 +938,13 @@ if (import.meta.main) {
   if (bad !== undefined || (name !== undefined && !/^[\w-]+$/.test(name))) {
     console.error(
       "usage: bun scripts/eval.ts [--case <name>] [--max-cost-usd <usd>] [--judge-model <model>]",
+    );
+    process.exit(1);
+  }
+  // The suite's run leaves these cases out by its tags; a one-case run names no tag, so it is refused here.
+  if (name !== undefined && needsRealOpener(join(import.meta.dir, ".."), name)) {
+    console.error(
+      `eval: ${name} is tagged needs-real-opener: the session the engine opens for it has no login inside the eval sandbox, so the case cannot pass there; run it end to end from a plain terminal (plugins/core/evals/README.md)`,
     );
     process.exit(1);
   }

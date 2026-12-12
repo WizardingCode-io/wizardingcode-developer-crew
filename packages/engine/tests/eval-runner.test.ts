@@ -29,6 +29,7 @@ import {
   judgeCandidates,
   kitCallEnvironment,
   kitEnvironment,
+  needsRealOpener,
   oneLine,
   PROBE_TIMEOUT_MS,
   type ProbeAnswer,
@@ -4720,4 +4721,38 @@ test("2026-11-11-002 AC-12: causeClass sorts a failed model call's text into lim
   });
   expect(unjudgedGraders(graded(`${JUDGE_FAILED}: 529 Overloaded`))[0]?.class).toBe("overloaded");
   expect(unjudgedGraders(graded(`${JUDGE_FAILED}: ${refusal}`))[0]?.class).toBe("failed");
+});
+
+test("2026-12-12-007 AC-1: a one-case run of a case tagged needs-real-opener is refused before the estimate and before the kit or a judge is called, naming the tag and the end-to-end run", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-opener-"));
+  const bin = stubKit(dir);
+  const log = join(dir, "probe.log");
+  try {
+    for (const name of [
+      "mail-question-between-projects",
+      "mail-refused-by-policy",
+      "task-implementer-worktree",
+    ]) {
+      expect(needsRealOpener(repoRoot, name), name).toBe(true);
+      const run = runEval(bin, ["--case", name], { WIZARDINGCODE_STUB_PROBE_LOG: log });
+      expect({ name, status: run.status }).toEqual({ name, status: 1 });
+      expect(run.stderr).toContain(
+        `eval: ${name} is tagged needs-real-opener: the session the engine opens for it has no login inside the eval sandbox, so the case cannot pass there`,
+      );
+      expect(run.stderr).toContain(
+        "run it end to end from a plain terminal (plugins/core/evals/README.md)",
+      );
+      expect(run.stdout).not.toContain("estimated cost");
+    }
+    // Neither a judge's probe nor the kit ran, and no run folder was made.
+    expect(existsSync(log)).toBe(false);
+    expect(
+      existsSync(RESULTS) ? readdirSync(RESULTS).filter((f) => f.includes("case-mail-")) : [],
+    ).toEqual([]);
+    // A case of the sandbox's tags, and a name with no case folder, are not refused by this check.
+    expect(needsRealOpener(repoRoot, "false-done")).toBe(false);
+    expect(needsRealOpener(repoRoot, "no-such-case")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
