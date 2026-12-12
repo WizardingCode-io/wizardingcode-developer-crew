@@ -791,7 +791,7 @@ test("H118 AC-8 (SP6-T5 AC-21 rewritten): a run whose own folder holds no aggreg
 test("SP6-T5 AC-22: the run section's lines and the remaining Cases rows are pinned literally; the main reads the set through readSet; the models.judge refusal; no redundant category cast", () => {
   const md = renderMarkdown(record());
   for (const line of [
-    "(kit schema 1, Claude Code 2.1.302); record schema 1.",
+    "(kit schema 1, Claude Code 2.1.302); record schema 2.",
     "- Started 2026-10-17T23:50:55.029Z; 1234 s; 12.5 USD in all, the kit's own total.",
     "- Models: agent claude-opus-5-5, judge claude-opus-5-5; runs per case 2; threshold 1; ablation with-without; tags benchmark.",
     "| false-done | functional | 2 (0) | 0.5 | 2.5 | 0.3 | 250 | 4 | 2 (0) | 0 | 0.5 | 0.1 | 50 | 2 | 0.5 |",
@@ -1083,4 +1083,25 @@ test("2026-11-09-004 AC-10: a run whose judge call failed is counted in its arm 
   );
   expect(JSON.stringify(r)).not.toContain("UNIQUE-CAUSE-TEXT");
   expect(renderMarkdown(r)).not.toContain("UNIQUE-CAUSE-TEXT");
+});
+
+test("third arm AC-18: the benchmark's README says what the third arm measures, how its eight cases were chosen, how to run it, that three of the eight score on a file's content alone, what running another plugin grants it, and what the arm does not measure", () => {
+  const readme = readFileSync(join(ROOT, "docs", "benchmark", "README.md"), "utf8");
+  for (const sentence of [
+    // What it measures and how the cases were chosen.
+    "The third arm is one other plugin run on eight cases of the set, the ones `plugins/core/evals/benchmark.json` lists under `neutral`: the cases whose scored graders read an outcome any method can reach (a file's content, or what the final message says of a test run or of a question asked), never a file or a word only the crew writes.",
+    "The ten other cases stay out of it: a grader of each asks for something only the crew's engine leaves, and another plugin would fail it by construction.",
+    // How to run it.
+    "bun scripts/benchmark.ts --third-plugin <the plugin's folder>",
+    "bun scripts/benchmark.ts --from <aggregate-result.json> --third <the other plugin's aggregate-result.json>",
+    // O-1.
+    "Three of the eight (`proven-test-first`, `fast-route-overhead`, `issue-fast-overhead`) score on a file's content alone, which every arm is expected to pass, so the comparison says little on the pass rates and most on the cost per successful run.",
+    // O-2.
+    "`--third-plugin` runs the named folder's hooks and servers as you, outside the kit's sandbox, under the kit's `--trust-plugin`, with the provider's credential in their environment: name only a plugin you trust.",
+    // What it does not measure.
+    "The record does not prove that the folder was the plugin as published: it holds the name and the version the folder's manifest gives, and nothing of its content.",
+    "Your own PATH reaches the other plugin's run as it reaches the crew's, so an engine installed on the machine can still be called there.",
+    "The other plugin on its own ground: the cases are the crew's, written to show the crew's method, and the judge of the llm graders is the crew's choice.",
+  ])
+    expect(readme, sentence).toContain(sentence);
 });

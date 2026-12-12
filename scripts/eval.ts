@@ -32,6 +32,11 @@ export interface EvalOptions {
   runs?: number;
   /** A one-case run's full result file (`--json`, the per-run scores and graders the loop reads). */
   json?: string;
+  /**
+   * Another plugin's folder as the kit's target, relative to the root (the benchmark's third arm):
+   * the run then carries nothing of the crew's, neither its `bin` folders on PATH nor a runner variable.
+   */
+  plugin?: string;
 }
 
 /**
@@ -263,8 +268,21 @@ export function kitCallEnvironment(parts: {
   call: Record<string, string | undefined> | undefined;
   runner: Record<string, string>;
   path: string;
+  /** A run of another plugin: no name of the brand reaches it, whatever the shell holds. */
+  foreign?: boolean;
 }): Record<string, string> {
-  return kitEnvironment({ ...parts.process, ...parts.call, ...parts.runner, PATH: parts.path });
+  const built = kitEnvironment({
+    ...parts.process,
+    ...parts.call,
+    ...parts.runner,
+    PATH: parts.path,
+  });
+  if (!parts.foreign) return built;
+  // Another plugin's hooks run outside the kit's sandbox: the crew's home, its repository and
+  // every other name of the brand stay with the runner.
+  return Object.fromEntries(
+    Object.entries(built).filter(([name]) => !name.startsWith("WIZARDINGCODE_")),
+  );
 }
 // The tags the sandbox can run: the three mail cases are tagged needs-real-opener (spike A6, the
 // sandbox's temporary config holds no login) and are recorded from an end-to-end run instead.
@@ -305,7 +323,16 @@ export const SANDBOX_TAGS = [
   // the scaffold (Playwright's headless shell, single-process; design §9's spike).
   "ui",
 ];
-const COMMON = ["plugin", "eval", "plugins/core", "--scaffold", "--trust-plugin", "--no-publish"];
+/** The crew's own plugin, the kit's target unless a run names another. */
+const OWN_PLUGIN = "plugins/core";
+const common = (target: string): string[] => [
+  "plugin",
+  "eval",
+  target,
+  "--scaffold",
+  "--trust-plugin",
+  "--no-publish",
+];
 /** The model the agent under test runs on when a run names none (2026-10-25-005: a provider names its own). */
 export const DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
 
@@ -319,10 +346,13 @@ export function evalInvocation(options: EvalOptions): {
     throw new Error("evalInvocation: a one-case run takes no tags");
   // The fixtures' bin first (SP6 Task 6: the helper a pack fixture asks the repository root of, since
   // the kit keeps PATH and strips the rest), then the plugin's.
-  const entries = [
-    join(options.root, "plugins/core/evals/fixtures/bin"),
-    join(options.root, "plugins/core/bin"),
-  ];
+  const COMMON = common(options.plugin ?? OWN_PLUGIN);
+  const entries = options.plugin
+    ? []
+    : [
+        join(options.root, "plugins/core/evals/fixtures/bin"),
+        join(options.root, "plugins/core/bin"),
+      ];
   if (options.realGitDir) entries.push(options.realGitDir);
   if (options.path) entries.push(options.path);
   // One more pair in the same place in both lists, the value as given (the mains build it with runFolder).
@@ -371,7 +401,7 @@ export function evalInvocation(options: EvalOptions): {
   return {
     path: entries.join(delimiter),
     args: [...args, "--allow-tools", ...ALLOW_TOOLS],
-    env: { WIZARDINGCODE_CREW_REPO: options.root },
+    env: options.plugin ? {} : { WIZARDINGCODE_CREW_REPO: options.root },
   };
 }
 
@@ -379,7 +409,13 @@ export function evalInvocation(options: EvalOptions): {
  * The line a run prints before the kit starts: what it is likely to cost, from the last recorded
  * figures, and where the figure comes from (finding 63, the user's decision of 2026-10-22).
  */
-export function costEstimate(options: { caseName?: string; tags?: string[] }): string {
+export function costEstimate(options: {
+  caseName?: string;
+  tags?: string[];
+  plugin?: string;
+}): string {
+  if (options.plugin)
+    return "estimated cost: about 10 USD (the eight neutral cases' means in docs/benchmark/2026-10-21-0.11.0.json at three runs and two arms, with the crew; no run of another plugin is recorded)";
   if (options.caseName)
     return "estimated cost: about 0.3 to 2.3 USD (the one-case runs recorded in docs/evals/; ui-motion-frequency-found reaches 4.2; the case's cap is 5 USD)";
   if (options.tags?.includes("benchmark"))
@@ -795,11 +831,20 @@ export function runKit(options: {
   judgeModel?: string;
   /** The judge probe, the real one unless a test gives another. */
   probe?: (model: string, env: Record<string, string>, cwd: string) => ProbeAnswer;
+  /**
+   * A run of another plugin (the benchmark's third arm): `assemble` writes the plugin under test
+   * into the folder it is given, `plugin` inside the run's own folder, which is the kit's target.
+   */
+  third?: { assemble: (dest: string) => void };
 }): KitRun {
   const dir = resultsDir();
   const results = join(options.root, dir);
+  /** The other plugin's place in a run's folder, relative to the root; before the folder exists, a stand-in that changes neither PATH nor environment. */
+  const pluginIn = (outputDir?: string): string | undefined =>
+    options.third ? `${outputDir ?? dir}/plugin` : undefined;
   const invocation = (outputDir?: string, judgeModel?: string) =>
     evalInvocation({
+      plugin: pluginIn(outputDir),
       root: options.root,
       platform: process.platform,
       path: process.env.PATH ?? "",
@@ -816,6 +861,7 @@ export function runKit(options: {
     call: undefined,
     runner: own.env,
     path: own.path,
+    foreign: options.third !== undefined,
   });
   const probe = options.probe ?? probeJudge;
   const judge = chooseJudge(options.judgeModel, undefined, (model) =>
@@ -824,14 +870,16 @@ export function runKit(options: {
   for (const line of judge.lines) console.log(line);
   if (judge.judge === null)
     return { folder: null, relative: null, aggregate: null, status: 5, command: "", judge };
-  const unseeded = seedDetectorCache(options.root);
+  // The detector's cache serves the crew's own design gate: another plugin's run needs none.
+  const unseeded = options.third ? null : seedDetectorCache(options.root);
   if (unseeded) console.log(unseeded);
   const folder = runFolder(results, options.suffix, new Date());
   createRunFolder(folder, results);
   const relative = `${dir}/${basename(folder)}`;
+  options.third?.assemble(join(folder, "plugin"));
   const { args } = invocation(relative, judge.judge);
   const command = `claude ${args.join(" ")}`;
-  console.log(costEstimate(options));
+  console.log(costEstimate({ ...options, plugin: pluginIn(relative) }));
   console.log(command);
   const run = spawnSync("claude", args, {
     cwd: options.root,

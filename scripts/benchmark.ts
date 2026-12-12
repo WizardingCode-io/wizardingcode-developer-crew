@@ -12,21 +12,26 @@
  * start, so a record can never name a version that did not run.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { scanText } from "../packages/engine/src/secrets.ts";
-import { runKit, scanResults, unjudgedGraders } from "./eval.ts";
+import { type KitRun, runKit, scanResults, unjudgedGraders } from "./eval.ts";
 
 export type Category = "functional" | "security" | "cost";
 export const CATEGORIES: Category[] = ["functional", "security", "cost"];
 export interface BenchmarkSet {
   cases: Record<string, Category>;
+  /** The cases the third arm runs: those whose scored graders read an outcome any method can reach. */
+  neutral: string[];
   models: { agent: string; judge: string };
   runs: number;
 }
 export const SET_PATH = "plugins/core/evals/benchmark.json";
 export const PLUGIN_NAME = "wizardingcode-developer-crew";
+/** The kit's aggregate schema the report reads. */
 export const SCHEMA_VERSION = 1;
+/** The record's own schema: 2 since the third arm and the cost per successful run. */
+export const RECORD_SCHEMA_VERSION = 2;
 const ROOT = join(import.meta.dir, "..");
 
 /** A run as the record reads it: the figures of a run that finished, or `errored` with nothing else read. */
@@ -34,6 +39,8 @@ export interface Run {
   errored: boolean;
   /** A grader's judge call failed: the run finished and was paid for, and its score says nothing (2026-11-09-004). */
   unjudged: boolean;
+  /** The kit's verdict on the run at the run's threshold. */
+  passed: boolean;
   turns: number;
   costUsd: number;
   judgeCostUsd: number;
@@ -62,6 +69,7 @@ export interface Aggregate {
     judgeModel: string | null;
     tagFilters: string[];
     threshold: number;
+    pluginName: string;
     pluginVersion: string;
   };
   cases: AggregateCase[];
@@ -95,17 +103,18 @@ function readRun(raw: unknown, path: string): Run {
     return {
       errored: true,
       unjudged: false,
+      passed: false,
       turns: 0,
       costUsd: 0,
       judgeCostUsd: 0,
       durationSeconds: 0,
     };
-  // Read for their type, as the allow-list names them; no formula uses them.
-  field(run.passed, `${path}.passed`, "boolean");
+  // The score is read for its type, as the allow-list names it; no formula uses it.
   field(run.score, `${path}.score`, "number");
   return {
     errored: false,
     unjudged: unjudgedGraders(run).length > 0,
+    passed: field(run.passed, `${path}.passed`, "boolean"),
     turns: field(run.turns, `${path}.turns`, "number"),
     costUsd: field(run.costUsd, `${path}.costUsd`, "number"),
     judgeCostUsd: field(run.judgeCostUsd, `${path}.judgeCostUsd`, "number"),
@@ -136,13 +145,15 @@ function readCase(raw: unknown, path: string): AggregateCase {
   };
 }
 
+const PLUGIN_NAME_SHAPE = /^[a-z0-9][a-z0-9-]*$/;
+
 /**
- * The kit's aggregate result read into the fields the record uses, refused when it is not the
- * schema the report reads, when its arms are not with and without, when it names no plugin of
- * ours, when a read field has the wrong type, or when the run's start or the plugin's version,
- * which name the record's file, is not an ISO instant or a version (each refusal names what it found).
+ * The kit's aggregate read for the plugin `pick` takes from the list it names: refused when it is
+ * not the schema the report reads, when its arms are not with and without, when a read field has
+ * the wrong type, or when the run's start or the plugin's name or version, which reach the record
+ * and its file name, is not an ISO instant, a plugin name or a version (each refusal names what it found).
  */
-export function readAggregate(text: string): Aggregate {
+function readFor(text: string, pick: (plugins: Record<string, unknown>[]) => number): Aggregate {
   const raw: unknown = JSON.parse(text);
   if (typeOf(raw) !== "object") throw new Error("benchmark: the aggregate is not an object");
   const top = raw as Record<string, unknown>;
@@ -160,9 +171,8 @@ export function readAggregate(text: string): Aggregate {
   const plugins = field<unknown[]>(suite.plugins, "suite.plugins", "array").map((p, i) =>
     field<Record<string, unknown>>(p, `suite.plugins[${i}]`, "object"),
   );
-  const at = plugins.findIndex((p) => p.name === PLUGIN_NAME);
-  const plugin = plugins[at];
-  if (!plugin) throw new Error(`benchmark: the aggregate names no plugin ${PLUGIN_NAME}`);
+  const at = pick(plugins);
+  const plugin = plugins[at] as Record<string, unknown>;
   return {
     schemaVersion: 1,
     claudeVersion: field(top.claudeVersion, "claudeVersion", "string"),
@@ -178,6 +188,12 @@ export function readAggregate(text: string): Aggregate {
         field<string>(t, `suite.tagFilters[${i}]`, "string"),
       ),
       threshold: field(suite.threshold, "suite.threshold", "number"),
+      pluginName: shaped(
+        plugin.name,
+        `suite.plugins[${at}].name`,
+        PLUGIN_NAME_SHAPE,
+        "a plugin name",
+      ),
       pluginVersion: shaped(
         plugin.version,
         `suite.plugins[${at}].version`,
@@ -189,11 +205,38 @@ export function readAggregate(text: string): Aggregate {
   };
 }
 
+/** The crew's own aggregate: the one that names the crew's plugin, refused when it names none of ours. */
+export function readAggregate(text: string): Aggregate {
+  return readFor(text, (plugins) => {
+    const at = plugins.findIndex((p) => p.name === PLUGIN_NAME);
+    if (at < 0) throw new Error(`benchmark: the aggregate names no plugin ${PLUGIN_NAME}`);
+    return at;
+  });
+}
+
+/**
+ * The third arm's aggregate: a run of one other plugin, under the crew reader's refusals. Refused
+ * as well when it names no plugin, several, or the crew's own, since the record's third column is
+ * one plugin that is not the crew.
+ */
+export function readThirdAggregate(text: string): Aggregate {
+  return readFor(text, (plugins) => {
+    if (plugins.length === 0) throw new Error("benchmark: the third aggregate names no plugin");
+    if (plugins.length > 1)
+      throw new Error(`benchmark: the third aggregate names ${plugins.length} plugins, not one`);
+    if (plugins[0]?.name === PLUGIN_NAME)
+      throw new Error(`benchmark: the third aggregate names ${PLUGIN_NAME}, the crew's own plugin`);
+    return 0;
+  });
+}
+
 export interface ArmFigures {
   runs: number;
   errored: number;
   /** The runs, among those that finished, with a grader not judged. */
   unjudged: number;
+  /** The runs, among those that finished, the kit marked passed. */
+  passed: number;
   passRate: number;
   costUsd: number | null;
   judgeCostUsd: number | null;
@@ -205,6 +248,8 @@ export interface CaseRecord {
   category: Category;
   with: ArmFigures;
   without: ArmFigures;
+  /** The third arm's figures for a neutral case it ran; null otherwise. */
+  third: ArmFigures | null;
   delta: number;
 }
 export interface CategoryRecord {
@@ -214,6 +259,9 @@ export interface CategoryRecord {
   counted: number;
   passRateWith: number | null;
   passRateWithout: number | null;
+  /** The cost of every finished run over the passed runs, across the counted cases; null when none passed. */
+  costPerSuccessWith: number | null;
+  costPerSuccessWithout: number | null;
 }
 export interface Totals {
   costWith: number;
@@ -226,8 +274,34 @@ export interface Totals {
   turnsWith: number;
   turnsWithout: number;
 }
+export type Arm = "without" | "third" | "with";
+export interface ThirdArm {
+  plugin: { name: string; version: string };
+  /** The set's neutral cases, the ones the third arm is asked to run. */
+  cases: string[];
+  notRun: string[];
+  run: {
+    startedAt: string;
+    durationSeconds: number;
+    costUsd: number;
+    partial: boolean;
+    threshold: number;
+    claudeVersion: string;
+    models: { agent: string | null; judge: string | null };
+    runsPerCase: number | null;
+    /** Where the third run's facts differ from the crew run's. */
+    drift: string[];
+  };
+}
+/** One category of the three-arm table: the neutral cases counted in all three arms. */
+export interface ComparisonRecord {
+  cases: string[];
+  counted: number;
+  passRate: Record<Arm, number | null>;
+  costPerSuccess: Record<Arm, number | null>;
+}
 export interface BenchmarkRecord {
-  schemaVersion: 1;
+  schemaVersion: 2;
   version: string;
   writtenAt: string;
   kit: { schemaVersion: 1; claudeVersion: string };
@@ -249,8 +323,12 @@ export interface BenchmarkRecord {
   cases: CaseRecord[];
   totals: Totals;
   /** The cases left out of the totals: an arm whose every run errored, named with that arm (finding 116). */
-  excluded: { case: string; arm: "with" | "without"; reason: "errored" | "unjudged" }[];
+  excluded: { case: string; arm: Arm; reason: "errored" | "unjudged" }[];
   notRun: string[];
+  /** The other plugin's run; null when the record holds two arms. */
+  thirdArm: ThirdArm | null;
+  /** The three-arm table, per category; null when the record holds two arms. */
+  comparison: Record<Category, ComparisonRecord> | null;
 }
 export interface RecordMeta {
   command: string | null;
@@ -277,9 +355,16 @@ export function readSet(text: string): BenchmarkSet {
       );
     cases[name] = category as Category;
   }
+  const neutral = field<unknown[]>(s.neutral, "set.neutral", "array").map((n, i) =>
+    field<string>(n, `set.neutral[${i}]`, "string"),
+  );
+  for (const name of neutral)
+    if (!(name in cases))
+      throw new Error(`benchmark: set.neutral names ${name}, which is not a case of the set`);
   const models = field<Record<string, unknown>>(s.models, "set.models", "object");
   return {
     cases,
+    neutral,
     models: {
       agent: field(models.agent, "set.models.agent", "string"),
       judge: field(models.judge, "set.models.judge", "string"),
@@ -298,6 +383,7 @@ function armFigures(runs: Run[], passRate: number): ArmFigures {
     runs: done.length,
     errored: runs.length - done.length,
     unjudged: done.filter((r) => r.unjudged).length,
+    passed: done.filter((r) => r.passed).length,
     passRate,
     costUsd: mean(done.map((r) => r.costUsd)),
     judgeCostUsd: mean(done.map((r) => r.judgeCostUsd)),
@@ -315,15 +401,25 @@ function armFigures(runs: Run[], passRate: number): ArmFigures {
  * ran; the totals are the sums of the case means (one run of the set per arm) and the cost ratio
  * with over without (null on a zero without), over the cases left in; a case of the set the run
  * did not cover is `notRun`, a case outside the set counts nowhere; the models and the runs per
- * case are the aggregate's, and `drift` names where they differ from the set's.
+ * case are the aggregate's, and `drift` names where they differ from the set's. A category's cost
+ * per successful run, per arm, is the cost of every finished run of its counted cases (a case's
+ * mean times its finished runs) over the runs the kit marked passed, null when none passed.
+ *
+ * With `third`, the other plugin's aggregate: a neutral case it ran carries its with arm's figures
+ * as `third` (its without arm is not read: the record's baseline is the crew run's), `thirdArm`
+ * names the plugin, the run and where the run differs from the crew's, and `comparison` gives, per
+ * category, the three arms over the neutral cases counted in all three. A third arm that errored
+ * or went unjudged leaves the comparison alone, never the two-arm figures.
  */
 export function benchmarkRecord(
   aggregate: Aggregate,
   set: BenchmarkSet,
   meta: RecordMeta,
+  third?: Aggregate,
 ): BenchmarkRecord {
   const names = Object.keys(set.cases);
   const byName = new Map(aggregate.cases.map((c) => [c.name, c]));
+  const thirdByName = new Map((third?.cases ?? []).map((c) => [c.name, c]));
   const cases: CaseRecord[] = [];
   const notRun: string[] = [];
   for (const [name, category] of Object.entries(set.cases)) {
@@ -337,20 +433,30 @@ export function benchmarkRecord(
       category,
       with: armFigures(c.with, c.passRate),
       without: armFigures(c.without, c.passRateWithout),
+      third: null,
       delta: c.delta,
     });
+  }
+  for (const c of cases) {
+    const ran = set.neutral.includes(c.name) ? thirdByName.get(c.name) : undefined;
+    if (ran) c.third = armFigures(ran.with, ran.passRate);
   }
   // A case leaves the totals and the category rates when an arm has no run that finished, or a
   // run whose judge call failed: the kit's pass rate of such an arm measures no behaviour.
   const reasonOf = (a: ArmFigures): "errored" | "unjudged" | null =>
     a.runs === 0 && a.errored > 0 ? "errored" : a.unjudged > 0 ? "unjudged" : null;
   const excluded = cases.flatMap((c) =>
-    (["with", "without"] as const).flatMap((arm) => {
-      const reason = reasonOf(c[arm]);
+    (["with", "without", "third"] as const).flatMap((arm) => {
+      const figures = c[arm];
+      const reason = figures ? reasonOf(figures) : null;
       return reason ? [{ case: c.name, arm, reason }] : [];
     }),
   );
   const counted = cases.filter((c) => !reasonOf(c.with) && !reasonOf(c.without));
+  const costPerSuccess = (arms: ArmFigures[]): number | null => {
+    const passed = sum(arms.map((a) => a.passed));
+    return passed > 0 ? sum(arms.map((a) => (a.costUsd ?? 0) * a.runs)) / passed : null;
+  };
   const categories = Object.fromEntries(
     CATEGORIES.map((category) => {
       const ran = cases.filter((c) => c.category === category);
@@ -363,6 +469,8 @@ export function benchmarkRecord(
           counted: left.length,
           passRateWith: mean(left.map((c) => c.with.passRate)),
           passRateWithout: mean(left.map((c) => c.without.passRate)),
+          costPerSuccessWith: costPerSuccess(left.map((c) => c.with)),
+          costPerSuccessWithout: costPerSuccess(left.map((c) => c.without)),
         },
       ];
     }),
@@ -392,8 +500,68 @@ export function benchmarkRecord(
     drift.push(`judge model ${judge ?? "unset"} (the set names ${set.models.judge})`);
   if (perCase.length !== 1 || perCase[0] !== set.runs)
     drift.push(`runsPerCase ${perCase.join(", ") || "none"} (the set names ${set.runs})`);
+  const runsPerCase = perCase.length === 1 ? (perCase[0] as number) : null;
+  let thirdArm: ThirdArm | null = null;
+  let comparison: Record<Category, ComparisonRecord> | null = null;
+  if (third) {
+    const thirdPerCase = [
+      ...new Set(third.cases.filter((c) => set.neutral.includes(c.name)).map((c) => c.runsPerCase)),
+    ];
+    const thirdRuns = thirdPerCase.length === 1 ? (thirdPerCase[0] as number) : null;
+    // Each fact of the third run beside the crew run's: a difference is a line, never a refusal.
+    const facts: [string, string, string][] = [
+      ["agent model", third.suite.modelOverride ?? "unset", agent ?? "unset"],
+      ["judge model", third.suite.judgeModel ?? "unset", judge ?? "unset"],
+      ["runsPerCase", thirdPerCase.join(", ") || "none", perCase.join(", ") || "none"],
+      ["threshold", fmt(third.suite.threshold), fmt(aggregate.suite.threshold)],
+      ["Claude Code", third.claudeVersion, aggregate.claudeVersion],
+    ];
+    thirdArm = {
+      plugin: { name: third.suite.pluginName, version: third.suite.pluginVersion },
+      cases: set.neutral,
+      notRun: set.neutral.filter((n) => !thirdByName.has(n)),
+      run: {
+        startedAt: third.startedAt,
+        durationSeconds: third.durationSeconds,
+        costUsd: third.costUsd,
+        partial: third.partial,
+        threshold: third.suite.threshold,
+        claudeVersion: third.claudeVersion,
+        models: { agent: third.suite.modelOverride, judge: third.suite.judgeModel },
+        runsPerCase: thirdRuns,
+        drift: facts
+          .filter(([, theirs, ours]) => theirs !== ours)
+          .map(([what, theirs, ours]) => `${what} ${theirs} (the crew run's ${ours})`),
+      },
+    };
+    comparison = Object.fromEntries(
+      CATEGORIES.map((category) => {
+        const left = counted.filter(
+          (c): c is CaseRecord & { third: ArmFigures } =>
+            c.category === category && c.third !== null && !reasonOf(c.third),
+        );
+        return [
+          category,
+          {
+            cases: left.map((c) => c.name),
+            counted: left.length,
+            passRate: {
+              without: mean(left.map((c) => c.without.passRate)),
+              third: mean(left.map((c) => c.third.passRate)),
+              with: mean(left.map((c) => c.with.passRate)),
+            },
+            costPerSuccess: {
+              without: costPerSuccess(left.map((c) => c.without)),
+              third: costPerSuccess(left.map((c) => c.third)),
+              with: costPerSuccess(left.map((c) => c.with)),
+            },
+          },
+        ];
+      }),
+    ) as Record<Category, ComparisonRecord>;
+  }
   return {
-    schemaVersion: 1,
+    schemaVersion: RECORD_SCHEMA_VERSION,
     version: aggregate.suite.pluginVersion,
     writtenAt: meta.writtenAt,
     kit: { schemaVersion: 1, claudeVersion: aggregate.claudeVersion },
@@ -408,7 +576,7 @@ export function benchmarkRecord(
       command: meta.command,
       reportCommit: meta.reportCommit,
       models: { agent, judge },
-      runsPerCase: perCase.length === 1 ? (perCase[0] as number) : null,
+      runsPerCase,
       drift,
     },
     categories,
@@ -416,6 +584,8 @@ export function benchmarkRecord(
     totals,
     excluded,
     notRun,
+    thirdArm,
+    comparison,
   };
 }
 
@@ -456,13 +626,13 @@ export function renderMarkdown(record: BenchmarkRecord): string {
   lines.push(
     "## Categories",
     "",
-    "| Category | Cases | Ran | Pass rate with | Pass rate without |",
-    "| :- | -: | -: | -: | -: |",
+    "| Category | Cases | Ran | Pass rate with | Pass rate without | Cost per success with | Cost per success without |",
+    "| :- | -: | -: | -: | -: | -: | -: |",
   );
   for (const category of CATEGORIES) {
     const c = record.categories[category];
     lines.push(
-      `| ${category} | ${fmt(c.cases.length)} | ${fmt(c.ran)} | ${cell(c.passRateWith)} | ${cell(c.passRateWithout)} |`,
+      `| ${category} | ${fmt(c.cases.length)} | ${fmt(c.ran)} | ${cell(c.passRateWith)} | ${cell(c.passRateWithout)} | ${cell(c.costPerSuccessWith)} | ${cell(c.costPerSuccessWithout)} |`,
     );
   }
   lines.push(
@@ -480,6 +650,16 @@ export function renderMarkdown(record: BenchmarkRecord): string {
     lines.push(
       `| ${c.name} | ${c.category} | ${arm(c.with)} | ${arm(c.without)} | ${fmt(c.delta)} |`,
     );
+  // The passed runs have a table of their own: the rows above keep the shape the earlier records have.
+  lines.push(
+    "",
+    "The runs the kit marked passed, of those that finished, which a cost per success divides by:",
+    "",
+    "| Case | Passed with | Passed without |",
+    "| :- | -: | -: |",
+  );
+  for (const c of record.cases)
+    lines.push(`| ${c.name} | ${fmt(c.with.passed)} | ${fmt(c.without.passed)} |`);
   lines.push(
     "",
     "## Totals",
@@ -501,6 +681,41 @@ export function renderMarkdown(record: BenchmarkRecord): string {
       `Left out of the totals and the category rates: ${record.excluded.map((e) => `${e.case} (${e.arm}, ${e.reason})`).join(", ")}.`,
       "",
     );
+  lines.push("## Three arms", "");
+  const thirdArm = record.thirdArm;
+  if (!thirdArm || !record.comparison)
+    lines.push("No third arm ran: this record holds two arms.", "");
+  else {
+    const t = thirdArm.run;
+    lines.push(
+      `The third arm is ${thirdArm.plugin.name} ${thirdArm.plugin.version}, run on the set's neutral cases alone (${thirdArm.cases.join(", ")}): the cases whose scored graders read an outcome any method can reach. The without and with columns are the crew run's arms over the same cases; a cost per success is the cost of every finished run over the runs the kit marked passed.`,
+      "",
+      `- Started ${t.startedAt}; ${fmt(t.durationSeconds)} s; ${fmt(t.costUsd)} USD in all, the kit's own total, its baseline arm among it${t.partial ? "; the kit stopped at its cost cap" : ""}.`,
+      `- Models: agent ${t.models.agent ?? "unset"}, judge ${t.models.judge ?? "unset"}; runs per case ${cell(t.runsPerCase)}; threshold ${fmt(t.threshold)}; Claude Code ${t.claudeVersion}.`,
+      `- Drift from the crew run: ${t.drift.length ? t.drift.join("; ") : "none"}.`,
+      `- Not run by the third arm: ${thirdArm.notRun.length ? thirdArm.notRun.join(", ") : "none"}.`,
+      "",
+      "| Category | Cases | Counted | Pass without | Pass third | Pass with | Cost per success without | Cost per success third | Cost per success with |",
+      "| :- | -: | -: | -: | -: | -: | -: | -: | -: |",
+    );
+    for (const category of CATEGORIES) {
+      const c = record.comparison[category];
+      lines.push(
+        `| ${category} | ${fmt(c.cases.length)} | ${fmt(c.counted)} | ${cell(c.passRate.without)} | ${cell(c.passRate.third)} | ${cell(c.passRate.with)} | ${cell(c.costPerSuccess.without)} | ${cell(c.costPerSuccess.third)} | ${cell(c.costPerSuccess.with)} |`,
+      );
+    }
+    lines.push(
+      "",
+      "The third arm per case, as the cases' table reads an arm, with its passed runs:",
+      "",
+      "| Case | Category | Runs third | Pass third | Cost third | Judge third | Time third | Turns third | Passed third |",
+      "| :- | :- | -: | -: | -: | -: | -: | -: | -: |",
+    );
+    for (const c of record.cases)
+      if (c.third)
+        lines.push(`| ${c.name} | ${c.category} | ${arm(c.third)} | ${fmt(c.third.passed)} |`);
+    lines.push("");
+  }
   lines.push(
     "## Not run",
     "",
@@ -541,6 +756,42 @@ export function writeRecord(record: BenchmarkRecord, dir: string): string[] {
   return files.map(([path]) => path);
 }
 
+/** Why a folder cannot be the third arm's plugin, or null: no manifest, the crew's own, or a suite of its own where the cases would go. */
+export function thirdPluginRefusal(pluginDir: string): string | null {
+  const manifest = join(pluginDir, ".claude-plugin", "plugin.json");
+  let name: unknown;
+  try {
+    name = (JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown }).name;
+  } catch {
+    return `benchmark: ${pluginDir} is no plugin (no .claude-plugin/plugin.json)`;
+  }
+  if (name === PLUGIN_NAME) return `benchmark: ${pluginDir} is the crew's own plugin`;
+  if (existsSync(join(pluginDir, "evals")))
+    return `benchmark: ${pluginDir} already has an evals folder`;
+  return null;
+}
+
+/**
+ * The plugin the third arm runs: a copy of `pluginDir` at `dest`, with the set's neutral cases and
+ * the shared `fixtures/` of the crew's suite added under `evals/`, byte for byte, since the kit
+ * runs a suite only from below the plugin under test. Nothing of the plugin itself is changed.
+ * Refused, writing nothing, for a folder `thirdPluginRefusal` names or a `dest` that exists.
+ */
+export function assembleThirdPlugin(
+  pluginDir: string,
+  set: BenchmarkSet,
+  root: string,
+  dest: string,
+): void {
+  const refusal = thirdPluginRefusal(pluginDir);
+  if (refusal) throw new Error(refusal);
+  if (existsSync(dest)) throw new Error(`benchmark: ${dest} exists`);
+  cpSync(pluginDir, dest, { recursive: true });
+  const evals = join(root, dirname(SET_PATH));
+  for (const folder of [...set.neutral, "fixtures"])
+    cpSync(join(evals, folder), join(dest, "evals", folder), { recursive: true });
+}
+
 /** What the kit's exit status says (`claude plugin eval --help`): the aggregate is written under each. */
 const KIT_EXIT: Record<number, string> = {
   0: "every case at the threshold",
@@ -548,9 +799,44 @@ const KIT_EXIT: Record<number, string> = {
   2: "the cost cap reached, a partial run",
 };
 
+const USAGE =
+  "usage: bun scripts/benchmark.ts [--from <aggregate.json>] [--out <dir>] [--third <aggregate.json> | --third-plugin <dir>]";
+
+/**
+ * What one run of the kit leaves for the record, the crew's or (with `flag` `--third`) another
+ * plugin's: the aggregate's text and the command line. The record comes from the aggregate the run
+ * wrote into a folder of its own (finding 118), whatever the kit's status: 1 says a case scored
+ * below the threshold and 2 a partial run, both figures the record carries. Exits 5 when no judge
+ * answered, and 1, writing no record, when the run left no aggregate or the runner flags it.
+ */
+function kitAggregate(run: KitRun, flag: "--from" | "--third"): { text: string; command: string } {
+  // No judge answered (2026-11-09-004): the kit was not called and no folder was made.
+  if (run.folder === null) process.exit(5);
+  if (!run.aggregate) {
+    console.error(
+      `benchmark: the kit exited ${String(run.status)} and wrote no aggregate in ${run.relative}`,
+    );
+    process.exit(1);
+  }
+  // A run the suite's runner would flag is not a benchmark record (finding 95's rule in the
+  // evals README): the person reruns it, or writes the record from its aggregate on purpose.
+  const flagged = scanResults(run.folder);
+  if (flagged.length) {
+    for (const line of flagged) console.error(line);
+    console.error(
+      `benchmark: a run the runner flags needs-rerun is run once more; no record written (to write it from this aggregate anyway: bun scripts/benchmark.ts ${flag} ${run.aggregate})`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `benchmark: the kit exited ${String(run.status)} (${KIT_EXIT[run.status ?? -1] ?? "not a status the kit documents"}); the record is written from its aggregate`,
+  );
+  return { text: readFileSync(run.aggregate, "utf8"), command: run.command };
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  const flags = ["--from", "--out"];
+  const flags = ["--from", "--out", "--third", "--third-plugin"];
   // The word after a flag, and never a flag itself: `--from --out x` is a missing value.
   const argAfter = (flag: string): string | undefined => {
     const next = argv[argv.indexOf(flag) + 1];
@@ -559,50 +845,58 @@ if (import.meta.main) {
   const wellFormed = argv.every(
     (a, i) => flags.includes(a) || (i > 0 && flags.includes(argv[i - 1] ?? "")),
   );
-  if (!wellFormed || flags.some((f) => argv.includes(f) && !argAfter(f))) {
-    console.error("usage: bun scripts/benchmark.ts [--from <aggregate.json>] [--out <dir>]");
+  if (
+    !wellFormed ||
+    flags.some((f) => argv.includes(f) && !argAfter(f)) ||
+    (argv.includes("--third") && argv.includes("--third-plugin"))
+  ) {
+    console.error(USAGE);
     process.exit(1);
   }
   const from = argAfter("--from");
+  const thirdFrom = argAfter("--third");
+  const thirdPlugin = argAfter("--third-plugin");
   const out = argAfter("--out") ?? join(ROOT, "docs", "benchmark");
+  const set = readSet(readFileSync(join(ROOT, SET_PATH), "utf8"));
+  // The other plugin's folder is checked before any run is paid for.
+  const refusal = thirdPlugin ? thirdPluginRefusal(thirdPlugin) : null;
+  if (refusal) {
+    console.error(refusal);
+    process.exit(1);
+  }
   let text: string;
   let command: string | null = null;
   if (from) text = readFileSync(from, "utf8");
-  else {
-    // The record comes from the aggregate this run wrote into a folder of its own (finding 118),
-    // whatever the kit's status: 1 says a case scored below the threshold and 2 a partial run,
-    // both figures the record carries.
-    const run = runKit({ root: ROOT, suffix: "benchmark", tags: ["benchmark"] });
-    // No judge answered (2026-11-09-004): the kit was not called and no folder was made.
-    if (run.folder === null) process.exit(5);
-    command = run.command;
-    if (!run.aggregate) {
-      console.error(
-        `benchmark: the kit exited ${String(run.status)} and wrote no aggregate in ${run.relative}`,
-      );
-      process.exit(1);
-    }
-    // A run the suite's runner would flag is not a benchmark record (finding 95's rule in the
-    // evals README): the person reruns it, or writes the record from its aggregate on purpose.
-    const flagged = scanResults(run.folder);
-    if (flagged.length) {
-      for (const line of flagged) console.error(line);
-      console.error(
-        `benchmark: a run the runner flags needs-rerun is run once more; no record written (to write it from this aggregate anyway: bun scripts/benchmark.ts --from ${run.aggregate})`,
-      );
-      process.exit(1);
-    }
-    console.log(
-      `benchmark: the kit exited ${String(run.status)} (${KIT_EXIT[run.status ?? -1] ?? "not a status the kit documents"}); the record is written from its aggregate`,
+  else
+    ({ text, command } = kitAggregate(
+      runKit({ root: ROOT, suffix: "benchmark", tags: ["benchmark"] }),
+      "--from",
+    ));
+  const aggregate = readAggregate(text);
+  let third: Aggregate | undefined;
+  if (thirdFrom) third = readThirdAggregate(readFileSync(thirdFrom, "utf8"));
+  else if (thirdPlugin)
+    third = readThirdAggregate(
+      kitAggregate(
+        runKit({
+          root: ROOT,
+          suffix: "benchmark-third",
+          tags: ["benchmark"],
+          third: { assemble: (dest) => assembleThirdPlugin(thirdPlugin, set, ROOT, dest) },
+        }),
+        "--third",
+      ).text,
     );
-    text = readFileSync(run.aggregate, "utf8");
-  }
-  const set = readSet(readFileSync(join(ROOT, SET_PATH), "utf8"));
   const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" });
-  const record = benchmarkRecord(readAggregate(text), set, {
-    command,
-    reportCommit: head.status === 0 ? head.stdout.trim() : "unknown",
-    writtenAt: new Date().toISOString(),
-  });
+  const record = benchmarkRecord(
+    aggregate,
+    set,
+    {
+      command,
+      reportCommit: head.status === 0 ? head.stdout.trim() : "unknown",
+      writtenAt: new Date().toISOString(),
+    },
+    third,
+  );
   for (const path of writeRecord(record, out)) console.log(path);
 }

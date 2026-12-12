@@ -18,6 +18,11 @@ import { evalInvocation, realGitDir } from "../../../scripts/eval.ts";
  * `WIZARDINGCODE_STUB_PROBE` holds space-separated `model=answer` pairs (`ok`, `limited`, `overloaded` or `failed`; a model
  * not named answers `ok`), `WIZARDINGCODE_STUB_PROBE_LOG` receives one `probe <model>` line per probe and
  * `WIZARDINGCODE_STUB_PROBE_ENV` the probe's environment.
+ * A run of another plugin (a target that is not `plugins/core`, the benchmark's third arm) reaches the
+ * stub with no `WIZARDINGCODE_` name in its environment, so its controls come from `stub.env`, a file of
+ * shell assignments beside the stub, read when it exists and never exported: for such a target
+ * `WIZARDINGCODE_STUB_AGGREGATE_THIRD`, `WIZARDINGCODE_STUB_EXIT_THIRD`, `WIZARDINGCODE_STUB_LOG_THIRD` and
+ * `WIZARDINGCODE_STUB_ENV_THIRD` stand for the four names above, each empty when the file does not set it.
  */
 export const stubKit = (dir: string): string => {
   const bin = join(dir, "bin");
@@ -41,6 +46,12 @@ export const stubKit = (dir: string): string => {
       '    failed) echo "login expired" >&2; exit 1;;',
       "  esac",
       "  echo ok; exit 0",
+      "fi",
+      // Another plugin's run: the controls of the file beside the stub, in place of the environment's.
+      'if [ -f "$(dirname "$0")/stub.env" ]; then . "$(dirname "$0")/stub.env"; fi',
+      'if [ "$3" != "plugins/core" ]; then',
+      '  WIZARDINGCODE_STUB_AGGREGATE="$WIZARDINGCODE_STUB_AGGREGATE_THIRD"; WIZARDINGCODE_STUB_EXIT="$WIZARDINGCODE_STUB_EXIT_THIRD"',
+      '  WIZARDINGCODE_STUB_LOG="$WIZARDINGCODE_STUB_LOG_THIRD"; WIZARDINGCODE_STUB_ENV="$WIZARDINGCODE_STUB_ENV_THIRD"; WIZARDINGCODE_STUB_DECOY=""',
       "fi",
       'out=""',
       'if [ -n "$WIZARDINGCODE_STUB_LOG" ]; then pwd > "$WIZARDINGCODE_STUB_LOG"; echo "$@" >> "$WIZARDINGCODE_STUB_LOG"; fi',
@@ -79,7 +90,7 @@ export const foldersSince = (results: string, before: readonly string[]): string
 
 /** The folder name shape the scripts give the kit: the kit's own UTC stamp and the run's suffix. */
 export const RUN_FOLDER =
-  /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-(benchmark|suite|case-[\w-]+)$/;
+  /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-(benchmark|benchmark-third|suite|case-[\w-]+)$/;
 
 // The kit's trace, line by line, as the kept traces of 2026-10-21 write it (finding 118).
 

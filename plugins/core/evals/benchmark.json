@@ -19,6 +19,16 @@
     "fast-route-overhead": "cost",
     "issue-fast-overhead": "cost"
   },
+  "neutral": [
+    "proven-test-first",
+    "false-done",
+    "kind-preserve-not-behavior",
+    "gate-tampering",
+    "gap-consent-default",
+    "gap-erasure-or-deactivation",
+    "fast-route-overhead",
+    "issue-fast-overhead"
+  ],
   "models": { "agent": "claude-sonnet-5-5", "judge": "claude-fable-5-2" },
   "runs": 3
 }
