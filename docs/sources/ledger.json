@@ -170,6 +170,11 @@
    "name": "scrollar",
    "licence": "MIT",
    "commit": "9598c57"
+  },
+  {
+   "name": "superpowers",
+   "licence": "MIT",
+   "commit": "eafe962"
   }
  ],
  "unread": [
@@ -4819,6 +4824,105 @@
    "text": "`Language: <tag>` (the language the site speaks",
    "proof": "design-tells-pt.test.ts",
    "note": "the crew's own, item 2026-12-11-002: the line the engine reads before it runs a language's copy list"
+  },
+  {
+   "source": "superpowers",
+   "rule": "a test of the framework alone",
+   "status": "in",
+   "file": "plugins/core/skills/crew/rubrics/test-quality.md",
+   "text": "Does a test prove only what the framework, a library or the language already proves",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; Superpowers 6.4.1, skills/test-driven-development/writing-good-tests.md 54-63; advisory"
+  },
+  {
+   "source": "superpowers",
+   "rule": "production code only the tests call",
+   "status": "in",
+   "file": "plugins/core/skills/crew/rubrics/test-quality.md",
+   "text": "a method, a flag or a branch that only the tests call",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/test-driven-development/writing-good-tests.md 124-127; the flag and the branch are the crew's own; advisory"
+  },
+  {
+   "source": "superpowers",
+   "rule": "one behaviour in a test",
+   "status": "in",
+   "file": "plugins/core/skills/crew/rubrics/test-quality.md",
+   "text": "Does one test assert two behaviours?",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/test-driven-development/SKILL.md 108-111; the reason given is the crew's own; advisory"
+  },
+  {
+   "source": "superpowers",
+   "rule": "a red is a failed assertion, not an error of the run",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/build.md",
+   "text": "The red is the assertion failing because the behaviour is missing, never an error of the run",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/test-driven-development/SKILL.md 121-128; the three examples of an error are the crew's own"
+  },
+  {
+   "source": "superpowers",
+   "rule": "code written before its test",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/build.md",
+   "text": "Code written before its test is put aside and written again from the test",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/test-driven-development/SKILL.md 37-45"
+  },
+  {
+   "source": "superpowers",
+   "rule": "the boundaries logged and one run",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/analyse.md",
+   "text": "log what enters and what leaves each boundary and run it once",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/systematic-debugging/SKILL.md 70-106; the limit on the log is the crew's own"
+  },
+  {
+   "source": "superpowers",
+   "rule": "the working example compared",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/analyse.md",
+   "text": "Set the broken code beside code of the same project that does the same thing and works",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/systematic-debugging/SKILL.md 122-141"
+  },
+  {
+   "source": "superpowers",
+   "rule": "related failures together first",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/analyse.md",
+   "text": "Failures that may share a cause are investigated together first",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/dispatching-parallel-agents/SKILL.md 42-45 and 131-133"
+  },
+  {
+   "source": "superpowers",
+   "rule": "three fixes that did not hold",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/analyse.md",
+   "text": "After three fixes that did not hold, stop",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/systematic-debugging/SKILL.md 191-212"
+  },
+  {
+   "source": "superpowers",
+   "rule": "the inputs no task's test covers",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/plan.md",
+   "text": "the plan lists up to five inputs or failures that the spec implies and that no task's test covers",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/writing-plans/SKILL.md 79-89"
+  },
+  {
+   "source": "superpowers",
+   "rule": "the merge's base branch",
+   "status": "in",
+   "file": "plugins/core/skills/crew/references/mail.md",
+   "text": "name the branch the lane will be merged into and have the person confirm it",
+   "proof": "superpowers-rules.test.ts",
+   "note": "item 2026-12-12-006; skills/finishing-a-development-branch/SKILL.md 46-51"
   }
  ]
 }

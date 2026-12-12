@@ -26,6 +26,16 @@ The item's diff (`review/diff.patch`), the files it touches (`review/files.txt`)
 
 Questions 9 to 15 are answered only when the diff touches their subject, by the trigger each names.
 
+## Three more questions, advisory
+
+The three below are answered on every diff with tests, and a finding of any of them is advisory, never a defect.
+
+- Does a test prove only what the framework, a library or the language already proves (a route the router calls once it is registered, a getter that hands back its field), with no assertion on what this project's code adds?
+- Does the diff add to production code a method, a flag or a branch that only the tests call? What a test alone needs belongs in the tests' own helpers.
+- Does one test assert two behaviours? Its failure then does not say which of the two broke.
+
+Provenance (ADR 0017): the three questions distil Superpowers 6.4.1's skill `test-driven-development` (MIT, Jesse Vincent, `eafe962`), in the crew's words; the flag and the branch of the second question and the reason of the third are the crew's own; `docs/sources/ledger.json` has a row per rule.
+
 ## Defect or advisory
 
 A **defect**: a `behavior` criterion with no test that fails on reversion (1); a test true by construction (2); an `observed` reason that is false (4); a `preserve` criterion whose named tests do not touch the preserved behaviour (3); a survived mutant on a line of the diff that one reasonable assertion would kill (7); a path that differs end to end with a unit test and no test through the real flow (9); a retry, a skip or a raised timeout that makes a red pass without its cause traced (10); a model's grade with no baseline arm, or a judge weaker than the model it grades (15). An **advisory**: an implementation-coupled test that still fails on reversion (5); a weak name or message (6); a mutant survived in error handling the criteria do not cover; a test that reads the real clock or randomness where the framework has a fake; a double of the change's own where the framework has its fake, or one that replaces more than the boundary; a test that depends on state another test left; a property that restates the implementation; a fuzz run with no time bound or aimed outside the local or test environment; a CI change that leaves tests of the suite out of the run with no stated reason; a coverage threshold set as the goal.

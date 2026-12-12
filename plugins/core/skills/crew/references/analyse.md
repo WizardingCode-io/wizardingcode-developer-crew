@@ -8,6 +8,17 @@ An issue only (a `fix`, or an answered `kind: issue`), on every route, right aft
 
 The same command reads the knowledge base (rule 17): a root cause the base holds on one of the paths is printed as `known root causes: K-4 "<title>" (src/accounts.mjs)` and written into `origin.json`, and `knowledge.md` is rewritten with the base's hits on the request and the paths (read it before the document). A known root cause is cited in `analysis.md` as `[K:K-4]` with what this fix does differently, or contradicted on record with `crew knowledge contradict K-4 --reason "<why>" --item <id>` (this item, in this project); the guard out of this phase refuses `crew phase <id> next` while it is neither.
 
+## Finding the cause
+
+Before the document, while the cause is not yet seen:
+
+- In a flow of several components, log what enters and what leaves each boundary and run it once, to see which component breaks before reading any of them. The limit is the crew's own: the log names a credential by its variable's name and never prints its value, masks or leaves out personal data, runs in the project's local or test environment only, and is removed before the commit.
+- Set the broken code beside code of the same project that does the same thing and works, and list every difference between the two, the slight ones too.
+- Failures that may share a cause are investigated together first; only those shown to be independent are handed out in parallel.
+- After three fixes that did not hold, stop: before a fourth, take the design to the person as a doubt (rule 5 of the skill page), since the fault may lie in the design and not in the last fix.
+
+Provenance (ADR 0017): the four rules distil Superpowers 6.4.1's skills `systematic-debugging` and `dispatching-parallel-agents` (MIT, Jesse Vincent, `eafe962`), in the crew's words; the limit on the log is the crew's own; `docs/sources/ledger.json` has a row per rule.
+
 ## 2. The document
 
 Write `.crew/work/<id>/analysis.md` with three sections, "none" where there is nothing:

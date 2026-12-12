@@ -15,6 +15,8 @@ Each task names the criterion it serves and ends with something the engine can c
 4. Gates: `crew gate run <id>`.
 ```
 
+Before the gates line the plan lists up to five inputs or failures that the spec implies and that no task's test covers, the likeliest first, each with the task whose test will cover it: the program must still hold on an input its spec never mentions. Provenance (ADR 0017): this list distils Superpowers 6.4.1's skill `writing-plans` (MIT, Jesse Vincent, `eafe962`), in the crew's words; `docs/sources/ledger.json` has its row.
+
 Keep tasks small enough that each has its own red and green. Then `crew phase <id> next` to enter the build phase.
 
 An interface item has the capture spec as a task of the plan: `tests/e2e/<page>.crew.spec.ts`, one `capture()` per declared state and viewport and one `captureMotion()` per interaction of the thesis, written red first like any test (the e2e gate runs it and grades its evidence); more than three pages make one todo per page.
