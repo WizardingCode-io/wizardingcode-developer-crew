@@ -58,7 +58,7 @@ The issues of the repository are public.
 
 Read what you paste before you send it: a log or a report can quote a line of your code.
 
-## Known limits at 0.46.1
+## Known limits at 1.0.0
 
 - The journey (work with nobody present) runs under a launchd agent, on macOS.
 - Every recorded run is on macOS. The engine holds code for Linux and for Windows, and no run on either is on record: a report from one is a finding.

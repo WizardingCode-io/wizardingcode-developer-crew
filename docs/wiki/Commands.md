@@ -1,6 +1,6 @@
 # Commands
 
-`crew` is the engine's interface. In a session the agent runs it; you read what it prints. The text below is the output of `crew help` at 0.46.1, as printed; `crew help` on your machine is the list for the version you installed.
+`crew` is the engine's interface. In a session the agent runs it; you read what it prints. The text below is the output of `crew help` at 1.0.0, as printed; `crew help` on your machine is the list for the version you installed.
 
 Three things to know before reading it:
 
@@ -9,7 +9,7 @@ Three things to know before reading it:
 - `--json` on any command prints the machine form.
 
 ```text
-crew 0.46.1
+crew 1.0.0
   detect [--refresh]                    build or refresh the project profile
   profile set <gate> "<cmd>" [--target p] [--stack s] [--timeout m]  set a gate command, confirmed in one step (asks the user); m minutes
   profile set <gate> "<cmd>" --force    replace a command a person already confirmed (asks the user)

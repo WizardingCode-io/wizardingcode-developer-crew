@@ -35,7 +35,7 @@ Each of these records a decision that is yours.
 
 ## The policy
 
-`.crew/policy.json` is the team's file. Every key is optional; the defaults below are the engine's at 0.46.1.
+`.crew/policy.json` is the team's file. Every key is optional; the defaults below are the engine's at 1.0.0.
 
 | Key | Default | What it says |
 | :- | :- | :- |

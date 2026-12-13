@@ -28,7 +28,7 @@
 
 A plugin for Claude Code, with adapters for five other agent runtimes, that takes one request and guides the agent from it to a delivered change. The agent does not get to say the work is done: a deterministic engine, the `crew` command, records the test failing before the code and passing after it, runs the project's own build, tests, lint and type checks with a secret scan, and holds the end of the turn while a watched source file has a change the evidence does not cover. How much process a request gets follows its risk: a clear one-spot change takes three calls, and a change to authentication, payments, personal data, a migration, infrastructure or a public API takes a spec, independent reviewers and a judge.
 
-This page describes release 0.46.1 (2026-12-12). The [wiki](https://github.com/WizardingCode-io/wizardingcode-developer-crew/wiki) is the shorter way in: getting started, how the method works, a guide for testers, the commands, the roles and teams, the skills, the packs, the runtimes, the configuration and what to do when something goes wrong.
+This page describes release 1.0.0 (2026-12-13). The [wiki](https://github.com/WizardingCode-io/wizardingcode-developer-crew/wiki) is the shorter way in: getting started, how the method works, a guide for testers, the commands, the roles and teams, the skills, the packs, the runtimes, the configuration and what to do when something goes wrong.
 
 ## Requirements
 

@@ -2364,3 +2364,17 @@ test("2026-12-13-002 AC-3: the record of 1.0.0 is of schema 2, names 1.0.0, and 
     "The third arm is superpowers 6.4.1, run on the set's neutral cases alone",
   );
 });
+
+test("2026-12-13-003 AC-1: the README and the wiki describe release 1.0.0 and no wiki page names 0.46.1", () => {
+  expect(repoFile("README.md")).toContain("This page describes release 1.0.0 (2026-12-13).");
+  expect(repoFile("README.md")).not.toContain("describes release 0.46.1");
+  const wiki = (name: string) => repoFile(`docs/wiki/${name}.md`);
+  expect(wiki("Home")).toContain("This wiki describes release 1.0.0 (2026-12-13)");
+  expect(wiki("Commands")).toContain("the output of `crew help` at 1.0.0, as printed");
+  expect(wiki("Commands")).toContain("```text\ncrew 1.0.0\n");
+  expect(wiki("Configuration")).toContain("the defaults below are the engine's at 1.0.0.");
+  expect(wiki("Skills")).toContain("as its `SKILL.md` gives it at 1.0.0.");
+  expect(wiki("Testing-guide")).toContain("\n## Known limits at 1.0.0\n");
+  for (const name of ["Home", "Commands", "Configuration", "Skills", "Testing-guide"])
+    expect(wiki(name), name).not.toContain("0.46.1");
+});

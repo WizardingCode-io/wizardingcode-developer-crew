@@ -2,7 +2,7 @@
 
 **Done is proven, not claimed.** The crew takes one request to your coding agent and guides it to a delivered change, and the agent does not get to say the work is finished: a deterministic engine does, from the evidence on disk.
 
-This wiki describes release 0.46.1 (2026-12-12) for a person who installs the crew and tests it.
+This wiki describes release 1.0.0 (2026-12-13) for a person who installs the crew and tests it.
 
 ## Start here
 

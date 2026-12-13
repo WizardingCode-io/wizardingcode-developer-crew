@@ -2,7 +2,7 @@
 
 The plugin ships seventy-nine skills under [`plugins/core/skills`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/tree/main/plugins/core/skills). You call none of them by hand: the crew skill, the method, reads the others at the step that needs them. In Claude Code each is named `wizardingcode-developer-crew:<skill>`, and the crew skill's command name is `crew-method`.
 
-The tables below are written from each skill's own description, as its `SKILL.md` gives it at 0.46.1.
+The tables below are written from each skill's own description, as its `SKILL.md` gives it at 1.0.0.
 
 Three things hold for all of them:
 
