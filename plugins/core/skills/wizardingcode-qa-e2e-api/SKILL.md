@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-e2e-api
 description: "The QA team's rules for end to end and API tests as the crew's own files hold them: the environment, the run's verdict, the console and the logs."
+disable-model-invocation: true
 ---
 
 # End to end and API

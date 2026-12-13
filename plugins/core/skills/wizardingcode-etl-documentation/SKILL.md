@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-documentation
 description: "The ETL team's rules for a table's documentation and data dictionary: written from its schema and its data, and kept current when the schema changes."
+disable-model-invocation: true
 ---
 
 # Documentation and data dictionary

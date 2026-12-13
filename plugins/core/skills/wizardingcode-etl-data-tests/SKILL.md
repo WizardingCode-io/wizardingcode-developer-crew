@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-data-tests
 description: "The ETL team's rules for the tests a table's schema and data call for: uniqueness, ranges and consistency between fields, on fixtures and never on live data."
+disable-model-invocation: true
 ---
 
 # Data test generator

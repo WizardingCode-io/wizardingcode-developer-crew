@@ -715,6 +715,22 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   help: [],
 };
 
+/**
+ * `crew skill <name>` (ADR 0036): the page of one of the plugin's skills, or the refusal. A name
+ * is one folder's name, letters, digits and hyphens, so no path outside the skills folder is ever
+ * printed.
+ */
+function skillPath(root: string, name: string | undefined): { text: string } | { refused: string } {
+  const usage = "crew skill <name>, a folder of the plugin's skills";
+  if (!name) return { refused: `usage: ${usage}` };
+  const page = join(root, "skills", name, "SKILL.md");
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || !existsSync(page))
+    return { refused: `no skill ${name} in this plugin: ${usage}` };
+  return {
+    text: `${page}\nRead the file. A skill it names is read the same way: crew skill <its name>.`,
+  };
+}
+
 /** The first flag the command does not know, as a refusal, or null when every flag is known. */
 function unknownFlag(command: string, parsed: Parsed): Outcome | null {
   const known = KNOWN_FLAGS[command];
@@ -5209,6 +5225,12 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
   if (!command || command === "help") return ok(HELP);
   if (command === "mode" || command === "config")
     return settings(command, args, { userDir: userDirOf(io.env) });
+  // A skill out of Claude's listing (ADR 0036) is a file the session reads: the command gives its
+  // path in the plugin it runs from, before a project is resolved, and writes nothing.
+  if (command === "skill") {
+    const answer = skillPath(pluginRoot(), args[0]);
+    return "refused" in answer ? refuse(answer.refused) : ok(answer.text);
+  }
   // What each team was given is read from the plugin's own folder, and with --project the
   // project's manifests are read in memory, all before a project is resolved: nothing is loaded
   // or written, first-use records included, so it runs anywhere.
@@ -8544,6 +8566,7 @@ const HELP = `crew ${VERSION}
   debate <id> open --reason "<why>"     the conclave's debate opens on a decision with consequences (once per item)
   debate <id> close [--tokens n]        the judge has ruled; plan is held while the debate is open
   research <id> verify [--file <path>]  check the researcher's quotes in their sources; ask Jev when configured
+  skill <name>                          the path of a skill's page in the plugin (the teams' skills are out of the listing): read the file it prints
   sources [<team> [<n>]]                what each team was given (its sources, tools, servers and skills): the teams and their files, a team's index, or one section; installs nothing
   sources <team> --project              for the backend, the rows of its per-stack table that are this project's, by the frameworks its manifests show; for another team, every row of its install tables with its state; reads the project, writes nothing
   sources <team> --installed <page>     record that the person said yes to a ready row and its lines ran (asks the user; never with --mode or --validator)

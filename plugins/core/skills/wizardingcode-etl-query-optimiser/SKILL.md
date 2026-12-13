@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-query-optimiser
 description: "The ETL team's rules for a slow query: its plan read, the index or the rewrite proposed, with the plan before and after, and how queries, the ORM and transactions are used."
+disable-model-invocation: true
 ---
 
 # Query optimiser

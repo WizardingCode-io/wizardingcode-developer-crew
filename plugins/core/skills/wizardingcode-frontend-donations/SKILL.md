@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-donations
 description: "The playbook of a donation page: what an experiment library and one benchmark of non-profits measured on the appeal, the monthly gift and the device, and what stays true of a gift, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Donations and non-profit playbook

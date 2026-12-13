@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-strategy
 description: "Before the first interface file of any frontend change: declares the project's kind and primary metric, picks the kind's playbook, and records each design choice with one of five proof labels."
+disable-model-invocation: true
 ---
 
 # Frontend strategy

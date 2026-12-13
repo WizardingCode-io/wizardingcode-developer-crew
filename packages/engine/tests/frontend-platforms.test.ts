@@ -118,7 +118,7 @@ const folded = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
 test("platforms AC-19: the Platforms skill has its frontmatter, its title, its eight sections in order and at least four rules of four columns under Mobile and under Desktop", () => {
   const text = file(PLATFORMS);
   expect(text).toMatch(
-    /^---\nname: wizardingcode-frontend-platforms\ndescription: "[^"\n]+"\n---\n/,
+    /^---\nname: wizardingcode-frontend-platforms\ndescription: "[^"\n]+"\n(?:disable-model-invocation: true\n)?---\n/,
   );
   const description = /description: "([^"]+)"/.exec(text)?.[1] ?? "";
   expect(description.split(". ").length).toBe(1);

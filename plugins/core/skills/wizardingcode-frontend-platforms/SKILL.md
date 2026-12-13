@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-platforms
 description: "The frontend team's rules for an application on a phone or in a desktop window: iOS and Android with the stores' rules, macOS and Windows, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Platforms

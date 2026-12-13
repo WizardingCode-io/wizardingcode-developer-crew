@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-drift
 description: "Compares the documents in a folder with the code as it is now and reports only the differences. Run weekly by recommendation; a person chooses which side changes."
+disable-model-invocation: true
 ---
 
 # Spec drift

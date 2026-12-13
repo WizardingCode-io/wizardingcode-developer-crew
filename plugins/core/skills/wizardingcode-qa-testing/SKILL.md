@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-testing
 description: "The QA team's entry: the sixteen subjects of its definition, each with the skill that holds the crew's rule for it and where its sources stand."
+disable-model-invocation: true
 ---
 
 # Testing

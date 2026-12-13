@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-system
 description: "After the direction: turns it into tokens with type, colour, spacing and proportion values, refusing overused fonts and AI palettes, so nothing is out of proportion."
+disable-model-invocation: true
 ---
 
 # Design system

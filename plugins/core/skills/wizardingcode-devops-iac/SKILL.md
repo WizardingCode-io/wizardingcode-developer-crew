@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-iac
 description: "The DevOps team's rules for infrastructure code as the crew's own files hold them: the project's own tool, validated and planned and never applied or destroyed, and a cost measured or estimated in writing."
+disable-model-invocation: true
 ---
 
 # Infrastructure as code

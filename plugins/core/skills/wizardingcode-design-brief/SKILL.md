@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-brief
 description: "Before a new site, page or frontend: decides the surface and how much to invent, inventories what only this client has, writes each section as a claim with its proof."
+disable-model-invocation: true
 ---
 
 # Design brief

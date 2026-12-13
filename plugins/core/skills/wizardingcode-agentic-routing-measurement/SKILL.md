@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-routing-measurement
 description: "The agentic-os team's rules for routing and its measure as the crew's own files hold them: the simplest form that does the work, the client's cases run several times, the task's outcome measured apart, and nothing of the client sent to Promptfoo's service."
+disable-model-invocation: true
 ---
 
 # Routing and measurement

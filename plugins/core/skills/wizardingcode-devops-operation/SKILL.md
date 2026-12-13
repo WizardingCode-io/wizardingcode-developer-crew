@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-operation
 description: "The DevOps team's rules for operation as the crew's own files hold them: how a failure would be seen in the first hour, dashboards and alerts as code, and a service's CLI used only to read and, in a rehearsal, to send sourcemaps or mark a release."
+disable-model-invocation: true
 ---
 
 # Operation

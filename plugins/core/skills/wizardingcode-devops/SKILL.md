@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops
 description: "The entry to the DevOps team's skills: sends each of the fifteen subjects of the team's definition to the skill that holds the crew's rule for it and to the section of its sources."
+disable-model-invocation: true
 ---
 
 # DevOps

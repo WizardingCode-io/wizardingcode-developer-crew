@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-mobile-app
 description: "The playbook of a mobile app: what one vendor's observational benchmark of subscription apps saw of paywalls, trials and cancellations, and what stays true of a paywall and a subscription, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Mobile app playbook

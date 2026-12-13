@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-loop
 description: "Raises a new site to its reference before the finish review: the reference taken apart into mechanisms, then rounds of three critics with a fresh context, a verdict of two values, one gap each."
+disable-model-invocation: true
 ---
 
 # Design loop

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-film
 description: "Makes the film a new site opens on: one clip, made for this page, that plays with the scroll and rests where the page begins. From the storyboard to the self-test, with the engine and the encode."
+disable-model-invocation: true
 ---
 
 # Design film

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-test-design
 description: "The QA team's rules of test design as the crew's own files hold them: nothing true by construction, behaviour and not implementation, neutral fixtures and levels."
+disable-model-invocation: true
 ---
 
 # Test design

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-research-evidence-map
 description: "The researchers team's rules for an evidence map: one question and one position, four kinds of node and four kinds of edge, evidence held to a bounded region of a source, and what is not known written as unknown and never as a number."
+disable-model-invocation: true
 ---
 
 # Evidence map

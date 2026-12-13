@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-quality-monitor
 description: "The ETL team's rules for checking data that arrives: against its expected schema, for completeness, duplicates and outliers, with what failed reported."
+disable-model-invocation: true
 ---
 
 # Data quality monitor

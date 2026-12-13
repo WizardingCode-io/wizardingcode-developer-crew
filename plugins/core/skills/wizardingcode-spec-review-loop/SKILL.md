@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-review-loop
 description: "The rounds of a document review: what makes a round clean, the settled list, at most two rounds, and churn. Also runs any chosen reviewers over any document."
+disable-model-invocation: true
 ---
 
 # Spec review loop

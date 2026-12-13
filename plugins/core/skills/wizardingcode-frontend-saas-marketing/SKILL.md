@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-saas-marketing
 description: "The playbook of a SaaS marketing and pricing site: the few findings the research read on showing a price, a subscription checkout and landing pages, and what it did not find on pricing-page layout, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # SaaS marketing and pricing site playbook

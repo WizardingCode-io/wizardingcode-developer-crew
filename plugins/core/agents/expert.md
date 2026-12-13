@@ -1,6 +1,6 @@
 ---
 name: expert
-description: The conclave's expert. Proposes one solution for one open decision of a work item, with the criteria it adds or changes, and keeps its reasoning apart from its proposal. Launched by the crew skill in a debate, one expert per decision; not for general design questions.
+description: The conclave's expert. Proposes one solution for one open decision of a work item, with the criteria it adds or changes, and keeps its reasoning apart from its proposal. Launched by the crew skill in a debate, one per decision; not for general design questions.
 tools: Read, Grep, Glob
 model: opus
 ---

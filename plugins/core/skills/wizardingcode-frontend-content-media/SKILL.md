@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-content-media
 description: "The playbook of a publication: the one source the research read, a vendor's page of publishers' own cases on loading and layout stability, and what the research knows only by a search result, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Content and media playbook

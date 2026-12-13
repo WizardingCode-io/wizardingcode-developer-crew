@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-pipeline
 description: "The ETL team's rules for writing a pipeline from its source data: the schema and the keys inferred, the transformation and its tests written, sized to the volume."
+disable-model-invocation: true
 ---
 
 # Pipeline generator

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-research
 description: "The entry to the researchers team's skills and its method: the rules a research follows from the decision it serves to its claims and its table of coverage, the eight kinds of research with their sources, and the way to a verification, an evidence map and a selection."
+disable-model-invocation: true
 ---
 
 # Research

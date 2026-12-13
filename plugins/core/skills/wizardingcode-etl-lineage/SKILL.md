@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-lineage
 description: "The ETL team's rules for tracing a number in a report back to its origin through the queries and the transformations that made it."
+disable-model-invocation: true
 ---
 
 # Lineage tracer

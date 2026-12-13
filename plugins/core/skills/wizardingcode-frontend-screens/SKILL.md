@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-screens
 description: "The frontend team's rules for a screen: its states, keyboard and focus, measured accessibility, responsive layout and forms, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Screens

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-media
 description: "Makes and places a new site's generated pictures and a section's scroll clip: the list from the page's slots, a character kept the same, each piece at its slot's ratio, an inventory."
+disable-model-invocation: true
 ---
 
 # Design media

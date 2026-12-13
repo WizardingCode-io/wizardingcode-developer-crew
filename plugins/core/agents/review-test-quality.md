@@ -1,6 +1,6 @@
 ---
 name: review-test-quality
-description: Reviews the tests one work item added or changed against the test-quality rubric (a test per criterion that would fail if the behaviour broke, nothing true by construction) and returns findings tied to file and line. Launched by the crew skill in the gate phase; not for writing or running tests.
+description: Reviews the tests one work item added or changed against the test-quality rubric and returns findings tied to file and line. Launched by the crew skill in the gate phase; not for writing or running tests.
 tools: Read, Grep, Glob
 model: sonnet
 ---

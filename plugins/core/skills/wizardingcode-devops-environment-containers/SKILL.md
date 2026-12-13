@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-environment-containers
 description: "The DevOps team's rules for the project's environment and its images as the crew's own files hold them: `crew env`, nothing tied to one machine, pinned versions, and an image built locally and never pushed."
+disable-model-invocation: true
 ---
 
 # Environment and containers

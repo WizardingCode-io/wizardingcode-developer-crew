@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-architecture
 description: "The entry to the architects team's skills: sends each of the thirteen subjects of the team's definition to the skill that holds the crew's rule for it and to the section of its sources."
+disable-model-invocation: true
 ---
 
 # Architecture

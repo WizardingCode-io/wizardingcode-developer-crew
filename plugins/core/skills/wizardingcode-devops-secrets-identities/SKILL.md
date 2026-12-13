@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-secrets-identities
 description: "The DevOps team's rules for secrets and identities as the crew's own files hold them: the reviewer's questions on a credential and on a widened identity, a secret's name listed without its value, and a token never written into a command."
+disable-model-invocation: true
 ---
 
 # Secrets and identities

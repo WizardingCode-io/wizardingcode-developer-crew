@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-engineering
 description: "The frontend team's engineering rules: frameworks per stack, CSS and Tailwind, components and state, data and rendering, performance, and internationalisation, SEO and security in the browser, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Engineering

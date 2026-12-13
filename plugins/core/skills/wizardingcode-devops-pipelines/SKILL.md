@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-pipelines
 description: "The DevOps team's rules for a pipeline as the crew's own files hold them: the gates before a deploy step, a job the pipeline can run, a pinned action, and a deploy pipeline the team never triggers."
+disable-model-invocation: true
 ---
 
 # Pipelines

@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-product-ui
 description: "The playbook of a web app or a dashboard: what controlled experiments say of onboarding, of the size of real effects, of speed and of reading charts, and what nobody measured, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Product UI playbook

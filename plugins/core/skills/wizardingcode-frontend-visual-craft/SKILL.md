@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-visual-craft
 description: "The frontend team's rules of visual craft: typography, spacing, colour, tokens, pixel precision, motion, copy and the signs of generic design, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Visual craft

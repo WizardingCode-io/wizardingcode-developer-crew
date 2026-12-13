@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-b2b-lead-gen
 description: "The playbook of a B2B site that collects leads: the base rate of form tests, what a form asks and why, and what the research did not find, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # B2B lead generation playbook

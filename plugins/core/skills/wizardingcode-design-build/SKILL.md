@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-build
 description: "Builds a new site from its contract: still first, then pictures, the live thing and the motion layer, with captures that prove it. Not for a control, a state or a fix whose page keeps its look."
+disable-model-invocation: true
 ---
 
 # Design build

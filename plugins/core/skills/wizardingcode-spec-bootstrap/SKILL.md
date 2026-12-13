@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-bootstrap
 description: "Writes README contracts across an existing codebase, deepest directories first, from what read-only scouts cite in the code: interfaces, invariants and side effects, with hard limits."
+disable-model-invocation: true
 ---
 
 # Spec bootstrap

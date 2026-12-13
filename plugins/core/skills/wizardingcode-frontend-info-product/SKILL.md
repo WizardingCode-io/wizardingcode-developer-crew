@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-info-product
 description: "The playbook of a sales page for an info product: what was measured on copy length, video, added offers, proof and traffic, and what was not, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Info-product sales page playbook

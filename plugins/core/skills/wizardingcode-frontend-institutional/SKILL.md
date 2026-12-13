@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-institutional
 description: "The playbook of an institutional or public-sector site: the principles three institutions publish, one government's own tests of two pages, and two usability studies of corporate pages, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Institutional and public sector playbook

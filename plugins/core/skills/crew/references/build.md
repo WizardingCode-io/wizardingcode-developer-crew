@@ -2,6 +2,8 @@
 
 For each criterion, in this order:
 
+A skill these pages name (`wizardingcode-…`) is a file outside Claude's listing: `crew skill <name>` prints its path; read it there (ADR 0036).
+
 1. Write the test that expresses the criterion. It must fail because the behaviour does not exist yet.
 2. `crew tdd red <id> <criterion>`: the engine runs the test command and records the failure. If the test passes, the engine rejects the run: a test that passes before the code exists proves nothing. Rewrite the test.
 3. Write the smallest code that makes the test pass.

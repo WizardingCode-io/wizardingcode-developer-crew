@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-copy
 description: "Before any markup on a new site: writes the whole page as plain text, every section complete, headlines that fit, specific to this client, with no invented proof."
+disable-model-invocation: true
 ---
 
 # Design copy

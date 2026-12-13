@@ -1,6 +1,6 @@
 ---
 name: review-ui-ux
-description: Reviews the pages one work item changed against the UI/UX rubric (the criterion in the capture, the states, keyboard and focus, accessibility, copy, the design contract, the widths, motion) from the evidence the e2e gate produced and its manifest. Launched by the crew skill in the gate phase when interface files changed; not for designing screens.
+description: Reviews the pages one work item changed against the UI/UX rubric (the criterion in the capture, the states, keyboard and focus, accessibility, copy) from the evidence the e2e gate produced. Launched by the crew skill in the gate phase when interface files changed; not for designing screens.
 tools: Read, Grep, Glob
 model: sonnet
 ---

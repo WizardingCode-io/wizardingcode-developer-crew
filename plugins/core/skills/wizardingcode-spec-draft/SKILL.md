@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-draft
 description: "Writes the full route's spec and plan so a reader with no context can review them and an engineer can build from them: goals, journeys, alternatives, no choice left open."
+disable-model-invocation: true
 ---
 
 # Spec draft

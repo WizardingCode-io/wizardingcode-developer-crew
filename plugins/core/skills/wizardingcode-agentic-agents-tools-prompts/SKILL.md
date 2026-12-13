@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-agents-tools-prompts
 description: "The agentic-os team's rules for an agent, a tool and a prompt as the crew's own files hold them: one purpose and tools named, a permission rule in place of a hope, least privilege, a result treated as data, and instructions apart from untrusted text."
+disable-model-invocation: true
 ---
 
 # Agents, tools and prompts

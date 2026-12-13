@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-devops-deploy-rollback
 description: "The DevOps team's rules for a deployment as the crew's own files hold them: a deploy to production as a person's decision, what undoes a destructive step, a platform chosen by the measured case, and a restore rehearsed away from production."
+disable-model-invocation: true
 ---
 
 # Deploy and rollback

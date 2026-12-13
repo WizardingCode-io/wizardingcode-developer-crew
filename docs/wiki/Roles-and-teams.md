@@ -37,8 +37,8 @@ The debate's experts each take one of five personalities, so that no two share a
 | Route | Seats |
 | :- | :- |
 | Fast | No role: the criterion, the test-first record and the deterministic gates |
-| Standard | The researcher, the code-quality and test-quality reviewers, the tech leads of QA and security, and the judge |
-| Full | The standard seats, with the risk reviewer, the document review's readers, and the teams the risk areas call |
+| Standard | The researcher, the code-quality and test-quality reviewers and the judge; the tech leads of QA and security when a risk area is named or the policy keeps them (ADR 0035) |
+| Full | The standard seats, with the tech leads of QA, security and the architects, the risk reviewer, the document review's readers, and the teams the risk areas call |
 
 Beside the route, the change's own files add seats: the UI/UX reviewer when interface files change, the security reviewer on a risk area, and the architecture, data and infra reviewers where the change or the team's policy asks for them. A policy can seat a team always, and you can seat one more judgement gate on an item with `crew team <id> seat <gate> --reason "<why>"`.
 

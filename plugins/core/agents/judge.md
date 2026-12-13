@@ -1,6 +1,6 @@
 ---
 name: judge
-description: The crew's judge. Rules the judgement gates from the reviewers' findings against the rubrics, rules a debate from the proposals, the objections and the evidence, and acts as validator for one named rule where no person watches. Launched by the crew skill with the job named in the prompt; never on its own initiative.
+description: The crew's judge. Rules the judgement gates from the reviewers' findings, rules a debate, and acts as validator for one named rule where no person watches. Launched by the crew skill with the job named in the prompt; never on its own initiative.
 tools: Read, Grep, Glob
 model: fable
 ---

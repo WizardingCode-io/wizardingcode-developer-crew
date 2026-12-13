@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-ecommerce
 description: "The playbook of an e-commerce project: what a shop's home, lists, product page, cart and checkout are built from, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # E-commerce playbook

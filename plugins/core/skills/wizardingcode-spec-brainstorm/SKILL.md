@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-brainstorm
 description: "Turns a raw idea into a tested concept before the spec: open questions, a stated hypothesis, six reviewers with no context attacking it, and a brief the draft starts from."
+disable-model-invocation: true
 ---
 
 # Spec brainstorm

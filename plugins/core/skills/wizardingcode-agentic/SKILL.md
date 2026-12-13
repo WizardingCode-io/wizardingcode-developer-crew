@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic
 description: "The entry to the agentic-os team's skills: sends each of the nineteen subjects of the team's definition to the skill that holds the crew's rule for it and to the section of its sources."
+disable-model-invocation: true
 ---
 
 # Agentic

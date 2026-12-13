@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-performance
 description: "The ETL team's rules for timing a query or a pipeline at a stated volume and keeping the measure to compare against."
+disable-model-invocation: true
 ---
 
 # Performance measuring

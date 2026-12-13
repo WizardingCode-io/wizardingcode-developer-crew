@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-brand
 description: "The playbook of a brand, portfolio, agency or campaign site: three adjacent findings, each said as adjacent, and what the research did not find for this kind, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Brand, portfolio, agency and campaign playbook

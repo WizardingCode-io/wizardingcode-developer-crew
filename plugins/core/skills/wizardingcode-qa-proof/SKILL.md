@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-proof
 description: "The QA team's rules of proof as the crew's own files hold them: a test per criterion red first, preserve and observed criteria, and criteria a test can check."
+disable-model-invocation: true
 ---
 
 # Proof

@@ -2,6 +2,8 @@
 
 What a Persuade or Experience page at `surface` or `world` takes beside `references/frontend.md`. Read by `wizardingcode-design-system`, `wizardingcode-design-build` and the reviewer of such a page.
 
+A skill these pages name (`wizardingcode-…`) is a file outside Claude's listing: `crew skill <name>` prints its path; read it there (ADR 0036).
+
 ## Motion on a site
 
 The table above holds for controls and app screens everywhere. A Persuade or Experience page at `surface` or `world` also takes (the user's decision of 2026-10-30, D-1):

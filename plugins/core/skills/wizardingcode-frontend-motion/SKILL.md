@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-motion
 description: "The frontend team's rules for motion: the gate a move passes before it is built, the thesis, roles and origin, springs, interruption, reduced motion and review, with code that needs the browser alone."
+disable-model-invocation: true
 ---
 
 # Motion

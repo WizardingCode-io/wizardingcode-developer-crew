@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-measuring
 description: "The QA team's rules for measuring the tests as the crew's own files hold them: the mutation report, what a survived mutant is and what is debt."
+disable-model-invocation: true
 ---
 
 # Measuring the tests

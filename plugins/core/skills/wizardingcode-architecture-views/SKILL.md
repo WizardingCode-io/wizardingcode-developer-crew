@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-architecture-views
 description: "The architects team's rules for the views of an architecture: what a runtime view, a deployment view and a diagram at each level of zoom show, written from the user's links, drawn with the tools the project already uses."
+disable-model-invocation: true
 ---
 
 # Views

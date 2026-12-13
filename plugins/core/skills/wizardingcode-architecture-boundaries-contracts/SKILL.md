@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-architecture-boundaries-contracts
 description: "The architects team's rules for boundaries and contracts as the crew's architecture gate asks them: layers, the data model, contracts, integrations, the spec's Design and the neighbouring code, with what the user's links ask of a boundary, of a name and of an HTTP interface."
+disable-model-invocation: true
 ---
 
 # Boundaries and contracts

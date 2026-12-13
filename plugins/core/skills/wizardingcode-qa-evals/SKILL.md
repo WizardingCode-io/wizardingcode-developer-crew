@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-qa-evals
 description: "The QA team's rules for testing systems with AI as the crew's own files hold them: the cases, their graders and the judge."
+disable-model-invocation: true
 ---
 
 # Evals

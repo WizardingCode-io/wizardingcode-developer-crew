@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-watch
 description: "The agentic-os team's rules for keeping current as the crew's own files hold them: a novelty entering only through the sources ledger, the stack's first-party route first, and the reference assistants studied, never installed and never copied."
+disable-model-invocation: true
 ---
 
 # Watch

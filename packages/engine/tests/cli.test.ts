@@ -14787,3 +14787,26 @@ test("finding 271 keeps the record: crew validation record takes a lead's file t
   expect(taken.code, taken.err).toBe(0);
   expect(taken.out.split("\n")[0]).toBe("validation of spec by lead-security: validated (round 1)");
 });
+
+test("ADR 0036: crew skill prints the path of a skill's page in the plugin and how a skill it names is read; an unknown or unsafe name is refused with no path; help lists it", async () => {
+  const c = io(makeRepo({ "src/a.ts": "x" }));
+  const page = fileURLToPath(
+    new URL("../../../plugins/core/skills/wizardingcode-qa-testing/SKILL.md", import.meta.url),
+  );
+  const found = await c.run("skill", "wizardingcode-qa-testing");
+  expect(found.code, found.err).toBe(0);
+  expect(found.out.trim().split("\n")).toEqual([
+    page,
+    "Read the file. A skill it names is read the same way: crew skill <its name>.",
+  ]);
+  for (const name of ["wizardingcode-no-such", "../crew", "crew/references", ""]) {
+    const refused = await c.run("skill", ...(name ? [name] : []));
+    expect(refused.code).toBe(1);
+    expect(refused.out).toBe("");
+    expect(refused.err).not.toContain("SKILL.md");
+  }
+  expect((await c.run("skill", "wizardingcode-no-such")).err.trim()).toBe(
+    "no skill wizardingcode-no-such in this plugin: crew skill <name>, a folder of the plugin's skills",
+  );
+  expect((await c.run("help")).out).toContain("  skill <name> ");
+});

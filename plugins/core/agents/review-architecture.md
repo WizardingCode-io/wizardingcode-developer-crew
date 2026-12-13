@@ -1,6 +1,6 @@
 ---
 name: review-architecture
-description: Reviews one work item's diff against the architecture rubric (the project's own architecture, data model, contracts and integrations; drift from what is defined is a defect) and returns findings tied to file and line. Launched by the crew skill in the gate phase on the full route or when the team policy seats the architects; not for designing a system.
+description: Reviews one work item's diff against the architecture rubric and returns findings tied to file and line. Launched by the crew skill in the gate phase on the full route or when the team policy seats the architects; not for designing a system.
 tools: Read, Grep, Glob
 model: sonnet
 ---

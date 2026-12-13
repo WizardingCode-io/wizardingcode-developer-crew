@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-mcp-servers
 description: "The agentic-os team's rules for an MCP server as the crew's own files hold them: built and tested in a local or test environment, a tool's scope proven there, a server that writes held to a reading mode outside the project's own local or test environment, and a server's publication left to a person."
+disable-model-invocation: true
 ---
 
 # MCP servers

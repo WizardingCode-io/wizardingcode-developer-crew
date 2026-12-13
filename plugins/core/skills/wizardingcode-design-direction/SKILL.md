@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-direction
 description: "After the design brief, on a surface or world: excludes the category's obvious page, deals directions from the open library, finds the idea with the competitor test, writes the contract."
+disable-model-invocation: true
 ---
 
 # Design direction

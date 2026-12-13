@@ -2,6 +2,8 @@
 
 Every change has a spec. Its size follows the route.
 
+A skill these pages name (`wizardingcode-…`) is a file outside Claude's listing: `crew skill <name>` prints its path; read it there (ADR 0036).
+
 ## Fast route: criteria only
 
 One or more criteria, each a single sentence that a test can check:

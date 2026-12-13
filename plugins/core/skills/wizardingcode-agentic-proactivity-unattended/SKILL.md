@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-proactivity-unattended
 description: "The agentic-os team's rules for a product that acts with nobody asking as the crew's own files hold them: a trigger with a rate limit, active hours and a silent outcome, a person's approval of what sends, buys, deletes or publishes, and what is read treated as data."
+disable-model-invocation: true
 ---
 
 # Proactivity and unattended work

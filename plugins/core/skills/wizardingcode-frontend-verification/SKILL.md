@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-frontend-verification
 description: "The frontend team's verification rules: what the gate measures and what stays a reviewer's or a jury's judgement, the tools' own defaults, a new site's chain of design skills, critique, the jury and the galleries' terms, each rule with its proof label, its source and what the source is."
+disable-model-invocation: true
 ---
 
 # Verification

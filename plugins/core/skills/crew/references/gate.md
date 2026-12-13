@@ -4,6 +4,8 @@
 crew gate run <id>
 ```
 
+A skill these pages name (`wizardingcode-…`) is a file outside Claude's listing: `crew skill <name>` prints its path; read it there (ADR 0036).
+
 The engine runs what the route requires: the project's build, tests, lint and type checks, a secret scan of the change, the `prose` scan of the change, and, when the change touches a manifest or a lockfile, a dependency audit. Each run has a log in `.crew/work/<id>/logs/`; the last lines are in the output.
 
 - **A gate fails:** read the log, fix the cause, run again. Never change the gate command, delete a test or edit the profile to make a gate pass.

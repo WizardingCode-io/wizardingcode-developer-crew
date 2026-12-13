@@ -2,6 +2,8 @@
 
 The plugin ships seventy-nine skills under [`plugins/core/skills`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/tree/main/plugins/core/skills). You call none of them by hand: the crew skill, the method, reads the others at the step that needs them. In Claude Code each is named `wizardingcode-developer-crew:<skill>`, and the crew skill's command name is `crew-method`.
 
+Only two of them are in the list Claude Code loads into every session: the crew skill and `wizardingcode-journey`. The other seventy-seven carry `disable-model-invocation: true`, so their descriptions cost a session nothing until the method sends it to one: `crew skill <name>` prints the path of a skill's page, and the session reads the file. You can still run any of them yourself as `/wizardingcode-developer-crew:<skill>` (ADR 0036).
+
 The tables below are written from each skill's own description, as its `SKILL.md` gives it at 1.0.0.
 
 Three things hold for all of them:

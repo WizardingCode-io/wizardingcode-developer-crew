@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-research-selection
 description: "The researchers team's rules for choosing a library, a tool or a provider: requirements first, three to five finalists, a weighted matrix and the cost of leaving, with each deciding fact read at its primary source."
+disable-model-invocation: true
 ---
 
 # Selection

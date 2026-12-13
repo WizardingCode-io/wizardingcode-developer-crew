@@ -68,9 +68,15 @@ export function tableRows(lines: string[]): { header: string; rule: string; rows
   };
 }
 
-/** The frontmatter's two values, and the rest of the file after it. */
+/**
+ * The frontmatter's two values, and the rest of the file after it. The line that keeps a team's
+ * skill out of Claude's listing (ADR 0036) may follow the description, and no other key.
+ */
 export function frontmatter(text: string): { name: string; description: string; body: string } {
-  const match = /^---\nname: ([^\n]+)\ndescription: "([^\n]*)"\n---\n\n/.exec(text);
+  const match =
+    /^---\nname: ([^\n]+)\ndescription: "([^\n]*)"\n(?:disable-model-invocation: true\n)?---\n\n/.exec(
+      text,
+    );
   if (!match) return { name: "", description: "", body: text };
   return { name: match[1] ?? "", description: match[2] ?? "", body: text.slice(match[0].length) };
 }

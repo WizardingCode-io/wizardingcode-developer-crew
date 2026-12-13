@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-research-verification
 description: "The researchers team's rules for verifying a text that makes claims: a step apart from synthesis by someone who did not write the text, taken claim by claim, with the states a checked claim ends in and what a reader is given to judge by."
+disable-model-invocation: true
 ---
 
 # Verification

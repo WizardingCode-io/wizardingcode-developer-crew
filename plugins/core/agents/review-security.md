@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Reviews one work item's diff against the security rubric, scaled to the risk areas the change touches (auth, personal data, payments, public API, data migration, infra), and returns findings tied to file and line. Launched by the crew skill in the gate phase; not for auditing a whole application.
+description: Reviews one work item's diff against the security rubric, scaled to the risk areas the change touches, and returns findings tied to file and line. Launched by the crew skill in the gate phase; not for auditing a whole application.
 tools: Read, Grep, Glob
 model: sonnet
 ---

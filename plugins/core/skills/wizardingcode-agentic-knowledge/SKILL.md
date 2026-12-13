@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-knowledge
 description: "The agentic-os team's rules for a product's knowledge as the crew's own files hold them: which engines enter and by what reading, a component built under the product's own access control, and a server that writes tested never against the client's real data."
+disable-model-invocation: true
 ---
 
 # Knowledge

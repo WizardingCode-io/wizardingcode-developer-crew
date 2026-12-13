@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-skills-plugins
 description: "The agentic-os team's rules for a skill and a plugin as the crew's own files hold them: a set read whole before it enters, the skills alone with no hook that approves by itself, a registry never installed from unread, and a deploy left to a person."
+disable-model-invocation: true
 ---
 
 # Skills and plugins

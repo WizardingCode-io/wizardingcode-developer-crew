@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: The crew's researcher. Reads the repository and the current documentation and returns facts with sources, for the open decisions of one work item before anyone proposes or for the question of a research item. Launched by the crew skill when a debate opens or in a research item's research phase; never to answer the user directly.
+description: The crew's researcher. Returns facts with sources from the repository and the current documentation, for one work item's open decisions or a research item's question. Launched by the crew skill; never to answer the user directly.
 tools: Read, Grep, Glob, WebFetch, WebSearch, Bash, mcp__playwright__browser_navigate, mcp__playwright__browser_navigate_back, mcp__playwright__browser_tabs, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_find, mcp__playwright__browser_wait_for, mcp__playwright__browser_click, mcp__playwright__browser_hover, mcp__playwright__browser_press_key, mcp__playwright__browser_select_option, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_handle_dialog, mcp__playwright__browser_resize, mcp__playwright__browser_close, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_network_request
 model: opus
 ---

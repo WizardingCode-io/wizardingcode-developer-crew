@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-stage
 description: "Builds the 3D stage a new site may open on: one object the scroll walks around, where the project's context asks for it. From the model's review to the self-test, with the engine and the still."
+disable-model-invocation: true
 ---
 
 # Design stage

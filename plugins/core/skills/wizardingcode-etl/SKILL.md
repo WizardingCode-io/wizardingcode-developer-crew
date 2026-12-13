@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl
 description: "The ETL team's entry: the interview and the choice of how to store, move and process data, by a volume measured or estimated in writing, and where each of the team's thirteen subjects is held."
+disable-model-invocation: true
 ---
 
 # Sizing to the volume

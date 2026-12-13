@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-pandas-polars
 description: "The ETL team's rules for data frames in Python: pandas, and when it stops being enough and Polars or DuckDB take over, read from the projects' own documentation."
+disable-model-invocation: true
 ---
 
 # pandas and Polars

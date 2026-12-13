@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-architecture-quality-risk
 description: "The architects team's rules for quality attributes and for risk in production: what the crew's risk gate asks of the first hour, of rollback and of third parties, where a measuring tool may run, and what the user's links ask of a quality scenario, of a risk and of scale."
+disable-model-invocation: true
 ---
 
 # Quality attributes and risk

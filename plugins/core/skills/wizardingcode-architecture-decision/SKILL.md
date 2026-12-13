@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-architecture-decision
 description: "The architects team's rules for a decision on the architecture or on a technology: the solution chosen by the case measured, the decision recorded in the project's own form, and what the user's links ask of an option, a tradeoff and a split into services."
+disable-model-invocation: true
 ---
 
 # Decision

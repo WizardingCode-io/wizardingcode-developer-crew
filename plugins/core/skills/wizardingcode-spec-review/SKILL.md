@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-review
 description: "Runs three stages of review with no context over the full route's spec and plan, between plan and build, recorded by crew spec-review, at most two rounds."
+disable-model-invocation: true
 ---
 
 # Spec review

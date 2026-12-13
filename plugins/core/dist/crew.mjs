@@ -31054,6 +31054,18 @@ var KNOWN_FLAGS = {
   version: [],
   help: []
 };
+function skillPath(root, name) {
+  const usage = "crew skill <name>, a folder of the plugin's skills";
+  if (!name)
+    return { refused: `usage: ${usage}` };
+  const page = join88(root, "skills", name, "SKILL.md");
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || !existsSync32(page))
+    return { refused: `no skill ${name} in this plugin: ${usage}` };
+  return {
+    text: `${page}
+Read the file. A skill it names is read the same way: crew skill <its name>.`
+  };
+}
 function unknownFlag(command, parsed) {
   const known = KNOWN_FLAGS[command];
   if (!known)
@@ -34210,6 +34222,10 @@ async function dispatch(parsed, io) {
     return ok(HELP);
   if (command === "mode" || command === "config")
     return settings(command, args, { userDir: userDirOf(io.env) });
+  if (command === "skill") {
+    const answer = skillPath(pluginRoot(), args[0]);
+    return "refused" in answer ? refuse(answer.refused) : ok(answer.text);
+  }
   if (command === "sources") {
     if (parsed.flags.mode !== undefined || parsed.flags.validator !== undefined)
       return refuse("an install is recorded on a person's own yes or no: crew sources takes no --mode or --validator");
@@ -36824,6 +36840,7 @@ var HELP = `crew ${VERSION}
   debate <id> open --reason "<why>"     the conclave's debate opens on a decision with consequences (once per item)
   debate <id> close [--tokens n]        the judge has ruled; plan is held while the debate is open
   research <id> verify [--file <path>]  check the researcher's quotes in their sources; ask Jev when configured
+  skill <name>                          the path of a skill's page in the plugin (the teams' skills are out of the listing): read the file it prints
   sources [<team> [<n>]]                what each team was given (its sources, tools, servers and skills): the teams and their files, a team's index, or one section; installs nothing
   sources <team> --project              for the backend, the rows of its per-stack table that are this project's, by the frameworks its manifests show; for another team, every row of its install tables with its state; reads the project, writes nothing
   sources <team> --installed <page>     record that the person said yes to a ready row and its lines ran (asks the user; never with --mode or --validator)

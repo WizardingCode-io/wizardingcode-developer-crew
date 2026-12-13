@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-spec-resolve
 description: "Answers each finding of a document review from the session that wrote the document: fix it, contest it with evidence, give it to the person, or decline a Nit. Never changes a severity."
+disable-model-invocation: true
 ---
 
 # Spec resolve

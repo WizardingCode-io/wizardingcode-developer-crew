@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-schema-evolution
 description: "The ETL team's rules for a schema that changes: what arrived set beside what was expected, migrations that can be undone, data copied before a destructive step, backups and availability."
+disable-model-invocation: true
 ---
 
 # Source schema evolution

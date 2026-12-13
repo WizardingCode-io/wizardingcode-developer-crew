@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-etl-catalogue
 description: "The ETL team's rules for a catalogue of the datasets: what each holds and who owns it, read from the catalogue the project already has."
+disable-model-invocation: true
 ---
 
 # Data catalogue

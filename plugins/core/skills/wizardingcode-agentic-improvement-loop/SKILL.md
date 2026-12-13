@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-agentic-improvement-loop
 description: "The agentic-os team's rules for the loop after a feature ships as the crew's own files hold them: what the system learns entering use only with provenance, version and a person's approval, message content kept out of traces by default, and no fine-tuning without the user's decision."
+disable-model-invocation: true
 ---
 
 # Improvement loop

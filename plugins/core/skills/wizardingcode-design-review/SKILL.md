@@ -1,6 +1,7 @@
 ---
 name: wizardingcode-design-review
 description: "Reviews a new site's captures with no inherited context: fourteen passes, a score. Under the references' level, or 8.5 where there are none, or with a cap, it is not proven."
+disable-model-invocation: true
 ---
 
 # Design review
