@@ -30,7 +30,7 @@ The `crew` engine keeps the state in `.crew/work/<id>/`, records test-first runs
 
 ## The nine typed questions
 
-Answer them first; they go to `crew start` as `--answers`; 0.3 or more on a risk question sends the work to the full route.
+Answer them first, as `--answers` of `crew start`; 0.3 or more on a risk question: the full route.
 
 | Id | Type | Question |
 | :- | :- | :- |
@@ -44,11 +44,11 @@ Answer them first; they go to `crew start` as `--answers`; 0.3 or more on a risk
 | `touches_infra` | 0 to 1 | Infrastructure, deployment or CI |
 | `touches_public_api` | 0 to 1 | An interface other systems depend on |
 
-`question`: answer the user, nothing is created; `research`: `references/research.md`.
+`question`: answer the user, create nothing; `research`: `references/research.md`.
 
 ## The fast route, in three calls
 
-A clear request, one spot, no risk area: `route fast`. All you need is on this page (a sourced request: `references/receive.md`): read nothing else; batch the commands.
+A clear fix, chore, research, feature or refactor, one spot, no risk area: `route fast`. All you need is here (a sourced request: `references/receive.md`): read nothing else; batch the commands.
 
 1. **Start with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green, proven with `tdd before` and `tdd after`; `--observed "<text>"` for what a person checks, proven with `tdd observed`). With criteria the item is in build. Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
 2. **Test, then red.** Write the test for the criterion, then `crew tdd red <id> AC-1` (it must fail; `-- <cmd>`: one file).

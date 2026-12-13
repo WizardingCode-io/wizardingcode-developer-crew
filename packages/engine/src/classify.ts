@@ -511,6 +511,13 @@ export function higherRoute(a: Route, b: Route): Route {
   return routeRank(a) >= routeRank(b) ? a : b;
 }
 
+/**
+ * The work types the fast route takes when the request is clear, in one spot and names no risk area
+ * (ADR 0034): process follows risk, not size, so a feature and a refactor go where a fix goes. An
+ * audit, a new product and a question have their own routes.
+ */
+const FAST_WORK_TYPES: readonly WorkType[] = ["fix", "chore", "research", "feature", "refactor"];
+
 export interface RouteDecision {
   route: Route;
   reasons: string[];
@@ -532,9 +539,7 @@ export function computeRoute(
     route = "full";
     reasons.push(`risk areas: ${riskAreas.join(", ")}`);
   } else if (
-    (answers.work_type === "fix" ||
-      answers.work_type === "chore" ||
-      answers.work_type === "research") &&
+    FAST_WORK_TYPES.includes(answers.work_type) &&
     answers.is_vague < VAGUE_THRESHOLD &&
     answers.scope === 0
   ) {

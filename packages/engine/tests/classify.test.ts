@@ -36,11 +36,13 @@ test("validateAnswers accepts a complete answer set and rejects bad values", () 
   expect(() => validateAnswers("nope")).toThrow(AnswerError);
 });
 
-test("a clear one-spot fix is fast; a feature is standard; risk or a new product is full", () => {
+test("a clear one-spot fix, feature or refactor is fast (ADR 0034); risk or a new product is full", () => {
   expect(computeRoute(calm, [], DEFAULT_POLICY).route).toBe("fast");
-  expect(computeRoute({ ...calm, work_type: "feature" }, [], DEFAULT_POLICY).route).toBe(
-    "standard",
-  );
+  for (const work_type of ["feature", "refactor"] as const)
+    expect(computeRoute({ ...calm, work_type }, [], DEFAULT_POLICY)).toMatchObject({
+      route: "fast",
+      reasons: [`${work_type} in one spot, clear request, no risk area`],
+    });
   expect(computeRoute({ ...calm, is_vague: 0.8 }, [], DEFAULT_POLICY).route).toBe("standard");
   const risky = computeRoute({ ...calm, touches_auth: 0.4 }, [], DEFAULT_POLICY);
   expect(risky.route).toBe("full");
@@ -52,6 +54,19 @@ test("a clear one-spot fix is fast; a feature is standard; risk or a new product
     route: "full",
     riskAreas: ["payments"],
   });
+});
+
+test("ADR 0034 keeps the rest of the router: a wider or a vague feature or refactor is standard, a risk area full, the policy's minimum raises a fast feature", () => {
+  const minimum = { ...DEFAULT_POLICY, minimumRoute: "standard" as const };
+  for (const work_type of ["feature", "refactor"] as const) {
+    const one = { ...calm, work_type };
+    expect(computeRoute({ ...one, scope: 1 }, [], DEFAULT_POLICY).route).toBe("standard");
+    expect(computeRoute({ ...one, is_vague: 0.5 }, [], DEFAULT_POLICY).route).toBe("standard");
+    expect(computeRoute({ ...one, touches_auth: 0.4 }, [], DEFAULT_POLICY).route).toBe("full");
+    expect(computeRoute(one, ["payments"], DEFAULT_POLICY).route).toBe("full");
+    expect(computeRoute(one, [], minimum).route).toBe("standard");
+  }
+  expect(computeRoute({ ...calm, work_type: "audit" }, [], DEFAULT_POLICY).route).toBe("standard");
 });
 
 test("the team policy can only raise the route", () => {

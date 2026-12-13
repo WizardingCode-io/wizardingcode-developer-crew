@@ -1977,6 +1977,7 @@ function routeRank(route) {
 function higherRoute(a, b) {
   return routeRank(a) >= routeRank(b) ? a : b;
 }
+var FAST_WORK_TYPES = ["fix", "chore", "research", "feature", "refactor"];
 function computeRoute(answers, pathRisk, policy) {
   const riskAreas = [...new Set([...riskAreasFromAnswers(answers), ...pathRisk])];
   const reasons = [];
@@ -1987,7 +1988,7 @@ function computeRoute(answers, pathRisk, policy) {
   } else if (riskAreas.length > 0) {
     route = "full";
     reasons.push(`risk areas: ${riskAreas.join(", ")}`);
-  } else if ((answers.work_type === "fix" || answers.work_type === "chore" || answers.work_type === "research") && answers.is_vague < VAGUE_THRESHOLD && answers.scope === 0) {
+  } else if (FAST_WORK_TYPES.includes(answers.work_type) && answers.is_vague < VAGUE_THRESHOLD && answers.scope === 0) {
     route = "fast";
     reasons.push(`${answers.work_type} in one spot, clear request, no risk area`);
   } else {

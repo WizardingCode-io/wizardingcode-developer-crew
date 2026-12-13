@@ -1973,6 +1973,13 @@ test("AC-7 (finding 149): a change whose added lines name personal data gets the
   expect(fast.route as string).toBe("standard");
   expect(reasons(fast, NAMED)).toHaveLength(1);
   expect(reasons(fast, "raised to standard: ")).toHaveLength(1);
+  // ADR 0034: the raise is what a fast feature keeps, so the raised item has the security review planned
+  expect(fast.riskAreas).toEqual(["personal-data"]);
+  expect(
+    plannedJudgementGates(fast.route, fast.riskAreas, ["src/accounts.mjs"], policy).map(
+      (g) => g.gate,
+    ),
+  ).toContain("security");
 
   // An item whose answers already gave personal data gains nothing more
   const answered = createWork(paths, "answered");

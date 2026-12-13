@@ -14649,3 +14649,20 @@ test("2026-12-09-005 AC-2: a gate run that removed findings written for other co
   expect(alone).toContain(LINE("1 file"));
   expect(alone.split("\n").some((line) => line.startsWith("code-quality: proven"))).toBe(false);
 }, 120_000);
+
+test("ADR 0034: crew start opens a clear one-spot feature or refactor with no risk area on the fast route and says why", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(root);
+  for (const work_type of ["feature", "refactor"]) {
+    const oneSpot = JSON.stringify({ ...JSON.parse(answers), work_type });
+    const started = await c.run("start", `A one-spot ${work_type}`, "--answers", oneSpot);
+    expect(started.out).toContain(
+      `(route fast: ${work_type} in one spot, clear request, no risk area)`,
+    );
+    const id = (await c.json("status")).data.active as string;
+    expect(loadWork(repoPaths(root, c.env), id).work?.route).toBe("fast");
+  }
+});
