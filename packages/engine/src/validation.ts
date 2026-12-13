@@ -177,3 +177,18 @@ export function leadsMissing(
   }
   return missing;
 }
+
+/**
+ * The gate run's line for the leads seated with no validation of theirs on record (ADR 0035): a
+ * lead the gate's raise seated sits after the conclave, where the page that says how a lead is
+ * launched was read with no lead in mind, so the run that seats it says it. Null with no such lead.
+ */
+export function leadsToLaunchLine(work: WorkItem): string | null {
+  if (work.route === "fast") return null;
+  const recorded = new Set((work.validations ?? []).map((v) => v.by));
+  const roles = leadSeats(work)
+    .map((seat) => seat.role)
+    .filter((role) => !recorded.has(role));
+  if (!roles.length) return null;
+  return `Leads to launch: ${roles.join(", ")}: one tech-lead launch per lead and per subject, the spec first and the delivery after it, the team and the subject (--what spec, --what delivery) in each prompt; the hook files each answer under the name the record reads (references/conclave.md, The leads' validation)`;
+}

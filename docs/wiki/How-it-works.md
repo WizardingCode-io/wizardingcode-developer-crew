@@ -28,8 +28,8 @@ The engine picks the route from the answers and from the files the change touche
 | Route | When | What it adds |
 | :- | :- | :- |
 | Fast | A clear request, one spot, no risk area: a fix, a chore, a research item, a feature or a refactor | Nothing: a criterion, a failing test, the change, the gates, the report |
-| Standard | Medium risk, or a vague request | A short spec, the gap round, the tech leads' validation, reviewers and a judge on the change |
-| Full | A risk area, or a new product | A full spec approved before the build (by you when the gap round found a decision), a written plan, a review of the document before the code, every reviewer |
+| Standard | Medium risk, or a vague request | A short spec, the gap round, reviewers and a judge on the change; the QA and security leads' validation when a risk area is named or the policy seats their team |
+| Full | A risk area, or a new product | A full spec approved before the build (by you when the gap round found a decision), a written plan, a review of the document before the code, the tech leads' validation of the spec and of the delivery, every reviewer |
 
 ## The phases
 

@@ -515,7 +515,11 @@ test("SP7a AC-2: on standard and full the plan waits for the mandatory leads' va
   work.route = "standard";
   work.phase = "conclave";
   work.checklists = [READ];
-  work.seats = plannedSeats("standard", [], ["src/a.ts"], DEFAULT_POLICY);
+  // ADR 0035: the leads sit on a standard item where the policy keeps them (`team.leads: standard`).
+  work.seats = plannedSeats("standard", [], ["src/a.ts"], {
+    ...DEFAULT_POLICY,
+    team: { ...DEFAULT_POLICY.team, leads: "standard" },
+  });
   addCriterion(work, "a");
   const spec = "# Spec\n\n## Acceptance criteria\n- AC-1 a\n";
   const conclave =

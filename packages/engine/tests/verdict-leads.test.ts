@@ -12,6 +12,7 @@ import {
   filedLead,
   filedRuling,
   hookContext,
+  LEADS_POLICY_FILE,
   leadAnswerText,
   makeRepo,
   repoPaths,
@@ -43,6 +44,7 @@ const owed = (what: "spec" | "delivery", lead: string): string =>
  */
 async function ruled(route: "standard" | "fast" = "standard") {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
     "tests/crew-red.test.sh": "exit 1\n",
@@ -368,6 +370,7 @@ test("2026-11-12-004 AC-11: an item on the fast route has no lead and reads Prov
 
 test("2026-11-12-004 AC-2: a delivery validated before any gate run proves nothing: gates have not run stands, and the first gate run makes that record stale", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });

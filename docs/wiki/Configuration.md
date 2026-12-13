@@ -57,7 +57,7 @@ Each of these records a decision that is yours.
 | `ui.lint.disabled` | `[]` | Rules of the design lint a person turned off |
 | `design` | `pictures: false`, `imageTool: null` | The search of open picture archives and the image tool, off until set |
 
-`team`: `template` `core`, `always` `[]`, `specialists` `[]`, `maxExperts` 3, `maxValidationRounds` 2, `maxJudgementRounds` 2, `maxGateRounds` 2, `continuations` `ask` (`granted` is a standing grant of every round past a cap, each on record).
+`team`: `template` `core`, `always` `[]`, `specialists` `[]`, `maxExperts` 3, `maxValidationRounds` 2, `maxJudgementRounds` 2, `maxGateRounds` 2, `continuations` `ask` (`granted` is a standing grant of every round past a cap, each on record), `leads` `risk` (the QA and security leads sit on the standard route only with a risk area; `standard` seats them on every standard item, ADR 0035).
 
 `mail`: `workspace` and `name` unset, `accept` `["question", "notice"]`, `open` `read-only`, `maxConcurrent` 2, `maxHops` 2, `maxTurns` 40, `maxMinutes` 30, `maxParties` 4, `worktrees` `..`.
 

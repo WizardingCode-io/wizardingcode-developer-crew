@@ -34,6 +34,7 @@ import {
   filedLead,
   filedRuling,
   git,
+  LEADS_ON_STANDARD,
   leadAnswerText,
   makeRepo,
   repoPaths,
@@ -115,6 +116,7 @@ async function lead(options: LeadOptions = {}) {
     "src/b.ts": "b",
     ".crew/policy.json": JSON.stringify({
       mail: { workspace: "w", name: "lead", ...options.mail },
+      ...LEADS_ON_STANDARD,
       ...options.policy,
     }),
   });

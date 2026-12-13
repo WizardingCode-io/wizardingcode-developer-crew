@@ -82,12 +82,11 @@ test("SP7a AC-1: the route decides the seats; the fast route plans no role", () 
     "judge",
   ]);
   const standard = plannedSeats("standard", [], ["src/a.ts"], DEFAULT_POLICY);
+  // ADR 0035: with no risk area the standard route seats no lead of QA or security.
   expect(roles(standard)).toEqual([
     "researcher",
     "review-code-quality",
     "review-test-quality",
-    "lead-qa",
-    "lead-security",
     "judge",
   ]);
   expect(standard.find((s) => s.role === "researcher")).toEqual({
@@ -96,12 +95,17 @@ test("SP7a AC-1: the route decides the seats; the fast route plans no role", () 
     kind: "debate",
     reason: "standard route",
   });
-  expect(standard.find((s) => s.role === "lead-qa")).toEqual({
+  // A risk area seats the two leads, each saying why it sits.
+  const risky = plannedSeats("standard", ["auth", "personal-data"], ["src/a.ts"], DEFAULT_POLICY);
+  expect(risky.find((s) => s.role === "lead-qa")).toEqual({
     role: "lead-qa",
     team: "qa",
     kind: "lead",
-    reason: "standard route",
+    reason: "risk areas auth, personal-data",
   });
+  expect(risky.find((s) => s.role === "lead-security")?.reason).toBe(
+    "risk areas auth, personal-data",
+  );
   // A risk area on standard seats the security reviewer, as SP2 did.
   expect(roles(plannedSeats("standard", ["auth"], ["src/a.ts"], DEFAULT_POLICY))).toContain(
     "review-security",
@@ -328,8 +332,6 @@ test("SP9-T5 AC-2: a frontend change (an interface file or a design contract) se
     "review-code-quality",
     "review-test-quality",
     "review-ui-ux",
-    "lead-qa",
-    "lead-security",
     "lead-frontend",
     "judge",
   ]);
@@ -489,4 +491,51 @@ test("2026-10-27-008 AC-1: seatList lists the seats as role (reason) joined by a
   expect(seatList(seats)).toBe("review-code-quality (standard route); judge (a gate is planned)");
   expect(seatList([])).toBe("");
   expect(teamLine("w", seats, "backend")).toBe(`Team of w (primary backend): ${seatList(seats)}`);
+});
+
+test("ADR 0035 keeps what seats the two leads: the full route, a risk area on standard, the policy's team.always on standard and fast, a frontend change for its own lead", () => {
+  const full = roles(plannedSeats("full", [], ["src/a.ts"], DEFAULT_POLICY));
+  for (const lead of ["lead-qa", "lead-security", "lead-architects"]) expect(full).toContain(lead);
+  const risky = roles(plannedSeats("standard", ["personal-data"], ["src/a.ts"], DEFAULT_POLICY));
+  expect(risky).toContain("lead-qa");
+  expect(risky).toContain("lead-security");
+  const always = {
+    ...DEFAULT_POLICY,
+    team: { ...DEFAULT_POLICY.team, always: ["qa" as const, "security" as const] },
+  };
+  for (const route of ["standard", "fast"] as const) {
+    const seats = plannedSeats(route, [], ["src/a.ts"], always);
+    expect(seats.find((s) => s.role === "lead-qa")?.reason).toBe("policy team.always");
+    expect(seats.find((s) => s.role === "lead-security")?.reason).toBe("policy team.always");
+  }
+  expect(roles(plannedSeats("standard", [], ["src/App.vue"], DEFAULT_POLICY))).toContain(
+    "lead-frontend",
+  );
+});
+
+test("ADR 0035: the policy's team.leads standard seats the QA and security leads on every standard item, as before the rule, and adds no reviewer", () => {
+  const kept = { ...DEFAULT_POLICY, team: { ...DEFAULT_POLICY.team, leads: "standard" as const } };
+  const seats = plannedSeats("standard", [], ["src/a.ts"], kept);
+  expect(roles(seats)).toEqual([
+    "researcher",
+    "review-code-quality",
+    "review-test-quality",
+    "lead-qa",
+    "lead-security",
+    "judge",
+  ]);
+  expect(seats.find((s) => s.role === "lead-qa")).toEqual({
+    role: "lead-qa",
+    team: "qa",
+    kind: "lead",
+    reason: "standard route",
+  });
+  expect(seats.find((s) => s.role === "lead-security")?.reason).toBe("standard route");
+  // With a risk area named too, the key's reason stands: the lead sat before the area was read.
+  expect(
+    plannedSeats("standard", ["auth"], ["src/a.ts"], kept).find((s) => s.role === "lead-qa")
+      ?.reason,
+  ).toBe("standard route");
+  // The fast route is not the key's: it seats nobody there.
+  expect(plannedSeats("fast", [], ["src/a.ts"], kept)).toEqual([]);
 });

@@ -232,6 +232,33 @@ function seated(
   return null;
 }
 
+/** The words a seat gives for sitting on a risk area: `risk area auth`, `risk areas auth, infra`. */
+function riskReason(riskAreas: readonly RiskArea[]): string {
+  return `risk area${riskAreas.length === 1 ? "" : "s"} ${riskAreas.join(", ")}`;
+}
+
+/**
+ * Why a validating team's lead sits, or null (ADR 0035). A team seated from standard up (QA,
+ * security) has its lead validate on the full route, and on the standard route only when a risk
+ * area is named: with none, the reviewers, the judge and the gates read the change, and the leads'
+ * validations are process the risk did not ask for. The policy keeps them: `team.leads: standard`
+ * on every standard item, `team.always` on any route with the team's reviewers. Every other rule
+ * seats the lead as it seats the team.
+ */
+function leadSeated(
+  team: TeamName,
+  def: TeamDef,
+  route: Route,
+  riskAreas: readonly RiskArea[],
+  changed: readonly string[],
+  policy: Policy,
+): string | null {
+  const reason = seated(team, def, route, riskAreas, changed, policy);
+  if (def.mandatory.kind !== "always" || route !== "standard") return reason;
+  if (policy.team.always.includes(team) || policy.team.leads === "standard") return reason;
+  return riskAreas.length ? riskReason(riskAreas) : null;
+}
+
 /**
  * The team line as `crew team` prints it and as the gate run prints it before the judgement gates
  * (SP9 Task 10 AC-8): one formatter, so the two never drift.
@@ -348,8 +375,7 @@ export function plannedSeats(
     gate("test-quality", `${route} route`);
   }
   if (route === "full") gate("security", "full route");
-  else if (route === "standard" && riskAreas.length)
-    gate("security", `risk area${riskAreas.length === 1 ? "" : "s"} ${riskAreas.join(", ")}`);
+  else if (route === "standard" && riskAreas.length) gate("security", riskReason(riskAreas));
   // The page review on any route when a frontend path changed (SP9 Task 5): its reviewer sits in
   // the team that rules the gate, the frontend.
   const frontend = frontendReason(changed);
@@ -395,7 +421,7 @@ export function plannedSeats(
   // The validating leads of the seated teams; on the fast route only a team the policy always seats.
   for (const [name, def] of Object.entries(registry) as [TeamName, TeamDef][]) {
     if (!def.validates) continue;
-    const reason = seated(name, def, route, riskAreas, changed, policy);
+    const reason = leadSeated(name, def, route, riskAreas, changed, policy);
     if (reason) plan({ role: def.lead, team: name, kind: "lead", reason });
   }
   if (seats.some((s) => s.kind === "gate"))

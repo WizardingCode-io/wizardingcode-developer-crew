@@ -2151,6 +2151,17 @@ function seated(team, def, route, riskAreas, changed, policy) {
     return frontendReason(changed);
   return null;
 }
+function riskReason(riskAreas) {
+  return `risk area${riskAreas.length === 1 ? "" : "s"} ${riskAreas.join(", ")}`;
+}
+function leadSeated(team, def, route, riskAreas, changed, policy) {
+  const reason = seated(team, def, route, riskAreas, changed, policy);
+  if (def.mandatory.kind !== "always" || route !== "standard")
+    return reason;
+  if (policy.team.always.includes(team) || policy.team.leads === "standard")
+    return reason;
+  return riskAreas.length ? riskReason(riskAreas) : null;
+}
 function teamLine(id, seats, primary) {
   return `Team of ${id} (primary ${primary}): ${seatList(seats)}`;
 }
@@ -2213,7 +2224,7 @@ function plannedSeats(route, riskAreas, changed, policy, options = {}) {
   if (route === "full")
     gate("security", "full route");
   else if (route === "standard" && riskAreas.length)
-    gate("security", `risk area${riskAreas.length === 1 ? "" : "s"} ${riskAreas.join(", ")}`);
+    gate("security", riskReason(riskAreas));
   const frontend = frontendReason(changed);
   if (frontend)
     gate("ui-ux", frontend);
@@ -2257,7 +2268,7 @@ function plannedSeats(route, riskAreas, changed, policy, options = {}) {
   for (const [name, def] of Object.entries(registry)) {
     if (!def.validates)
       continue;
-    const reason = seated(name, def, route, riskAreas, changed, policy);
+    const reason = leadSeated(name, def, route, riskAreas, changed, policy);
     if (reason)
       plan({ role: def.lead, team: name, kind: "lead", reason });
   }
@@ -6933,7 +6944,8 @@ var DEFAULT_TEAM_POLICY = {
   maxValidationRounds: 2,
   maxJudgementRounds: 2,
   maxGateRounds: 2,
-  continuations: "ask"
+  continuations: "ask",
+  leads: "risk"
 };
 var DEFAULT_VERIFY_POLICY = {
   send: "claims",
@@ -7014,6 +7026,7 @@ var SETTABLE_POLICY_KEYS = {
   "team.maxJudgementRounds": { integer: RANGES.maxJudgementRounds },
   "team.maxGateRounds": { integer: RANGES.maxGateRounds },
   "team.continuations": { values: ["ask", "granted"] },
+  "team.leads": { values: ["risk", "standard"] },
   "verify.send": { values: ["claims", "claims-and-snippets"] },
   "verify.maxClaimsPerItem": { integer: RANGES.maxClaimsPerItem },
   "verify.threshold": { decimal: { min: 0.5, max: 0.99 } },
@@ -7219,7 +7232,8 @@ function loadTeamPolicy(raw) {
     maxValidationRounds: bounded(t.maxValidationRounds, RANGES.maxValidationRounds, DEFAULT_TEAM_POLICY.maxValidationRounds),
     maxJudgementRounds: bounded(t.maxJudgementRounds, RANGES.maxJudgementRounds, DEFAULT_TEAM_POLICY.maxJudgementRounds),
     maxGateRounds: bounded(t.maxGateRounds, RANGES.maxGateRounds, DEFAULT_TEAM_POLICY.maxGateRounds),
-    continuations: t.continuations === "granted" ? "granted" : "ask"
+    continuations: t.continuations === "granted" ? "granted" : "ask",
+    leads: t.leads === "standard" ? "standard" : "risk"
   };
 }
 function loadPolicy(paths) {
@@ -8098,6 +8112,15 @@ function leadsMissing(work, ctx, what) {
     }
   }
   return missing;
+}
+function leadsToLaunchLine(work) {
+  if (work.route === "fast")
+    return null;
+  const recorded = new Set((work.validations ?? []).map((v) => v.by));
+  const roles = leadSeats(work).map((seat) => seat.role).filter((role) => !recorded.has(role));
+  if (!roles.length)
+    return null;
+  return `Leads to launch: ${roles.join(", ")}: one tech-lead launch per lead and per subject, the spec first and the delivery after it, the team and the subject (--what spec, --what delivery) in each prompt; the hook files each answer under the name the record reads (references/conclave.md, The leads' validation)`;
 }
 
 // packages/engine/src/research-answer.ts
@@ -35438,6 +35461,9 @@ knowledge for the expert: ${knowledge.join(", ")}` : ""}` : "";
       const judgementNote = pending.length ? `${teamNote}
 Judgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt); record each with crew judgement ${opened.work.id} record --ruling <file>${filedBySession ? `
 ${filedBySession}` : ""}` : "";
+      const leadsLine = leadsToLaunchLine(opened.work);
+      const leadsNote = leadsLine ? `
+${leadsLine}` : "";
       const reviewLine = (outcome.reviewNote ? `
 diff.patch: ${outcome.reviewNote}` : "") + (outcome.reviewSetAside.length ? `
 ${setAsideLine(outcome.reviewSetAside)}` : "");
@@ -35452,7 +35478,7 @@ ${said}` : "";
         text: picked + raised + gateSummary(opened.work, outcome.verdict, outcome.unproven, outcome.evidence.runs) + outcome.standingNotes.map((n) => `
 ${n}`).join("") + outcome.planNotes.map((n) => `
 ${n}`).join("") + outcome.captureLines.map((n) => `
-${n}`).join("") + judgementNote + reviewLine + capturesNote + (outcome.saveRefused ? `
+${n}`).join("") + judgementNote + leadsNote + reviewLine + capturesNote + (outcome.saveRefused ? `
 ${outcome.saveRefused}` : "") + (workNotSaved ? `
 ${workNotSaved}` : ""),
         data: {

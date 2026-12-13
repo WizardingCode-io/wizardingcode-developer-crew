@@ -802,3 +802,10 @@ export function understandSkipped(root: string, env: NodeJS.ProcessEnv, id: stri
   };
   saveWork(paths, work);
 }
+
+/**
+ * The policy file of a test repository that keeps the QA and security leads on every standard item
+ * (ADR 0035, `team.leads: standard`): the tests of the leads' machinery run on such an item.
+ */
+export const LEADS_ON_STANDARD = { team: { leads: "standard" } } as const;
+export const LEADS_POLICY_FILE = { ".crew/policy.json": JSON.stringify(LEADS_ON_STANDARD) };

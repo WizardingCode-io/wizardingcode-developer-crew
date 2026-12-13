@@ -9,6 +9,7 @@ import { loadWork, notProvenLines, saveWork } from "../src/work.ts";
 import {
   cliIo,
   filedLead,
+  LEADS_POLICY_FILE,
   leadAnswerText,
   makeRepo,
   repoPaths,
@@ -34,6 +35,7 @@ const notFiled = (id: string, name: string, by: string): string =>
 /** A standard item with its spec written: the two leads every such item has are seated. */
 async function item() {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });

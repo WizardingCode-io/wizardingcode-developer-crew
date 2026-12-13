@@ -133,6 +133,8 @@ export interface TeamPolicy {
   maxGateRounds: number;
   /** Whether every round past a cap runs as the user's standing grant, each on record (SP7b decision 15, 2026-10-27-007), or waits for `crew continue` (`ask`, the default). */
   continuations: "ask" | "granted";
+  /** When the QA and security leads sit on the standard route (ADR 0035): with a risk area (`risk`, the default) or on every standard item (`standard`). */
+  leads: "risk" | "standard";
 }
 
 /** A judgement gate the item needs, and why: "standard route", "risk area auth", "interface files: a.vue", "policy". */

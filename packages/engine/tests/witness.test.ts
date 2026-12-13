@@ -11,7 +11,15 @@ import { SPEC_LENSES, STAGES } from "../src/spec-review.ts";
 import type { RoleRecord, WorkItem } from "../src/types.ts";
 import { NO_WITNESS_ON_ITEM, recordSpawn } from "../src/witness.ts";
 import { loadWork, saveWork } from "../src/work.ts";
-import { hookContext, leadAnswerText, makeRepo, repoPaths, testEnv, write } from "./helpers.ts";
+import {
+  hookContext,
+  LEADS_POLICY_FILE,
+  leadAnswerText,
+  makeRepo,
+  repoPaths,
+  testEnv,
+  write,
+} from "./helpers.ts";
 
 const PLUGIN = "wizardingcode-developer-crew";
 const ENTRY = fileURLToPath(new URL("../src/crew.ts", import.meta.url));
@@ -32,6 +40,7 @@ const noWitness = (names: string) => `answers with no runtime witness: ${names}`
 /** An item on the route given, its spec written, with the hook's two verbs run through the command as a runtime runs them: the payload on the standard input. */
 async function item(route: "standard" | "full" | "fast" = "standard") {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
     "tests/crew-red.test.sh": "exit 1\n",

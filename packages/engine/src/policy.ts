@@ -61,6 +61,7 @@ export const DEFAULT_TEAM_POLICY: TeamPolicy = {
   maxJudgementRounds: 2,
   maxGateRounds: 2,
   continuations: "ask",
+  leads: "risk",
 };
 
 export const DEFAULT_VERIFY_POLICY: VerifyPolicy = {
@@ -198,6 +199,7 @@ export const SETTABLE_POLICY_KEYS: Record<string, Settable> = {
   "team.maxJudgementRounds": { integer: RANGES.maxJudgementRounds },
   "team.maxGateRounds": { integer: RANGES.maxGateRounds },
   "team.continuations": { values: ["ask", "granted"] },
+  "team.leads": { values: ["risk", "standard"] },
   "verify.send": { values: ["claims", "claims-and-snippets"] },
   "verify.maxClaimsPerItem": { integer: RANGES.maxClaimsPerItem },
   "verify.threshold": { decimal: { min: 0.5, max: 0.99 } },
@@ -551,6 +553,7 @@ function loadTeamPolicy(raw: unknown): TeamPolicy {
       DEFAULT_TEAM_POLICY.maxGateRounds,
     ),
     continuations: t.continuations === "granted" ? "granted" : "ask",
+    leads: t.leads === "standard" ? "standard" : "risk",
   };
 }
 

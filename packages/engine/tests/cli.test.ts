@@ -78,6 +78,8 @@ import {
   filedRuling,
   git,
   hookContext,
+  LEADS_ON_STANDARD,
+  LEADS_POLICY_FILE,
   leadAnswerText,
   registerFiled,
   repoPaths,
@@ -1801,6 +1803,7 @@ test("a gate run that proves an item already in the gate phase delivers it", asy
 
 test("SP2a: an item in specify moves to conclave, and plan asks for conclave.md by name", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -2577,6 +2580,7 @@ test("SP2c AC-5: crew judgement record fills tokens from the engine's role recor
 
 test("SP7a AC-4: crew team prints the seats with their reasons and records them; the gate run and the status carry them; the report has the Team table", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -2810,6 +2814,7 @@ test("SP7a-Task6 AC-1: crew profile set testScoped stores a confirmed scoped tes
 
 test("SP7a-Task5 AC-2: every decision taken or recorded lands in the project's register; crew decisions lists it; crew start counts it; the file is protected", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -2956,6 +2961,7 @@ test("SP7a-Task5 AC-2: every decision taken or recorded lands in the project's r
 
 test("SP7a AC-3: crew validation record parses the lead's file, refuses a lead not seated and a contradiction, caps the rounds, and the plan waits for it", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -4273,7 +4279,9 @@ test("SP7b-T5 AC-2 (validation), 2026-10-27-007 AC-1: under the standing grant t
   const root = makeRepo({
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
-    ".crew/policy.json": JSON.stringify({ team: { continuations: "granted" } }),
+    ".crew/policy.json": JSON.stringify({
+      team: { ...LEADS_ON_STANDARD.team, continuations: "granted" },
+    }),
   });
   const env = testEnv();
   const c = io(root, env);
@@ -4911,6 +4919,7 @@ test("SP3-T1 AC-2 (finding 81): two tdd commands that overlap keep both records;
 
 test("SP3-T1 AC-4 (finding 78): crew validation record reads the last block of a resumed lead's reply file", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -4947,6 +4956,7 @@ test("SP3-T1 AC-4 (finding 78): crew validation record reads the last block of a
 
 test("AC-4 (finding 119; item D): crew validation record refuses a file whose content it already recorded for the same lead, keeps the file's hash on the record, and reads an older record without one as before", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -7584,7 +7594,7 @@ async function specAtValidation(team: Record<string, unknown>) {
   const root = makeRepo({
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
-    ".crew/policy.json": JSON.stringify({ team }),
+    ".crew/policy.json": JSON.stringify({ team: { ...LEADS_ON_STANDARD.team, ...team } }),
   });
   const env = testEnv();
   const c = io(root, env);
@@ -9216,6 +9226,7 @@ test("SP6-T4 AC-3: crew runtime list; install merges the hook configuration, cop
 
 test("SP6-T4 AC-5: crew answer file files a role's answer as the hook does, marked filed by the session, resumes only the record --as names, refuses an unknown role, a missing file, a closed item, a missing record and an item whose runtimes file by hook, never clears a role wait; the judgement, validation and gate-run lines, the report's column and Runtimes line", async () => {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -10374,6 +10385,7 @@ test("AC-4 (item C2b): a hand-edited item refuses crew abandon with the tamper l
 /** A standard item at its spec with QA's round-1 file recorded (item D's rows, finding 132). */
 async function validationItem() {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -11191,6 +11203,7 @@ test("DEBT-AC-11: crew tdd observed without -- refuses naming the form and recor
 /** A standard item in build with its test-first records, the e2e gate skipped: code-quality and test-quality planned. */
 async function seatItem() {
   const root = makeRepo({
+    ...LEADS_POLICY_FILE,
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -14489,6 +14502,19 @@ test("2026-11-12-001 AC-5: crew tdd green with nothing after -- prints its red's
 
 test("2026-11-12-004 AC-9 (finding 209): a task's child on a route with leads replies blocked with the leads owed while they have not validated", async () => {
   const { env, b, ca, cb } = mailRepos(["question", "notice", "change-request", "blocker"]);
+  // ADR 0035: the child is a standard item with leads, which the project's policy keeps.
+  write(
+    b,
+    ".crew/policy.json",
+    JSON.stringify({
+      mail: {
+        workspace: "w",
+        name: "crm",
+        accept: ["question", "notice", "change-request", "blocker"],
+      },
+      ...LEADS_ON_STANDARD,
+    }),
+  );
   await ca.run("detect");
   await cb.run("detect");
   const mid = /sent (M-\S+) /.exec(
@@ -14665,4 +14691,85 @@ test("ADR 0034: crew start opens a clear one-spot feature or refactor with no ri
     const id = (await c.json("status")).data.active as string;
     expect(loadWork(repoPaths(root, c.env), id).work?.route).toBe("fast");
   }
+});
+
+const leadRoles = async (c: ReturnType<typeof io>, id: string): Promise<string[]> =>
+  ((await c.json("team", id)).data.seats as { role: string; kind: string }[])
+    .filter((s) => s.kind === "lead")
+    .map((s) => s.role);
+const standardFeature = JSON.stringify({ ...JSON.parse(answers), work_type: "feature", scope: 1 });
+
+test("ADR 0035: a standard item with no risk area starts with no lead, and its Not proven line asks no lead's validation", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(root);
+  const id = (await c.json("start", "Tidy a", "--answers", standardFeature)).data.id as string;
+  expect((await c.json("status")).data.route).toBe("standard");
+  expect(await leadRoles(c, id)).toEqual([]);
+  expect((await c.run("team", id)).out).not.toContain("lead-");
+  expect((await c.run("status")).out).not.toContain("validation of");
+});
+
+test("ADR 0035 keeps the gate's raise: a standard item whose lines name personal data comes out of the gate run with both leads seated and their validations asked", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/accounts.mjs": "export const accounts = new Map();\n",
+  });
+  const c = io(root);
+  const id = (await c.json("start", "Log the accounts", "--answers", standardFeature)).data
+    .id as string;
+  write(
+    root,
+    "src/accounts.mjs",
+    "export const accounts = new Map();\nexport const log = (a) => console.log(a.email);\n",
+  );
+  const gate = await c.run("gate", "run", id);
+  expect(loadWork(repoPaths(root, c.env), id).work?.riskAreas).toEqual(["personal-data"]);
+  expect(await leadRoles(c, id)).toEqual(["lead-qa", "lead-security"]);
+  for (const lead of ["lead-qa", "lead-security"])
+    for (const what of ["spec", "delivery"])
+      expect(gate.out).toContain(`validation of ${what} by ${lead} (`);
+});
+
+test("ADR 0035: a gate run names the leads seated with no validation on record and says how each is launched; a lead on record is not named", async () => {
+  const how =
+    "one tech-lead launch per lead and per subject, the spec first and the delivery after it, the team and the subject (--what spec, --what delivery) in each prompt; the hook files each answer under the name the record reads (references/conclave.md, The leads' validation)";
+  // Seated by the gate's raise, after the conclave: both leads are named.
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/accounts.mjs": "export const accounts = new Map();\n",
+  });
+  const c = io(root);
+  const id = (await c.json("start", "Log the accounts", "--answers", standardFeature)).data
+    .id as string;
+  write(
+    root,
+    "src/accounts.mjs",
+    "export const accounts = new Map();\nexport const log = (a) => console.log(a.email);\n",
+  );
+  expect((await c.run("gate", "run", id)).out.split("\n")).toContain(
+    `Leads to launch: lead-qa, lead-security: ${how}`,
+  );
+  // The qa lead's spec validation is on record: only the security lead is named.
+  const one = await validationItem();
+  write(one.root, "src/a.ts", "x = 1");
+  expect((await one.c.run("gate", "run", one.id)).out.split("\n")).toContain(
+    `Leads to launch: lead-security: ${how}`,
+  );
+  // Every seated lead on record: no line.
+  const security = `.crew/work/${one.id}/conclave/lead-security.md`;
+  write(one.root, security, `${one.head("security", "spec")}${one.body}`);
+  expect((await one.recorded(security, "spec", "lead-security")).code).toBe(0);
+  expect((await one.c.run("gate", "run", one.id)).out).not.toContain("Leads to launch");
+  // No lead seated: no line.
+  const none = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const cn = io(none);
+  const plain = (await cn.json("start", "Tidy a", "--answers", standardFeature)).data.id as string;
+  write(none, "src/a.ts", "x = 1");
+  expect((await cn.run("gate", "run", plain)).out).not.toContain("Leads to launch");
 });

@@ -541,6 +541,7 @@ import { pagePathRefusal } from "./ui-capture.ts";
 import {
   fileHash,
   leadHeading,
+  leadsToLaunchLine,
   parseValidation,
   replyFile,
   validationHash,
@@ -6791,6 +6792,9 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const judgementNote = pending.length
         ? `${teamNote}\nJudgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt); record each with crew judgement ${opened.work.id} record --ruling <file>${filedBySession ? `\n${filedBySession}` : ""}`
         : "";
+      // How a lead with nothing on record is launched (ADR 0035): the gate's raise seats it late.
+      const leadsLine = leadsToLaunchLine(opened.work);
+      const leadsNote = leadsLine ? `\n${leadsLine}` : "";
       // What the reviewers' patch lacks is said here too, never found out from an empty file
       // (review of SP2b, findings 9 and 10).
       const reviewLine =
@@ -6820,6 +6824,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           // The engine's own capture on a project with no e2e command (finding 224).
           outcome.captureLines.map((n) => `\n${n}`).join("") +
           judgementNote +
+          leadsNote +
           reviewLine +
           capturesNote +
           (outcome.saveRefused ? `\n${outcome.saveRefused}` : "") +

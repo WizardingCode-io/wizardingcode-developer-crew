@@ -316,7 +316,7 @@ test("SP2c: crew policy set writes the scalar mail keys, each value checked, and
   });
   expect(setPolicyValue(paths, "mail.accept", "question")).toEqual({
     refused:
-      "unknown policy key: mail.accept (crew policy set writes attendedDecisions, unattendedDecisions, mail.workspace, mail.name, mail.open, mail.maxConcurrent, mail.maxHops, mail.maxTurns, mail.maxMinutes, mail.maxParties, mail.worktrees, team.template, team.maxExperts, team.maxValidationRounds, team.maxJudgementRounds, team.maxGateRounds, team.continuations, verify.send, verify.maxClaimsPerItem, verify.threshold, verify.asks, unattendedPolicyChanges, riskPathExclusions, actingCommands)",
+      "unknown policy key: mail.accept (crew policy set writes attendedDecisions, unattendedDecisions, mail.workspace, mail.name, mail.open, mail.maxConcurrent, mail.maxHops, mail.maxTurns, mail.maxMinutes, mail.maxParties, mail.worktrees, team.template, team.maxExperts, team.maxValidationRounds, team.maxJudgementRounds, team.maxGateRounds, team.continuations, team.leads, verify.send, verify.maxClaimsPerItem, verify.threshold, verify.asks, unattendedPolicyChanges, riskPathExclusions, actingCommands)",
   });
   // The one list the command changes (finding 120) goes through planListChange, never through the
   // scalar writer: written here, one glob would replace the whole list with a string.
@@ -337,6 +337,7 @@ test("SP7a AC-3: policy.team has its defaults when absent, only tightens when pr
     maxJudgementRounds: 2,
     maxGateRounds: 2,
     continuations: "ask",
+    leads: "risk",
   });
   expect(loadPolicy(paths).policy.team).toEqual(DEFAULT_POLICY.team);
   mkdirSync(paths.crewDir, { recursive: true });
@@ -365,6 +366,7 @@ test("SP7a AC-3: policy.team has its defaults when absent, only tightens when pr
     maxJudgementRounds: 2,
     maxGateRounds: 2,
     continuations: "ask",
+    leads: "risk",
   });
   const fresh = repoPaths(makeRepo(), testEnv());
   expect(setPolicyValue(fresh, "team.maxJudgementRounds", "1")).toEqual({
@@ -462,6 +464,27 @@ test("SP7b-T5 AC-2: team.continuations defaults to ask, reads granted or ask onl
   });
   expect(setPolicyValue(fresh, "team.continuations", "yes")).toHaveProperty("refused");
   expect(loadPolicy(fresh).policy.team.continuations).toBe("granted");
+});
+
+test("ADR 0035: team.leads defaults to risk, reads risk or standard only, and is settable", () => {
+  expect(DEFAULT_POLICY.team.leads).toBe("risk");
+  const root = makeRepo();
+  const paths = repoPaths(root, testEnv());
+  mkdirSync(join(root, ".crew"), { recursive: true });
+  writeFileSync(
+    join(root, ".crew", "policy.json"),
+    JSON.stringify({ team: { leads: "standard" } }),
+  );
+  expect(loadPolicy(paths).policy.team.leads).toBe("standard");
+  writeFileSync(join(root, ".crew", "policy.json"), JSON.stringify({ team: { leads: "always" } }));
+  expect(loadPolicy(paths).policy.team.leads).toBe("risk");
+  const fresh = repoPaths(makeRepo(), testEnv());
+  expect(setPolicyValue(fresh, "team.leads", "standard")).toEqual({
+    key: "team.leads",
+    value: "standard",
+  });
+  expect(setPolicyValue(fresh, "team.leads", "full")).toHaveProperty("refused");
+  expect(loadPolicy(fresh).policy.team.leads).toBe("standard");
 });
 
 test("SP3-T6 AC-4: policy.verify has its defaults when absent, falls back key by key when present, and its keys are settable within their ranges; crew config jev.endpoint and jev.model are validated and read back", () => {

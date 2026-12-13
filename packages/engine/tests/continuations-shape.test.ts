@@ -10,6 +10,7 @@ import { GRANTED_TAIL, item } from "./decision-fixtures.ts";
 import {
   cliIo,
   filedLead,
+  LEADS_ON_STANDARD,
   leadAnswerText,
   makeRepo,
   repoPaths,
@@ -181,7 +182,10 @@ async function atTheCap(policy?: Record<string, unknown>) {
   const root = makeRepo({
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
-    ...(policy ? { ".crew/policy.json": JSON.stringify(policy) } : {}),
+    ".crew/policy.json": JSON.stringify({
+      ...policy,
+      team: { ...LEADS_ON_STANDARD.team, ...(policy?.team as Record<string, unknown>) },
+    }),
   });
   const env = testEnv();
   const run = cliIo(root, env);
@@ -244,6 +248,7 @@ test("2026-11-12-006 AC-2 (finding 241): an entry off the shape grants no round 
 
 test("2026-11-12-006 AC-10: a validation taken with no content check is marked on its record and named under the report's Validations table; a checked one is not", async () => {
   const root = makeRepo({
+    ".crew/policy.json": JSON.stringify(LEADS_ON_STANDARD),
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });
@@ -286,6 +291,7 @@ test("2026-11-12-006 AC-10: a validation taken with no content check is marked o
 
 test("2026-11-12-006 AC-11: the answers-filed-by-the-session line names a lead by its team, and every other role by its agent's name", async () => {
   const root = makeRepo({
+    ".crew/policy.json": JSON.stringify(LEADS_ON_STANDARD),
     "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
     "src/a.ts": "x",
   });

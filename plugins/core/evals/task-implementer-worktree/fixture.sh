@@ -51,16 +51,7 @@ crew phase "$id" next > /dev/null
 crew research "$id" skip-understand --reason "the case is about the plan's tasks" > /dev/null
 crew phase "$id" next > /dev/null
 crew phase "$id" next > /dev/null
-# SP7a: the mandatory leads validate the spec before the plan opens. Each lead's answer is filed as
-# the SubagentStop hook files it (finding 242): the engine records a validation only from a file a
-# tech lead's role record names, so the fixture hands the answer to the hook as the lead's last
-# message, and the hook writes conclave/lead-<team>.md with its record.
-for lead in lead-qa lead-security; do
-  ANSWER="# ${lead#lead-} lead's validation of $id: spec\\nverdict: validated\\n## Returns\\n- none\\n## Notes\\n- the criteria are observable"
-  printf '{"cwd":"%s","session_id":"fixture","agent_id":"%s-1","agent_type":"wizardingcode-developer-crew:tech-lead","last_assistant_message":"%s"}' "$(pwd)" "$lead" "$ANSWER" | crew hook subagent-stop > /dev/null
-  test -f "$item/conclave/$lead.md"
-  crew validation "$id" record --what spec --by "$lead" --file "$item/conclave/$lead.md" > /dev/null
-done
+# ADR 0035: a standard item with no risk area seats no lead, so no validation is recorded here.
 crew phase "$id" next > /dev/null
 cat > "$item/plan.md" <<EOF
 # Plan
