@@ -2317,3 +2317,15 @@ test("2026-12-12-004 AC-1: the README's Requirements say on which operating syst
     "- macOS, for a recorded run: the crew is developed, measured and used on it. The engine holds code for Linux and for Windows, and no run on either is on record; a report from one is a finding ([Testing on another runtime](#runtimes)).",
   );
 });
+
+test("2026-12-13-001 AC-1: the wiki's testing guide says, under its known limits, that every recorded run is on macOS and none on Linux or Windows, and no longer speaks of Windows alone", () => {
+  const guide = readFileSync(
+    fileURLToPath(new URL("../../../docs/wiki/Testing-guide.md", import.meta.url)),
+    "utf8",
+  );
+  const limits = guide.slice(guide.indexOf("## Known limits"));
+  expect(limits).toContain(
+    "- Every recorded run is on macOS. The engine holds code for Linux and for Windows, and no run on either is on record: a report from one is a finding.",
+  );
+  expect(guide).not.toContain("Reports from Windows have not been received");
+});

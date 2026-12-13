@@ -61,7 +61,7 @@ Read what you paste before you send it: a log or a report can quote a line of yo
 ## Known limits at 0.46.1
 
 - The journey (work with nobody present) runs under a launchd agent, on macOS.
-- Reports from Windows have not been received, so nothing is known of it there.
+- Every recorded run is on macOS. The engine holds code for Linux and for Windows, and no run on either is on record: a report from one is a finding.
 - The runtimes other than Claude Code enforce part of the guarantees and request the rest; [Runtimes](Runtimes) has the table.
 - Whether a new site built through the design skills reaches the bar of the references is not yet judged on a real project.
 - The plugin's own eval suite is run with `claude plugin eval`, whose sandbox on macOS keeps one case's tool from the developer folder; that waits for a fix outside this repository.
