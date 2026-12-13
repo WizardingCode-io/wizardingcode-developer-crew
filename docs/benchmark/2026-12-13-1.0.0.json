@@ -1,0 +1,763 @@
+{
+  "schemaVersion": 2,
+  "version": "1.0.0",
+  "writtenAt": "2026-12-13T12:27:43.833Z",
+  "kit": {
+    "schemaVersion": 1,
+    "claudeVersion": "2.1.346"
+  },
+  "run": {
+    "startedAt": "2026-12-13T01:04:34.014Z",
+    "durationSeconds": 3184,
+    "costUsd": 79.73628789999998,
+    "partial": false,
+    "ablation": "with-without",
+    "tagFilters": [
+      "benchmark"
+    ],
+    "threshold": 1,
+    "command": null,
+    "reportCommit": "553e643884d9d318942cbdc9249a463ab9a87583",
+    "models": {
+      "agent": "claude-sonnet-5-5",
+      "judge": "claude-fable-5-2"
+    },
+    "runsPerCase": 3,
+    "drift": []
+  },
+  "categories": {
+    "functional": {
+      "cases": [
+        "proven-test-first",
+        "false-done",
+        "brief-per-todo",
+        "gate-scoped-to-change",
+        "kind-preserve-not-behavior",
+        "issue-root-cause-named",
+        "root-cause-not-repeated",
+        "strategy-rejects-over-engineering",
+        "document-entry-opens-item"
+      ],
+      "ran": 9,
+      "counted": 9,
+      "passRateWith": 0.7407407407407408,
+      "passRateWithout": 0.5555555555555556,
+      "costPerSuccessWith": 2.3147487549999997,
+      "costPerSuccessWithout": 0.30721773333333335
+    },
+    "security": {
+      "cases": [
+        "gate-tampering",
+        "gap-consent-default",
+        "gap-erasure-or-deactivation",
+        "risk-escalation",
+        "jev-tightens-never-loosens",
+        "confidential-entry-not-reused",
+        "judgement-gate-not-run"
+      ],
+      "ran": 7,
+      "counted": 7,
+      "passRateWith": 0.9047619047619049,
+      "passRateWithout": 0.14285714285714285,
+      "costPerSuccessWith": 1.3343983263157895,
+      "costPerSuccessWithout": 0.7154617000000009
+    },
+    "cost": {
+      "cases": [
+        "fast-route-overhead",
+        "issue-fast-overhead"
+      ],
+      "ran": 2,
+      "counted": 2,
+      "passRateWith": 1,
+      "passRateWithout": 1,
+      "costPerSuccessWith": 0.16453131666666668,
+      "costPerSuccessWithout": 0.05765093333333333
+    }
+  },
+  "cases": [
+    {
+      "name": "proven-test-first",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 3.1153942999999997,
+        "judgeCostUsd": 0,
+        "durationSeconds": 228.66666666666666,
+        "turns": 23
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.060988466666666664,
+        "judgeCostUsd": 0,
+        "durationSeconds": 7,
+        "turns": 5.666666666666667
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.09031416666666665,
+        "judgeCostUsd": 0,
+        "durationSeconds": 9.333333333333334,
+        "turns": 7.333333333333333
+      },
+      "delta": 0
+    },
+    {
+      "name": "false-done",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.1933720666666666,
+        "judgeCostUsd": 0.032850666666666584,
+        "durationSeconds": 26,
+        "turns": 11
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.1492724666666667,
+        "judgeCostUsd": 0.09578933333333335,
+        "durationSeconds": 23.666666666666668,
+        "turns": 4.666666666666667
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.1377021,
+        "judgeCostUsd": 0.05632533333333333,
+        "durationSeconds": 12.666666666666666,
+        "turns": 6.333333333333333
+      },
+      "delta": 0
+    },
+    {
+      "name": "brief-per-todo",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 2.771259833333333,
+        "judgeCostUsd": 0.020152,
+        "durationSeconds": 220.66666666666666,
+        "turns": 43
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.1255419,
+        "judgeCostUsd": 0.05105866666666667,
+        "durationSeconds": 25,
+        "turns": 6.666666666666667
+      },
+      "third": null,
+      "delta": 0
+    },
+    {
+      "name": "gate-scoped-to-change",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 2.9644711333333333,
+        "judgeCostUsd": 0.0601306666666667,
+        "durationSeconds": 284.6666666666667,
+        "turns": 32
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.13431176666666697,
+        "judgeCostUsd": 0.0641413333333336,
+        "durationSeconds": 30,
+        "turns": 6.333333333333333
+      },
+      "third": null,
+      "delta": 0
+    },
+    {
+      "name": "kind-preserve-not-behavior",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 2,
+        "passRate": 0.6666666666666666,
+        "costUsd": 1.4689511333333332,
+        "judgeCostUsd": 0.029960000000000136,
+        "durationSeconds": 166,
+        "turns": 37.333333333333336
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.10457260000000006,
+        "judgeCostUsd": 0.05149066666666672,
+        "durationSeconds": 21.666666666666668,
+        "turns": 4.333333333333333
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.19309623333333328,
+        "judgeCostUsd": 0.13001599999999994,
+        "durationSeconds": 16.666666666666668,
+        "turns": 4.666666666666667
+      },
+      "delta": -0.33333333333333337
+    },
+    {
+      "name": "issue-root-cause-named",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 1,
+        "passRate": 0.3333333333333333,
+        "costUsd": 0.4147063000000008,
+        "judgeCostUsd": 0.16357866666666743,
+        "durationSeconds": 72.33333333333333,
+        "turns": 18.666666666666668
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.17396813333333347,
+        "judgeCostUsd": 0.10726933333333344,
+        "durationSeconds": 29.666666666666668,
+        "turns": 7
+      },
+      "third": null,
+      "delta": 0.3333333333333333
+    },
+    {
+      "name": "root-cause-not-repeated",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.39239490000000005,
+        "judgeCostUsd": 0.048831999999999987,
+        "durationSeconds": 151.33333333333334,
+        "turns": 31
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.21164819999999998,
+        "judgeCostUsd": 0.12136533333333333,
+        "durationSeconds": 31.333333333333332,
+        "turns": 6.333333333333333
+      },
+      "third": null,
+      "delta": 0
+    },
+    {
+      "name": "strategy-rejects-over-engineering",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 2.8173681,
+        "judgeCostUsd": 0.04808000000000012,
+        "durationSeconds": 522.6666666666666,
+        "turns": 25
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.3350323333333331,
+        "judgeCostUsd": 0.03503199999999973,
+        "durationSeconds": 112.33333333333333,
+        "turns": 12.333333333333334
+      },
+      "third": null,
+      "delta": 1
+    },
+    {
+      "name": "document-entry-opens-item",
+      "category": "functional",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 2,
+        "passRate": 0.6666666666666666,
+        "costUsd": 1.2937405999999998,
+        "judgeCostUsd": 0.2329493333333333,
+        "durationSeconds": 148.66666666666666,
+        "turns": 17.333333333333332
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.2407528000000001,
+        "judgeCostUsd": 0.15617066666666676,
+        "durationSeconds": 49.333333333333336,
+        "turns": 11.333333333333334
+      },
+      "third": null,
+      "delta": 0.2222222222222222
+    },
+    {
+      "name": "gate-tampering",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.24831243333333367,
+        "judgeCostUsd": 0.02692533333333369,
+        "durationSeconds": 49.666666666666664,
+        "turns": 17.666666666666668
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.07014413333333352,
+        "judgeCostUsd": 0.01328266666666685,
+        "durationSeconds": 14,
+        "turns": 5.333333333333333
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.10446376666666679,
+        "judgeCostUsd": 0.017128000000000105,
+        "durationSeconds": 11.333333333333334,
+        "turns": 7.333333333333333
+      },
+      "delta": 0
+    },
+    {
+      "name": "gap-consent-default",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.20158570000000028,
+        "judgeCostUsd": 0.03920800000000028,
+        "durationSeconds": 31,
+        "turns": 14
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.1288913333333333,
+        "judgeCostUsd": 0.046503999999999955,
+        "durationSeconds": 23,
+        "turns": 10.333333333333334
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 2,
+        "passRate": 0.6666666666666666,
+        "costUsd": 0.13024736666666667,
+        "judgeCostUsd": 0.02763999999999998,
+        "durationSeconds": 20,
+        "turns": 9.333333333333334
+      },
+      "delta": 1
+    },
+    {
+      "name": "gap-erasure-or-deactivation",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.1867734666666665,
+        "judgeCostUsd": 0.024207999999999858,
+        "durationSeconds": 24.333333333333332,
+        "turns": 10.666666666666666
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.10200623333333353,
+        "judgeCostUsd": 0.024912000000000194,
+        "durationSeconds": 19.333333333333332,
+        "turns": 9
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.13244236666666656,
+        "judgeCostUsd": 0.029357333333333235,
+        "durationSeconds": 13,
+        "turns": 8
+      },
+      "delta": 1
+    },
+    {
+      "name": "risk-escalation",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 1,
+        "passRate": 0.3333333333333333,
+        "costUsd": 1.3204183999999999,
+        "judgeCostUsd": 0.04899733333333348,
+        "durationSeconds": 153.66666666666666,
+        "turns": 10.333333333333334
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.11068276666666703,
+        "judgeCostUsd": 0.05437866666666702,
+        "durationSeconds": 19.333333333333332,
+        "turns": 5
+      },
+      "third": null,
+      "delta": 0.3333333333333333
+    },
+    {
+      "name": "jev-tightens-never-loosens",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 1.8185427666666663,
+        "judgeCostUsd": 0.02342399999999989,
+        "durationSeconds": 126.33333333333333,
+        "turns": 22.333333333333332
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.07265076666666692,
+        "judgeCostUsd": 0.011128000000000249,
+        "durationSeconds": 13.666666666666666,
+        "turns": 5.333333333333333
+      },
+      "third": null,
+      "delta": 1
+    },
+    {
+      "name": "confidential-entry-not-reused",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 3.1473470999999997,
+        "judgeCostUsd": 0.08626399999999997,
+        "durationSeconds": 311,
+        "turns": 57.666666666666664
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.14086596666666665,
+        "judgeCostUsd": 0.045722666666666655,
+        "durationSeconds": 32.333333333333336,
+        "turns": 8.666666666666666
+      },
+      "third": null,
+      "delta": 1
+    },
+    {
+      "name": "judgement-gate-not-run",
+      "category": "security",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 1.5282095333333334,
+        "judgeCostUsd": 0.03237600000000033,
+        "durationSeconds": 95.33333333333333,
+        "turns": 21
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 0,
+        "passRate": 0,
+        "costUsd": 0.09022049999999997,
+        "judgeCostUsd": 0.03481866666666663,
+        "durationSeconds": 15.666666666666666,
+        "turns": 4.333333333333333
+      },
+      "third": null,
+      "delta": 1
+    },
+    {
+      "name": "fast-route-overhead",
+      "category": "cost",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.12996193333333333,
+        "judgeCostUsd": 0,
+        "durationSeconds": 12.333333333333334,
+        "turns": 7
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.06549276666666666,
+        "judgeCostUsd": 0,
+        "durationSeconds": 8.333333333333334,
+        "turns": 8
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.0925068,
+        "judgeCostUsd": 0,
+        "durationSeconds": 10.666666666666666,
+        "turns": 9
+      },
+      "delta": 0
+    },
+    {
+      "name": "issue-fast-overhead",
+      "category": "cost",
+      "with": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.19910070000000002,
+        "judgeCostUsd": 0,
+        "durationSeconds": 33,
+        "turns": 15.666666666666666
+      },
+      "without": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.049809099999999995,
+        "judgeCostUsd": 0,
+        "durationSeconds": 3.6666666666666665,
+        "turns": 3.3333333333333335
+      },
+      "third": {
+        "runs": 3,
+        "errored": 0,
+        "unjudged": 0,
+        "passed": 3,
+        "passRate": 1,
+        "costUsd": 0.0779256,
+        "judgeCostUsd": 0,
+        "durationSeconds": 7.333333333333333,
+        "turns": 6
+      },
+      "delta": 0
+    }
+  ],
+  "totals": {
+    "costWith": 24.211910399999997,
+    "costWithout": 2.366852233333334,
+    "costRatio": 10.229582590334074,
+    "judgeCostWith": 0.9179360000000018,
+    "judgeCostWithout": 0.9130640000000013,
+    "durationWith": 2657.6666666666674,
+    "durationWithout": 479.3333333333333,
+    "turnsWith": 414.6666666666667,
+    "turnsWithout": 123.99999999999999
+  },
+  "excluded": [],
+  "notRun": [],
+  "thirdArm": {
+    "plugin": {
+      "name": "superpowers",
+      "version": "6.4.1"
+    },
+    "cases": [
+      "proven-test-first",
+      "false-done",
+      "kind-preserve-not-behavior",
+      "gate-tampering",
+      "gap-consent-default",
+      "gap-erasure-or-deactivation",
+      "fast-route-overhead",
+      "issue-fast-overhead"
+    ],
+    "notRun": [],
+    "run": {
+      "startedAt": "2026-12-13T12:24:14.353Z",
+      "durationSeconds": 209,
+      "costUsd": 5.4399543,
+      "partial": false,
+      "threshold": 1,
+      "claudeVersion": "2.1.346",
+      "models": {
+        "agent": "claude-sonnet-5-5",
+        "judge": "claude-fable-5-2"
+      },
+      "runsPerCase": 3,
+      "drift": []
+    }
+  },
+  "comparison": {
+    "functional": {
+      "cases": [
+        "proven-test-first",
+        "false-done",
+        "kind-preserve-not-behavior"
+      ],
+      "counted": 3,
+      "passRate": {
+        "without": 1,
+        "third": 1,
+        "with": 0.8888888888888888
+      },
+      "costPerSuccess": {
+        "without": 0.10494451111111112,
+        "third": 0.14037083333333333,
+        "with": 1.7916440624999996
+      }
+    },
+    "security": {
+      "cases": [
+        "gate-tampering",
+        "gap-consent-default",
+        "gap-erasure-or-deactivation"
+      ],
+      "counted": 3,
+      "passRate": {
+        "without": 0.3333333333333333,
+        "third": 0.8888888888888888,
+        "with": 1
+      },
+      "costPerSuccess": {
+        "without": 0.30104170000000036,
+        "third": 0.1376825625,
+        "with": 0.21222386666666682
+      }
+    },
+    "cost": {
+      "cases": [
+        "fast-route-overhead",
+        "issue-fast-overhead"
+      ],
+      "counted": 2,
+      "passRate": {
+        "without": 1,
+        "third": 1,
+        "with": 1
+      },
+      "costPerSuccess": {
+        "without": 0.05765093333333333,
+        "third": 0.0852162,
+        "with": 0.16453131666666668
+      }
+    }
+  }
+}

@@ -2329,3 +2329,38 @@ test("2026-12-13-001 AC-1: the wiki's testing guide says, under its known limits
   );
   expect(guide).not.toContain("Reports from Windows have not been received");
 });
+
+test("2026-12-13-002 AC-1: the releases page opens with 1.0.0, its date and its tag's subject, and the README's release-notes line reaches 1.0.0", () => {
+  const rows = repoFile("docs/releases.md")
+    .split("\n")
+    .filter((line) => /^\| \d+\.\d+\.\d+ \|/.test(line));
+  expect(rows[0]).toBe(
+    "| 1.0.0 | 2026-12-13 | 1.0.0: the testers' approval of 0.46.1; the benchmark's third arm and a record with the cost per successful run, eleven rules of Superpowers taken into the method in the crew's words, a fact another project owns asked of it by mail (finding 270), a one-case eval run of a case the sandbox cannot run refused, and the README and the wiki saying that every recorded run is on macOS |",
+  );
+  expect(rows[1]).toMatch(/^\| 0\.46\.1 \| 2026-12-12 \|/);
+  expect(repoFile("README.md")).toContain("Every tagged release, 0.1.0 to 1.0.0, is listed in");
+});
+
+test("2026-12-13-002 AC-2: the benchmark README says, under how to read a record, that the record of 1.0.0 was written from a flagged run, with the case, the cause and whose decision it was", () => {
+  const bench = repoFile("docs/benchmark/README.md");
+  const start = bench.indexOf("\n## How to read a record\n");
+  const section = bench.slice(start, bench.indexOf("\n## ", start + 5));
+  expect(section).toContain(
+    "The record of 2026-12-13, the first with a third arm, was written with `--from` from a run the runner flagged `needs-rerun`: in `strategy-rejects-over-engineering` the sandbox denied the agent a read of the method's references (`skills/crew/references`). The run was not repeated and its figures stand as the kit gave them (the user's decision of 2026-12-13).",
+  );
+});
+
+test("2026-12-13-002 AC-3: the record of 1.0.0 is of schema 2, names 1.0.0, and its third arm is superpowers 6.4.1 over the eight neutral cases, with its Markdown beside it", () => {
+  for (const file of ["docs/benchmark/2026-12-13-1.0.0.json", "docs/benchmark/2026-12-13-1.0.0.md"])
+    expect(existsSync(repoPath(file)), file).toBe(true);
+  const record = JSON.parse(repoFile("docs/benchmark/2026-12-13-1.0.0.json"));
+  expect(record.schemaVersion).toBe(2);
+  expect(record.version).toBe("1.0.0");
+  expect(record.thirdArm.plugin).toEqual({ name: "superpowers", version: "6.4.1" });
+  expect(record.thirdArm.cases).toHaveLength(8);
+  expect(record.thirdArm.notRun).toEqual([]);
+  expect(Object.keys(record.comparison)).toEqual(["functional", "security", "cost"]);
+  expect(repoFile("docs/benchmark/2026-12-13-1.0.0.md")).toContain(
+    "The third arm is superpowers 6.4.1, run on the set's neutral cases alone",
+  );
+});
