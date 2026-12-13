@@ -14773,3 +14773,17 @@ test("ADR 0035: a gate run names the leads seated with no validation on record a
   write(none, "src/a.ts", "x = 1");
   expect((await cn.run("gate", "run", plain)).out).not.toContain("Leads to launch");
 });
+
+test("finding 271 keeps the record: crew validation record takes a lead's file that opens a code fence closed before its end", async () => {
+  const { root, id, head, refused } = await validationItem();
+  const file = `.crew/work/${id}/conclave/lead-security.md`;
+  write(
+    root,
+    file,
+    `\`\`\`\n${head("security", "spec")}verdict: validated\n## Returns\n- none\n\`\`\`\n## Notes\n- outside the fence\n`,
+  );
+  // The helper's name is for its other rows: it runs the command and gives its output.
+  const taken = await refused(file, "spec", "lead-security");
+  expect(taken.code, taken.err).toBe(0);
+  expect(taken.out.split("\n")[0]).toBe("validation of spec by lead-security: validated (round 1)");
+});

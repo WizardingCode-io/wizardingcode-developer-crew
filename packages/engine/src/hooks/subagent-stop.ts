@@ -48,7 +48,10 @@ export function personalityOf(answer: string): Personality | "unknown" | null {
 export function leadAnswer(
   answer: string,
 ): { team: TeamName; what: "spec" | "plan" | "delivery" } | null {
-  const match = new RegExp(LEAD_LINE).exec(unfenced(answer));
+  // A fence that opens the answer and closes before its end is not one `unfenced` removes: the
+  // heading is then the line after the fence's own (finding 271). Only that opening line is
+  // skipped, so a heading quoted deeper in the text names nothing.
+  const match = new RegExp(LEAD_LINE).exec(unfenced(answer).replace(/^```[^\n]*\n/, ""));
   if (!match) return null;
   return { team: match[1] as TeamName, what: match[3] as "spec" | "plan" | "delivery" };
 }

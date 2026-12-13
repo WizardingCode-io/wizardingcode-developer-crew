@@ -24096,7 +24096,7 @@ function personalityOf(answer) {
   return PERSONALITIES.includes(name) ? name : "unknown";
 }
 function leadAnswer(answer) {
-  const match = new RegExp(LEAD_LINE).exec(unfenced(answer));
+  const match = new RegExp(LEAD_LINE).exec(unfenced(answer).replace(/^```[^\n]*\n/, ""));
   if (!match)
     return null;
   return { team: match[1], what: match[3] };

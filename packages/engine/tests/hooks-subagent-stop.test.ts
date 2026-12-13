@@ -2214,3 +2214,60 @@ test(`${GONE} AC-4: finding 261 is closed by this item, with what the gate run s
   );
   expect(gate).toContain("`review: written for other code and removed: ");
 });
+
+/** A tech lead's stops on a full item in conclave, with the folder they are filed in and the lead roles' records. */
+function leadStops() {
+  const { root, ctx, work } = session();
+  work.route = "full";
+  work.phase = "conclave";
+  saveWork(ctx.paths, work);
+  const dir = tempDir("crew-transcript-");
+  const stop = (id: string, answer: string) =>
+    onSubagentStop(ctx, {
+      agent_id: id,
+      agent_type: `${PLUGIN}:tech-lead`,
+      agent_transcript_path: transcript(dir, answer, [[100, 10, 0, 0]]),
+      last_assistant_message: "Done.",
+    });
+  const folder = join(root, ".crew", "work", work.id, "conclave");
+  const filed = () =>
+    (loadEvidence(ctx.paths, work.id).evidence.roles ?? [])
+      .filter((r) => r.agent === "tech-lead")
+      .map((r) => [r.file, r.team]);
+  return { work, stop, folder, filed };
+}
+const leadBody = "verdict: returned\n## Returns\n- R-1 · spec.md:13 · no criterion for the area\n";
+
+test("finding 271: a tech lead's answer that opens a code fence, carries its heading on the next line and closes the fence before its end is filed under the lead's name, with its team on the record", () => {
+  const { work, stop, folder, filed } = leadStops();
+  const answer = `\`\`\`\n# security lead's validation of ${work.id}: spec\n${leadBody}\`\`\`\n## Notes\n- said outside the fence\n`;
+  stop("l1", answer);
+  expect(readFileSync(join(folder, "lead-security.md"), "utf8")).toContain("outside the fence");
+  expect(filed()).toEqual([["conclave/lead-security.md", "security"]]);
+  // The fence's language tag changes nothing.
+  stop(
+    "l2",
+    `\`\`\`markdown\n# qa lead's validation of ${work.id}: spec\n${leadBody}\`\`\`\nmore\n`,
+  );
+  expect(filed()).toEqual([
+    ["conclave/lead-security.md", "security"],
+    ["conclave/lead-qa.md", "qa"],
+  ]);
+});
+
+test("finding 271 keeps the filing of the other shapes: an answer wholly in a fence and one with no fence go under the lead's name, one with no heading or with a heading only deeper in its text goes to a numbered file", () => {
+  const { work, stop, filed } = leadStops();
+  stop("l1", `\`\`\`\n# qa lead's validation of ${work.id}: spec\n${leadBody}\`\`\``);
+  stop("l2", `# security lead's validation of ${work.id}: spec\n${leadBody}`);
+  stop("l3", "A validation with no header the hook can read.\n");
+  stop(
+    "l4",
+    `The other lead wrote:\n\`\`\`\n# etl lead's validation of ${work.id}: spec\n${leadBody}\`\`\`\n`,
+  );
+  expect(filed()).toEqual([
+    ["conclave/lead-qa.md", "qa"],
+    ["conclave/lead-security.md", "security"],
+    ["conclave/tech-lead-1.md", undefined],
+    ["conclave/tech-lead-2.md", undefined],
+  ]);
+});
