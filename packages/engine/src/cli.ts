@@ -439,6 +439,7 @@ import {
   parseStrategy,
   RESEARCH_AND_BASE,
   RESEARCHER_FIRST,
+  STRATEGY_REVIEW_LOST,
   STRATEGY_SECTIONS,
   type StrategyReport,
   strategyHash,
@@ -6335,6 +6336,20 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         return refuse(faults.map((f) => `strategy.md: ${f}`).join("\n"), { faults });
       const hash = strategyHash(text, research);
       const reviewer = plannedCheck.reviewer;
+      // A review of the last checked text that no ruling took is lost with this edit, and the CTO
+      // reads the strategy again: the check says so where the cost is caused (item 2026-12-14-005).
+      const earlier = readJson<{ at?: string; hash?: string }>(
+        join(dir, "review", "strategy", "inputs.json"),
+      );
+      const cto = join(dir, "conclave", "cto.md");
+      const lost =
+        reviewer === "cto" &&
+        typeof earlier?.hash === "string" &&
+        typeof earlier.at === "string" &&
+        earlier.hash !== hash &&
+        opened.work.rounds?.strategyHash !== earlier.hash &&
+        existsSync(cto) &&
+        statSync(cto).mtimeMs >= Date.parse(earlier.at);
       writeProtectedJson(env.paths, join(dir, "review", "strategy", "inputs.json"), {
         at: nowIso(),
         hash,
@@ -6347,11 +6362,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const rows = parsedStrategy.rows.length;
       const next =
         reviewer === "cto"
-          ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge"
+          ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text: an edit between the review and the ruling loses the review"
           : "reviewer judge (standard route): launch the judge as judge of the strategy";
       return ok(
-        `strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}`,
-        { hash, reviewer, claims, rows },
+        `strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}${lost ? `\n${STRATEGY_REVIEW_LOST}` : ""}`,
+        { hash, reviewer, claims, rows, lost },
       );
     }
     case "design":

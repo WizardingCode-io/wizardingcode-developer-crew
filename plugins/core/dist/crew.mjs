@@ -7959,6 +7959,7 @@ function factLines(researcherText) {
   });
   return facts;
 }
+var STRATEGY_REVIEW_LOST = "the CTO's review of the last checked text was never ruled and is lost with this edit: the judge rules the text the CTO read, and the corrections of both follow the ruling in one edit";
 var RESEARCHER_FIRST = "conclave/researcher.md: the researcher's pass comes before the strategy (references/strategy.md)";
 function checkStrategy(text, researcherText, listed = []) {
   const faults = [];
@@ -35105,6 +35106,9 @@ ${originNotes.join(`
 `), { faults });
       const hash = strategyHash(text, research);
       const reviewer = plannedCheck.reviewer;
+      const earlier = readJson(join88(dir, "review", "strategy", "inputs.json"));
+      const cto = join88(dir, "conclave", "cto.md");
+      const lost = reviewer === "cto" && typeof earlier?.hash === "string" && typeof earlier.at === "string" && earlier.hash !== hash && opened.work.rounds?.strategyHash !== earlier.hash && existsSync32(cto) && statSync13(cto).mtimeMs >= Date.parse(earlier.at);
       writeProtectedJson(env.paths, join88(dir, "review", "strategy", "inputs.json"), {
         at: nowIso(),
         hash,
@@ -35115,8 +35119,9 @@ ${originNotes.join(`
       const parsedStrategy = parseStrategy(text);
       const claims = STRATEGY_SECTIONS.reduce((n, s) => n + parsedStrategy.bullets[s].length, 0);
       const rows = parsedStrategy.rows.length;
-      const next = reviewer === "cto" ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge" : "reviewer judge (standard route): launch the judge as judge of the strategy";
-      return ok(`strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}`, { hash, reviewer, claims, rows });
+      const next = reviewer === "cto" ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text: an edit between the review and the ruling loses the review" : "reviewer judge (standard route): launch the judge as judge of the strategy";
+      return ok(`strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}${lost ? `
+${STRATEGY_REVIEW_LOST}` : ""}`, { hash, reviewer, claims, rows, lost });
     }
     case "design":
       return designCommand(env, args, parsed);

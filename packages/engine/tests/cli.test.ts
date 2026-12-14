@@ -7068,7 +7068,7 @@ test("SP8-T3 AC-2, AC-3: on the full route the strategy ruling needs the CTO's r
   const checked = await c.run("strategy", id, "check");
   expect(checked.code, checked.err).toBe(0);
   expect(checked.out).toContain(
-    "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge",
+    "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text",
   );
   const at = Date.parse(
     (
@@ -15136,5 +15136,91 @@ test("item 2026-12-14-001 AC-2: crew judgement record prints the origin after th
   const lines = proven.out.trimEnd().split("\n");
   expect(lines[lines.indexOf(`Proven: ${id}`) + 1]).toBe(
     "  origin (analysis.md): Commit abc1234 added the list with no empty state.; name it in the ending",
+  );
+});
+
+test("item 2026-12-14-005 AC-1: on the full route the strategy check says the judge rules the text the CTO read, and a check on a text changed after an unruled review says that review is lost", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(root);
+  const id = await strategyItem(c, root, { full: true });
+  const NEXT =
+    "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text: an edit between the review and the ruling loses the review";
+  const LOST =
+    "the CTO's review of the last checked text was never ruled and is lost with this edit: the judge rules the text the CTO read, and the corrections of both follow the ruling in one edit";
+  const inputsAt = () =>
+    Date.parse(
+      (
+        JSON.parse(
+          readFileSync(
+            join(root, ".crew", "work", id, "review", "strategy", "inputs.json"),
+            "utf8",
+          ),
+        ) as { at: string }
+      ).at,
+    );
+  const first = await c.run("strategy", id, "check");
+  expect(first.code, first.err).toBe(0);
+  expect(first.out.trim().endsWith(NEXT)).toBe(true);
+  expect(first.out).not.toContain(LOST);
+  // An edit before any review (a mark fixed): no review to lose.
+  write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n`);
+  const again = await c.run("strategy", id, "check");
+  expect(again.out).not.toContain(LOST);
+  const cto = join(root, ".crew", "work", id, "conclave", "cto.md");
+  // A review older than the last check (an earlier round's file) is no review of the checked text.
+  write(root, `.crew/work/${id}/conclave/cto.md`, "# strategy findings for x\nreviewer: cto\n");
+  const staleAt = inputsAt() - 60_000;
+  utimesSync(cto, new Date(staleAt), new Date(staleAt));
+  write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n\n\n\n`);
+  const stale = await c.run("strategy", id, "check");
+  expect(stale.code, stale.err).toBe(0);
+  expect(stale.out).not.toContain(LOST);
+  // The CTO reviews the checked text; the session edits before the judge rules.
+  write(
+    root,
+    `.crew/work/${id}/conclave/cto.md`,
+    "# strategy findings for x\nreviewer: cto\n\n## Findings\n- F-1\n",
+  );
+  const reviewedAt = inputsAt() + 1_000;
+  utimesSync(cto, new Date(reviewedAt), new Date(reviewedAt));
+  write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n\n`);
+  const lost = await c.run("strategy", id, "check");
+  expect(lost.code, lost.err).toBe(0);
+  expect(lost.out.trim().split("\n")).toEqual([expect.stringContaining(NEXT), LOST]);
+  // The same text checked again: the review already lost is not said twice.
+  expect((await c.run("strategy", id, "check")).out).not.toContain(LOST);
+  // A review that was ruled is not lost: review, ruling, then the correction.
+  const at = inputsAt() + 1_000;
+  utimesSync(cto, new Date(at), new Date(at));
+  const file = join(root, "ruling.json");
+  writeFileSync(file, strategyRuling("cto"));
+  const ruled = await c.run("judgement", id, "record", "--ruling", judgeFiled(c, id, file));
+  expect(ruled.code, ruled.err).toBe(0);
+  write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n\n\n`);
+  const corrected = await c.run("strategy", id, "check");
+  expect(corrected.code, corrected.err).toBe(0);
+  expect(corrected.out).not.toContain(LOST);
+  // The standard route seats no CTO: its line is as it was.
+  const other = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const s = io(other);
+  const standard = await strategyItem(s, other);
+  expect((await s.run("strategy", standard, "check")).out.trim()).toEndWith(
+    "reviewer judge (standard route): launch the judge as judge of the strategy",
+  );
+});
+
+test("item 2026-12-14-005 AC-2: the strategy page says the order: the review, the ruling on the same text, then the corrections of both in one edit", () => {
+  const page = readFileSync(
+    join(import.meta.dir, "..", "..", "..", "plugins/core/skills/crew/references/strategy.md"),
+    "utf8",
+  );
+  expect(page).toContain(
+    "Between the CTO's review and the judge's ruling the strategy is not edited: the judge rules the text the CTO read, and the corrections of both are made in one edit after the ruling, which is the second round.",
   );
 });

@@ -87,6 +87,10 @@ export function factLines(researcherText: string): Set<number> {
   return facts;
 }
 
+/** Said by the check when an edit follows a CTO review that no ruling took (item 2026-12-14-005). */
+export const STRATEGY_REVIEW_LOST =
+  "the CTO's review of the last checked text was never ruled and is lost with this edit: the judge rules the text the CTO read, and the corrections of both follow the ruling in one edit";
+
 export const RESEARCHER_FIRST =
   "conclave/researcher.md: the researcher's pass comes before the strategy (references/strategy.md)";
 
