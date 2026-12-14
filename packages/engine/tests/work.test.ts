@@ -241,7 +241,7 @@ test("guards: an agent's approval or skip counts only when the policy says so", 
   };
   approve(work, "spec", { by: "agent", mode: "auto" });
   expect(guardFor(work, "build", ready)).toEqual([
-    'the user\'s approval of the spec: recorded by the agent in auto mode and not counted (a person runs crew approve <id> spec, or policy.json sets unattendedDecisions to "count")',
+    "the user's approval of the spec: recorded by the agent in auto mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to \"count\")",
   ]);
   const counting: GuardContext = {
     ...ready,

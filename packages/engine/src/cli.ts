@@ -581,6 +581,7 @@ import {
   addSkip,
   adoptRecord,
   advancePhase,
+  analysisOrigin,
   answerDecision,
   applyChangedFields,
   applyClassification,
@@ -3411,6 +3412,17 @@ function knowledgeLine(env: Env, work: WorkItem): string | null {
   return `  knowledge: ${record.listed.length} listed (${marked} marked)`;
 }
 
+/**
+ * The line after an issue's Proven (item 2026-12-14-001): the origin its analysis names, so the
+ * ending the session writes from the verdict carries where the defect came from. Null for another
+ * kind, and for an analysis whose Origin is empty or none.
+ */
+function originLine(paths: CrewPaths, work: WorkItem): string | null {
+  if (kindOfItem(work) !== "issue") return null;
+  const origin = analysisOrigin(readText(join(workDir(paths, work.id), "analysis.md")) ?? "");
+  return origin ? `  origin (analysis.md): ${origin}; name it in the ending` : null;
+}
+
 function gateSummary(
   work: WorkItem,
   verdict: string,
@@ -3423,6 +3435,8 @@ function gateSummary(
     durationMs: number;
     reason?: string;
   }[],
+  /** The origin line of a proven issue, where the caller prints the verdict of a gate run. */
+  origin: string | null = null,
 ): string {
   // A failing gate says why on its line, as the todo gate does (2026-10-30-001): the session reads it without the report.
   const lines = runs.map(
@@ -3430,6 +3444,7 @@ function gateSummary(
       `  ${r.gate} (${r.target}${r.stack ? `, ${r.stack}` : ""}): ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s${r.status === "fail" && r.reason ? ` (${r.reason})` : ""}`,
   );
   lines.push(verdict === "proven" ? `Proven: ${work.id}` : `Not proven: ${unproven.join("; ")}`);
+  if (verdict === "proven" && origin) lines.push(origin);
   return lines.join("\n");
 }
 
@@ -6876,7 +6891,13 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         text:
           picked +
           raised +
-          gateSummary(opened.work, outcome.verdict, outcome.unproven, outcome.evidence.runs) +
+          gateSummary(
+            opened.work,
+            outcome.verdict,
+            outcome.unproven,
+            outcome.evidence.runs,
+            originLine(env.paths, opened.work),
+          ) +
           // Why the project's standing e2e skip no longer holds, said where the gate run is read (finding 223).
           outcome.standingNotes.map((n) => `\n${n}`).join("") +
           // An audit the standard route left out of the plan, said where the gate run is read.
@@ -7074,6 +7095,8 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           ? `Proven: ${opened.work.id}`
           : `Not proven: ${result.unproven.join("; ")}`,
       );
+      const issueOrigin = result.verdict === "proven" ? originLine(env.paths, opened.work) : null;
+      if (issueOrigin) lines.push(issueOrigin);
       // The answers the session filed, said with the verdict (SP6 Task 4, decision 10).
       lines.push(...filedLines(result.evidence.roles ?? []));
       if (jevWait) lines.push(jevWait);

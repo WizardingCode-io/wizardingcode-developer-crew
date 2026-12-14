@@ -473,7 +473,7 @@ test("SP3-T7 AC-1 (finding 92): the page names the request's source on every rou
   expect(skill).toMatch(
     /\| Receive \|[^\n]*a ticket or a document[^\n]*`references\/receive\.md`[^\n]*every route/,
   );
-  expect(skill).toContain("[--source '<json>']");
+  expect(skill).toContain("[--source <doc>\\|'<json>']");
   // The fast-route section alone (finding 96): the match stops at the next heading.
   const fast = skill.slice(
     skill.indexOf("## The fast route"),

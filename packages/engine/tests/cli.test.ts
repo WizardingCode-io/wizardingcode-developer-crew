@@ -28,7 +28,13 @@ import { ROUTE_QUESTIONS } from "../src/classify.ts";
 import { type CliIo, main } from "../src/cli.ts";
 import { appendDecision, listDecisions } from "../src/decisions.ts";
 import { envRecordPath } from "../src/environment.ts";
-import { emptyEvidence, loadEvidence, renderReport, saveEvidence } from "../src/evidence.ts";
+import {
+  countedNote,
+  emptyEvidence,
+  loadEvidence,
+  renderReport,
+  saveEvidence,
+} from "../src/evidence.ts";
 import { jsonText, nowIso, writeJson } from "../src/fs.ts";
 import { onSessionStart } from "../src/hooks/session-start.ts";
 import { readReviewInputs } from "../src/judgement.ts";
@@ -57,6 +63,7 @@ import {
   type RuntimeName,
   removeRuntime,
 } from "../src/runtimes.ts";
+import { parseSource } from "../src/source.ts";
 import { SPEC_LENSES } from "../src/spec-review.ts";
 import { loadState, recordWorking, updateState } from "../src/state.ts";
 import * as store from "../src/store.ts";
@@ -14947,4 +14954,190 @@ test("item 2026-12-13-008 AC-4: the skill page and the specify, build and analys
       "The engine records the before itself when the criterion is created",
     );
   expect(page("references/build.md")).toContain("`--no-baseline`");
+});
+
+test("item 2026-12-14-001 AC-1: a decision that does not count says it counts at a person's word relayed by the session, never that a person runs a command", () => {
+  const note = countedNote(DEFAULT_POLICY, { by: "agent", mode: "dontAsk" });
+  expect(note).toBe(
+    ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to \"count\")",
+  );
+  expect(countedNote(DEFAULT_POLICY, { by: "validator", mode: "dontAsk" })).toEndWith(
+    'or with policy.json\'s unattendedDecisions set to "validator")',
+  );
+  const engine = (rel: string) =>
+    readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), "utf8");
+  for (const rel of ["evidence.ts", "work.ts"])
+    expect(engine(rel), rel).not.toContain("a person runs");
+  expect(engine("work.ts")).toContain(
+    "recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to",
+  );
+});
+
+test("item 2026-12-14-001 AC-2: a proven issue's verdict is followed by the origin its analysis names, on one line and cut at 300 characters; a feature's verdict and a verdict that is not proven print none", async () => {
+  const files = {
+    "package.json": JSON.stringify({ scripts: { test: "sh t.sh" } }),
+    "t.sh": "exit 1\n",
+    "src/a.ts": "x",
+  };
+  const fix = JSON.stringify({ ...JSON.parse(answers), work_type: "fix" });
+  const root = makeRepo(files);
+  const c = io(root);
+  const started = await c.json(
+    "start",
+    "Cart total ignores the discount",
+    "--answers",
+    fix,
+    "--criterion",
+    "the total subtracts the discount",
+    "--preserve",
+    "the rest stays green",
+    "--no-baseline",
+  );
+  const id = started.data.id as string;
+  const long = "the listing was never made to skip them ".repeat(12).trim();
+  write(
+    root,
+    `.crew/work/${id}/analysis.md`,
+    `# Analysis\n\n## Origin\nCommit abc1234 (item 2026-10-18-004) added the discount\nand left the total unchanged;\n${long}\n\n## Cause\nthe discount is read after the total\n\n## Blast radius\none function\n`,
+  );
+  expect((await c.run("analyse", id, "--paths", "src/a.ts")).code).toBe(0);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("build");
+  const green = ["--", "sh", "tests/crew-green.test.sh"];
+  expect((await c.run("tdd", "before", id, "AC-2", ...green)).code).toBe(0);
+  expect((await c.run("tdd", "red", id, "AC-1")).code).toBe(0);
+  // Not proven yet: no origin line.
+  const early = await c.run("gate", "run", id);
+  expect(early.out).toContain("Not proven: ");
+  expect(early.out).not.toContain("origin (analysis.md)");
+  write(root, "t.sh", "exit 0\n");
+  write(root, "src/a.ts", "fixed");
+  expect((await c.run("tdd", "green", id, "AC-1")).code).toBe(0);
+  expect((await c.run("tdd", "after", id, "AC-2", ...green)).code).toBe(0);
+  const proven = await c.run("gate", "run", id);
+  expect(proven.code, proven.err).toBe(0);
+  const lines = proven.out.trimEnd().split("\n");
+  const at = lines.indexOf(`Proven: ${id}`);
+  expect(at).toBeGreaterThan(-1);
+  const whole = `Commit abc1234 (item 2026-10-18-004) added the discount and left the total unchanged; ${long}`;
+  expect(lines[at + 1]).toBe(
+    `  origin (analysis.md): ${whole.slice(0, 300)}…; name it in the ending`,
+  );
+  // A feature proven the same way prints no origin line.
+  const other = makeRepo(files);
+  const f = io(other);
+  const fid = (
+    await f.json("start", "Add a total", "--answers", answers, "--criterion", "the total is shown")
+  ).data.id as string;
+  expect((await f.run("tdd", "red", fid, "AC-1")).code).toBe(0);
+  write(other, "t.sh", "exit 0\n");
+  write(other, "src/a.ts", "added");
+  expect((await f.run("tdd", "green", fid, "AC-1")).code).toBe(0);
+  const feature = await f.run("gate", "run", fid);
+  expect(feature.out).toContain(`Proven: ${fid}`);
+  expect(feature.out).not.toContain("origin (analysis.md)");
+});
+
+test("item 2026-12-14-001 AC-3: crew start --source <path> takes a document's path as the JSON form does, with the same refusals; the skill page's Receive row names the form", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+    "docs/requests/newsletter.md": "# Newsletter\n\nAccounts gain a newsletter flag.\n",
+    "docs/requests/empty.md": "\n",
+  });
+  const c = io(root);
+  const started = await c.run(
+    "start",
+    "Newsletter flag on accounts",
+    "--answers",
+    answers,
+    "--criterion",
+    "the flag is stored",
+    "--source",
+    "docs/requests/newsletter.md",
+  );
+  expect(started.code, started.err).toBe(0);
+  expect(started.out).toContain("  source: document docs/requests/newsletter.md");
+  const id = /^started (\S+)/m.exec(started.out)?.[1] as string;
+  expect(readFileSync(join(root, ".crew", "work", id, "brief.md"), "utf8")).toContain(
+    "Accounts gain a newsletter flag.",
+  );
+  const byPath = (path: string) => parseSource(path, root);
+  const byJson = (path: string) =>
+    parseSource(JSON.stringify({ channel: "document", documentPath: path }), root);
+  expect(byPath("docs/requests/newsletter.md")).toEqual(byJson("docs/requests/newsletter.md"));
+  for (const bad of [
+    "docs/requests/none.md",
+    "/etc/hosts",
+    "../outside.md",
+    "docs/requests/empty.md",
+  ]) {
+    expect("refused" in byPath(bad), bad).toBe(true);
+    expect(byPath(bad), bad).toEqual(byJson(bad));
+  }
+  // A JSON value that is no object keeps its refusal.
+  expect(parseSource("{", root)).toEqual({ refused: "source: a JSON object" });
+  const page = readFileSync(
+    fileURLToPath(new URL("../../../plugins/core/skills/crew/SKILL.md", import.meta.url)),
+    "utf8",
+  );
+  expect(page).toContain("[--source <doc>\\|'<json>']");
+});
+
+test("item 2026-12-14-001 AC-2: crew judgement record prints the origin after the Proven of an issue, and none after a ruling that leaves it not proven", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/App.vue": "<template/>",
+  });
+  const c = io(root);
+  const fix = JSON.stringify({ ...JSON.parse(answers), work_type: "fix" });
+  const id = (
+    await c.json(
+      "start",
+      "The empty state shows nothing",
+      "--answers",
+      fix,
+      "--criterion",
+      "the empty state says so",
+      "--preserve",
+      "the rest stays green",
+    )
+  ).data.id as string;
+  write(
+    root,
+    `.crew/work/${id}/analysis.md`,
+    "## Origin\nCommit abc1234 added the list\nwith no empty state.\n\n## Cause\nno branch for an empty list\n\n## Blast radius\nnone\n",
+  );
+  expect((await c.run("analyse", id, "--paths", "src/App.vue")).code).toBe(0);
+  expect((await c.json("phase", id, "next")).data.phase).toBe("build");
+  expect((await c.run("tdd", "red", id, "AC-1", "--", RED)).code).toBe(0);
+  write(root, "src/App.vue", "<template>empty</template>");
+  expect((await c.run("tdd", "green", id, "AC-1", "--", GREEN)).code).toBe(0);
+  expect((await c.run("tdd", "after", id, "AC-2")).code).toBe(0);
+  await c.run("skip", id, "gate:e2e", "--reason", "no environment in the fixture");
+  const gate = await c.run("gate", "run", id);
+  expect(gate.out).toContain("Not proven: judgement gate ui-ux not run");
+  expect(gate.out).not.toContain("origin (analysis.md)");
+  const file = join(root, ".crew", "work", id, "review", "ruling.json");
+  const ruling = (verdict: string, findings: unknown[]) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        rulings: [
+          { gate: "ui-ux", verdict, reviewer: "ui-ux", judge: "judge", tokens: 1, findings },
+        ],
+      }),
+    );
+  ruling("not-proven", [
+    { file: "src/App.vue", line: 1, text: "no empty-state copy", severity: "defect" },
+  ]);
+  const not = await c.run("judgement", id, "record", "--ruling", judgeFiled(c, id, file));
+  expect(not.out + not.err).toContain("Not proven: ");
+  expect(not.out + not.err).not.toContain("origin (analysis.md)");
+  ruling("proven", []);
+  const proven = await c.run("judgement", id, "record", "--ruling", judgeFiled(c, id, file));
+  expect(proven.code, proven.err).toBe(0);
+  const lines = proven.out.trimEnd().split("\n");
+  expect(lines[lines.indexOf(`Proven: ${id}`) + 1]).toBe(
+    "  origin (analysis.md): Commit abc1234 added the list with no empty state.; name it in the ending",
+  );
 });

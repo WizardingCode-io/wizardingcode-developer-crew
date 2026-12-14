@@ -7593,9 +7593,10 @@ function confinedDocument(root, documentPath) {
   return { file: real };
 }
 function parseSource(raw, root) {
+  const text = /^[^\s{[]\S*$/.test(raw.trim()) ? JSON.stringify({ channel: "document", documentPath: raw.trim() }) : raw;
   let value;
   try {
-    value = JSON.parse(raw);
+    value = JSON.parse(text);
   } catch {
     return { refused: "source: a JSON object" };
   }
@@ -9293,6 +9294,12 @@ function sectionBodies(text, heading) {
   }
   return bodies;
 }
+function analysisOrigin(text) {
+  const body = sectionBodies(text, "Origin").map((b) => b.replace(/\s+/g, " ").trim()).find((b) => b.length > 0 && !/^none\.?$/i.test(b));
+  if (!body)
+    return null;
+  return body.length > 300 ? `${body.slice(0, 300)}…` : body;
+}
 function hasSection(text, heading) {
   return sectionBodies(text, heading).some((body) => body.length > 0);
 }
@@ -9328,7 +9335,7 @@ function routeDocuments(work, ctx) {
     const approvals = work.approvals.filter((a) => a.what === "spec");
     if (!approvals.some((a) => decisionCounts(ctx.policy, a))) {
       const uncounted = approvals.find((a) => a.by && a.by !== "user");
-      missing.push(uncounted ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (a person runs crew approve <id> spec, or policy.json sets unattendedDecisions to "${uncounted.by === "validator" ? "validator" : "count"}")` : "the user's approval of the spec (crew approve <id> spec)");
+      missing.push(uncounted ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to "${uncounted.by === "validator" ? "validator" : "count"}")` : "the user's approval of the spec (crew approve <id> spec)");
     }
     if (!ctx.planExists)
       missing.push("plan.md in the work folder");
@@ -19931,7 +19938,7 @@ function countedNote(policy, decision) {
   if (decisionCounts(policy, decision))
     return ": counted by policy";
   const word = decision.by === "validator" ? "validator" : "count";
-  return `: not counted, the policy waits for a person (a person runs the same command, or policy.json sets unattendedDecisions to "${word}")`;
+  return `: not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to "${word}")`;
 }
 function emptyEvidence() {
   return {
@@ -32814,9 +32821,17 @@ function knowledgeLine2(env, work) {
   const marked = record.listed.filter((id) => entries.find((e) => e.id === id)?.confidential !== false).length;
   return `  knowledge: ${record.listed.length} listed (${marked} marked)`;
 }
-function gateSummary(work, verdict, unproven, runs) {
+function originLine(paths, work) {
+  if (kindOfItem(work) !== "issue")
+    return null;
+  const origin = analysisOrigin(readText(join88(workDir(paths, work.id), "analysis.md")) ?? "");
+  return origin ? `  origin (analysis.md): ${origin}; name it in the ending` : null;
+}
+function gateSummary(work, verdict, unproven, runs, origin = null) {
   const lines = runs.map((r) => `  ${r.gate} (${r.target}${r.stack ? `, ${r.stack}` : ""}): ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s${r.status === "fail" && r.reason ? ` (${r.reason})` : ""}`);
   lines.push(verdict === "proven" ? `Proven: ${work.id}` : `Not proven: ${unproven.join("; ")}`);
+  if (verdict === "proven" && origin)
+    lines.push(origin);
   return lines.join(`
 `);
 }
@@ -35509,7 +35524,7 @@ ${said}` : "";
       return {
         code: outcome.verdict === "proven" ? 0 : 1,
         stdout: true,
-        text: picked + raised + gateSummary(opened.work, outcome.verdict, outcome.unproven, outcome.evidence.runs) + outcome.standingNotes.map((n) => `
+        text: picked + raised + gateSummary(opened.work, outcome.verdict, outcome.unproven, outcome.evidence.runs, originLine(env.paths, opened.work)) + outcome.standingNotes.map((n) => `
 ${n}`).join("") + outcome.planNotes.map((n) => `
 ${n}`).join("") + outcome.captureLines.map((n) => `
 ${n}`).join("") + judgementNote + leadsNote + reviewLine + capturesNote + (outcome.saveRefused ? `
@@ -35609,6 +35624,9 @@ ${workNotSaved}` : ""),
         return [`  ${r.gate}: ${verdictWord(r.verdict)}${detail}`, ...capture, ...markLines(r)];
       });
       lines.push(result.verdict === "proven" ? `Proven: ${opened.work.id}` : `Not proven: ${result.unproven.join("; ")}`);
+      const issueOrigin = result.verdict === "proven" ? originLine(env.paths, opened.work) : null;
+      if (issueOrigin)
+        lines.push(issueOrigin);
       lines.push(...filedLines(result.evidence.roles ?? []));
       if (jevWait)
         lines.push(jevWait);

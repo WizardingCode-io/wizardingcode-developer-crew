@@ -48,9 +48,15 @@ export function confinedDocument(
 
 /** The `--source` flag's value, validated before anything is created; each refusal names the key. */
 export function parseSource(raw: string, root: string): Source | { refused: string } {
+  // A path stands for a document (item 2026-12-14-001): the form a session can write without the
+  // page that holds the JSON's keys. One word only: a value with a space in it is a JSON that
+  // went wrong, and is refused as one; a path with a space takes the JSON form.
+  const text = /^[^\s{[]\S*$/.test(raw.trim())
+    ? JSON.stringify({ channel: "document", documentPath: raw.trim() })
+    : raw;
   let value: unknown;
   try {
-    value = JSON.parse(raw);
+    value = JSON.parse(text);
   } catch {
     return { refused: "source: a JSON object" };
   }

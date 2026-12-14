@@ -794,6 +794,15 @@ function sectionBodies(text: string, heading: string): string[] {
   return bodies;
 }
 
+/** The Origin an issue's analysis names, on one line and cut at 300 characters; null when the section is empty or says none. */
+export function analysisOrigin(text: string): string | null {
+  const body = sectionBodies(text, "Origin")
+    .map((b) => b.replace(/\s+/g, " ").trim())
+    .find((b) => b.length > 0 && !/^none\.?$/i.test(b));
+  if (!body) return null;
+  return body.length > 300 ? `${body.slice(0, 300)}…` : body;
+}
+
 function hasSection(text: string, heading: string): boolean {
   return sectionBodies(text, heading).some((body) => body.length > 0);
 }
@@ -880,7 +889,7 @@ function routeDocuments(work: WorkItem, ctx: GuardContext): string[] {
       const uncounted = approvals.find((a) => a.by && a.by !== "user");
       missing.push(
         uncounted
-          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (a person runs crew approve <id> spec, or policy.json sets unattendedDecisions to "${uncounted.by === "validator" ? "validator" : "count"}")`
+          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to "${uncounted.by === "validator" ? "validator" : "count"}")`
           : "the user's approval of the spec (crew approve <id> spec)",
       );
     }

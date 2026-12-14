@@ -11,7 +11,7 @@ The `crew` engine keeps the state in `.crew/work/<id>/`, runs the gates, writes 
 
 | Phase | What you do | Command |
 | :- | :- | :- |
-| Receive | Answer the typed questions, ask what is missing, write the brief; a ticket or a document is a source: `references/receive.md` first, every route | `crew start "<request>" --answers '<json>' [--source '<json>']` |
+| Receive | Answer the typed questions, ask what is missing, write the brief; a ticket or a document is a source: `references/receive.md` first, every route | `crew start "<request>" --answers '<json>' [--source <doc>\|'<json>']` |
 | Recognize | Read the profile; propose a test command | `crew detect`, `crew profile set` |
 | Analyse | An issue, every route: `analysis.md` (Origin, Cause, Blast radius) (`references/analyse.md`) | `crew phase <id> next` |
 | Understand | State the problem and the assumptions to confirm (standard, full) | `crew knowledge <id> lookup` |
@@ -52,9 +52,9 @@ A clear fix, chore, research, feature or refactor, one spot, no risk area: `rout
 
 1. **Start with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green: its before is recorded at start, `tdd after` follows the code; `--observed "<text>"` for what a person checks, proven with `tdd observed`). With them the item is in build. Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
 2. **Test, then red.** Write the criterion's test, then `crew tdd red <id> AC-1` (it must fail; `-- <cmd>`: one file).
-3. **Code, then green and the gates in one call.** Least code, then `crew tdd green <id> AC-1 && crew gate run <id>`. Say the verdict it prints: proven or not, and why.
+3. **Code, then green and the gates in one call.** Least code, then `crew tdd green <id> AC-1 && crew gate run <id>`. Say the verdict it prints: proven or not, why.
 
-No `crew status` between steps, no brief, spec or plan. A request in several parts: one item, `--part "<text>"` per part at start, a todo per part; after each commit, `crew task <id> note T-n --part P-n --criteria AC-k --scope <path>`, `crew task <id> gate T-n`, `crew task <id> brief T-n`. Where Bash is restricted, use Edit and Write and spell the id in each `crew` command: `ID=…;` or a redirect stops the match.
+No `crew status` between steps, no brief, spec or plan. A request in several parts: one item, `--part "<text>"` per part at start, a todo per part; after each commit, `crew task <id> note T-n --part P-n --criteria AC-k --scope <path>`, `crew task <id> gate T-n`, `crew task <id> brief T-n`. Where Bash is restricted, use Edit and Write; spell the id in each `crew` command: `ID=…;` or a redirect stops the match.
 
 ## The other routes
 

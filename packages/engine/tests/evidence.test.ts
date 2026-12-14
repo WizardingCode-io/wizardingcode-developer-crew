@@ -381,7 +381,7 @@ test("the report says who took each decision, in which mode, and whether it coun
   );
   expect(
     waiting.match(
-      /\): not counted, the policy waits for a person \(a person runs the same command, or policy\.json sets unattendedDecisions to "count"\)/g,
+      /\): not counted, the policy waits for a person \(it counts at a person's word, which the session passes on with the same command, or with policy\.json's unattendedDecisions set to "count"\)/g,
     ),
   ).toHaveLength(2);
   expect(waiting).not.toContain("counted by policy");
@@ -580,7 +580,7 @@ test("SP2a: the report names the validator's approval and whether the policy cou
   const waiting = renderReport(work, evidence, DEFAULT_POLICY);
   expect(waiting).toContain("- spec approved by the validator (rule: complete-gap-round) (");
   expect(waiting).toContain(
-    '): not counted, the policy waits for a person (a person runs the same command, or policy.json sets unattendedDecisions to "validator")',
+    "): not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to \"validator\")",
   );
   expect(
     renderReport(work, evidence, { ...DEFAULT_POLICY, unattendedDecisions: "validator" }),
@@ -1576,12 +1576,12 @@ test("F179 AC-1, AC-5: the Test-first cell says a preserve pair's counts, counts
 
 test("SP9-T13 AC-19 (finding 195): an uncounted decision's note names how it counts, the validator's with its own policy word; a counted or a person's decision is unchanged", () => {
   expect(countedNote(DEFAULT_POLICY, { by: "agent", mode: "dontAsk" })).toBe(
-    ': not counted, the policy waits for a person (a person runs the same command, or policy.json sets unattendedDecisions to "count")',
+    ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to \"count\")",
   );
   expect(
     countedNote(DEFAULT_POLICY, { by: "validator", mode: "dontAsk", rule: "stated-default" }),
   ).toBe(
-    ': not counted, the policy waits for a person (a person runs the same command, or policy.json sets unattendedDecisions to "validator")',
+    ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to \"validator\")",
   );
   expect(
     countedNote(
