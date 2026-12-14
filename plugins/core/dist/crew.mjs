@@ -30988,7 +30988,8 @@ var KNOWN_FLAGS = {
     "origin",
     "priority",
     "source",
-    "reason"
+    "reason",
+    "no-baseline"
   ],
   classify: ["answers"],
   kind: ["reason"],
@@ -31011,7 +31012,7 @@ var KNOWN_FLAGS = {
     "sector"
   ],
   audit: ["only"],
-  criteria: ["kind", "contract", "by", "screen"],
+  criteria: ["kind", "contract", "by", "screen", "no-baseline"],
   decision: ["default", "supersedes"],
   debate: ["reason", "tokens"],
   decide: ["mode", "validator"],
@@ -32574,6 +32575,21 @@ function supersedeCommand(env, opened, parsed, args) {
     by: "the agent"
   });
   return ok(`${outcome.criterion.id} superseded by ${by}`, { criterion: outcome.criterion });
+}
+async function baselineAtCreation(env, parsed, work, created) {
+  if (parsed.flags["no-baseline"] !== undefined)
+    return "";
+  const lines = [];
+  for (const criterion of created.filter((c) => c.kind === "preserve")) {
+    const { evidence } = loadEvidence(env.paths, work.id);
+    const outcome = await withRunning(env.paths, work.id, env.session, `crew tdd before ${work.id} ${criterion.id}`, () => recordTdd(env.paths, work, evidence, env.profile, criterion.id, "before"));
+    const saved = outcome.ok ? updateEvidence(env.paths, work.id, outcome.apply) : null;
+    const why = !outcome.ok ? outcome.message : saved && ("refused" in saved) ? saved.refused : null;
+    lines.push(why === null ? `
+  ${outcome.message}` : `
+  ${criterion.id}: no baseline recorded (${why}); before the first edit: crew tdd before ${work.id} ${criterion.id} [-- <cmd>]`);
+  }
+  return lines.join("");
 }
 async function tddCommand(env, parsed, args, say) {
   const [step, id, criterion] = args;
@@ -34716,7 +34732,8 @@ async function dispatch(parsed, io) {
       const registered = decisionsCount(env.paths);
       const registerLine = registered ? `
   decision register: ${registered} entr${registered === 1 ? "y" : "ies"} (crew decisions)` : "";
-      return ok(`${warning}${sharedWarning}${inheritedWarning}${provenNote}started ${work.id} (route ${work.route}: ${work.routeReasons.join("; ")})${kindLine}${sourceLines}${triageLine}${jevLine}${lines}${teamLine}${registerLine}${originNotes.length ? `
+      const baselines = await baselineAtCreation(env, parsed, work, criteria);
+      return ok(`${warning}${sharedWarning}${inheritedWarning}${provenNote}started ${work.id} (route ${work.route}: ${work.routeReasons.join("; ")})${kindLine}${sourceLines}${triageLine}${jevLine}${lines}${baselines}${teamLine}${registerLine}${originNotes.length ? `
 ${originNotes.join(`
 `)}` : ""}`, {
         id: work.id,
@@ -34828,7 +34845,8 @@ ${originNotes.join(`
       }
       const criterion = addCriterion(opened.work, text, kind, contract, screens);
       saveWork(env.paths, opened.work);
-      return ok(`${criterion.id} (${kind}): ${criterion.text}${screens ? ` · screens: ${screensText(screens)}` : ""}`, { criterion });
+      const baseline = await baselineAtCreation(env, parsed, opened.work, [criterion]);
+      return ok(`${criterion.id} (${kind}): ${criterion.text}${screens ? ` · screens: ${screensText(screens)}` : ""}${baseline}`, { criterion });
     }
     case "objection": {
       const opened = openForChange(env, args[0]);
@@ -36821,12 +36839,12 @@ var HELP = `crew ${VERSION}
   policy set standingE2eSkip --reason "<why>" | --remove   the e2e gate skipped on every item while the project cannot run it (asks the user)
   accept <id|profile|policy>            trust state changed outside the engine (asks the user)
   start "<request>" --answers <json>    create a work item from the typed answers
-      [--criterion "<text>"] [--preserve "<text>"] [--observed "<text>"]   criteria, repeatable; preserve: existing tests stay green; observed: no test can fail first (a plan, a document)
+      [--criterion "<text>"] [--preserve "<text>"] [--no-baseline] [--observed "<text>"]   criteria, repeatable; preserve: existing tests stay green, the before run here unless --no-baseline; observed: no test can fail first (a plan, a document)
       [--origin <message id>]           the item answers a message of this project's inbox (a session opened by mail)
       [--priority blocker|high|normal|low]   the item's priority; else its origin's confirmed one, else normal
   classify <id> --answers <json>        record typed answers and compute the route
   analyse <id> --paths <file,file>      an issue's origin from git and the records, written to analysis/origin.json (before Understand)
-  criteria <id> add "<text>" [--kind preserve|observed] [--contract <mid>:<n>]   a criterion, bound to a contract of a reply in the item's mail when given
+  criteria <id> add "<text>" [--kind preserve|observed] [--no-baseline] [--contract <mid>:<n>]   a criterion, bound to a contract of a reply in the item's mail when given
   criteria <id> remove <AC-n>           take out a criterion no test-first record or skip names
   criteria <id> page <page> </path>     where a declared page is served: the engine's own capture opens it on a project with no e2e command (kept in the item and in the capture, so it holds no secret)
   criteria <id> supersede <AC-n> --by <AC-m>   AC-m's text replaces AC-n's: the report shows both, the verdict reads AC-m, AC-n's records stay (a kind at least as strict; no objection left on AC-n)

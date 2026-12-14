@@ -14810,3 +14810,141 @@ test("ADR 0036: crew skill prints the path of a skill's page in the plugin and h
   );
   expect((await c.run("help")).out).toContain("  skill <name> ");
 });
+
+/** The before the evidence holds for a criterion, or undefined. */
+function beforeOf(root: string, env: NodeJS.ProcessEnv, id: string, criterion: string) {
+  return loadEvidence(repoPaths(root, env), id).evidence.tdd.find((t) => t.criterion === criterion)
+    ?.before;
+}
+
+test("item 2026-12-13-008 AC-1: crew start --preserve records the before itself on a tree at the base and says so; the after is then accepted with no crew tdd before", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const env = testEnv();
+  const c = io(root, env);
+  const started = await c.run(
+    "start",
+    "Rename a helper",
+    "--answers",
+    answers,
+    "--criterion",
+    "the helper answers by its new name",
+    "--preserve",
+    "the rest stays green",
+  );
+  expect(started.code, started.err).toBe(0);
+  const id = /^started (\S+)/m.exec(started.out)?.[1] as string;
+  expect(started.out.trimEnd().split("\n")).toContain("  before recorded for AC-2");
+  expect(started.out).not.toContain("for AC-1\n");
+  expect(beforeOf(root, env, id, "AC-2")?.exit).toBe(0);
+  expect(beforeOf(root, env, id, "AC-1")).toBeUndefined();
+  writeFileSync(join(root, "src/a.ts"), "y");
+  const after = await c.run("tdd", "after", id, "AC-2");
+  expect(after.code, after.err).toBe(0);
+  expect(after.out).toContain("after recorded for AC-2");
+});
+
+test("item 2026-12-13-008 AC-2: crew criteria add --kind preserve records the before the same way; a failing run, no test command and a source that already differs each record nothing and name the criterion, the reason and the command", async () => {
+  const env = testEnv();
+  const green = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(green, env);
+  const id = (await c.json("start", "Tidy", "--answers", answers, "--criterion", "tidy")).data
+    .id as string;
+  const added = await c.run("criteria", id, "add", "the rest stays green", "--kind", "preserve");
+  expect(added.code, added.err).toBe(0);
+  expect(added.out.trimEnd().split("\n")).toEqual([
+    "AC-2 (preserve): the rest stays green",
+    "  before recorded for AC-2",
+  ]);
+  expect(beforeOf(green, env, id, "AC-2")?.exit).toBe(0);
+  // A source that already differs: the before would be no baseline.
+  writeFileSync(join(green, "src/a.ts"), "y");
+  const late = await c.run("criteria", id, "add", "another stays green", "--kind", "preserve");
+  expect(late.code, late.err).toBe(0);
+  expect(late.out).toContain(
+    "  AC-3: no baseline recorded (the watched sources already differ from the item's base (src/a.ts)",
+  );
+  expect(late.out.trimEnd()).toEndWith(
+    `before the first edit: crew tdd before ${id} AC-3 [-- <cmd>]`,
+  );
+  expect(beforeOf(green, env, id, "AC-3")).toBeUndefined();
+  // A failing run, at start: the item starts all the same.
+  const red = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 1" } }),
+    "src/a.ts": "x",
+  });
+  const r = io(red, env);
+  const failing = await r.run("start", "Tidy", "--answers", answers, "--preserve", "stays green");
+  expect(failing.code, failing.err).toBe(0);
+  const redId = /^started (\S+)/m.exec(failing.out)?.[1] as string;
+  expect(failing.out).toContain("  AC-1: no baseline recorded (");
+  expect(failing.out).toContain(`before the first edit: crew tdd before ${redId} AC-1 [-- <cmd>]`);
+  expect(beforeOf(red, env, redId, "AC-1")).toBeUndefined();
+  // No test command known.
+  const bare = makeRepo({ "src/a.ts": "x" });
+  const b = io(bare, env);
+  const none = await b.run("start", "Tidy", "--answers", answers, "--preserve", "stays green");
+  expect(none.code, none.err).toBe(0);
+  const bareId = /^started (\S+)/m.exec(none.out)?.[1] as string;
+  expect(none.out).toContain("  AC-1: no baseline recorded (");
+  expect(beforeOf(bare, env, bareId, "AC-1")).toBeUndefined();
+});
+
+test("item 2026-12-13-008 AC-3: --no-baseline on crew start and on crew criteria add runs nothing and records no before; help lists the flag", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const env = testEnv();
+  const c = io(root, env);
+  const started = await c.run(
+    "start",
+    "Tidy",
+    "--answers",
+    answers,
+    "--preserve",
+    "stays green",
+    "--no-baseline",
+  );
+  expect(started.code, started.err).toBe(0);
+  const id = /^started (\S+)/m.exec(started.out)?.[1] as string;
+  expect(started.out).not.toContain("before recorded");
+  expect(started.out).not.toContain("no baseline recorded");
+  expect(beforeOf(root, env, id, "AC-1")).toBeUndefined();
+  const added = await c.run(
+    "criteria",
+    id,
+    "add",
+    "another stays green",
+    "--kind",
+    "preserve",
+    "--no-baseline",
+  );
+  expect(added.code, added.err).toBe(0);
+  expect(added.out.trimEnd()).toBe("AC-2 (preserve): another stays green");
+  expect(beforeOf(root, env, id, "AC-2")).toBeUndefined();
+  const help = (await c.run("help")).out;
+  expect(help).toContain('[--preserve "<text>"] [--no-baseline]');
+  expect(help).toContain("[--kind preserve|observed] [--no-baseline]");
+});
+
+test("item 2026-12-13-008 AC-4: the skill page and the specify, build and analyse pages say the engine records a preserve criterion's before at its creation and that the after follows the change", () => {
+  const page = (rel: string) =>
+    readFileSync(
+      fileURLToPath(new URL(`../../../plugins/core/skills/crew/${rel}`, import.meta.url)),
+      "utf8",
+    );
+  expect(page("SKILL.md")).toContain(
+    "its before is recorded at start, `tdd after` follows the code",
+  );
+  for (const rel of ["references/specify.md", "references/build.md", "references/analyse.md"])
+    expect(page(rel), rel).toContain(
+      "The engine records the before itself when the criterion is created",
+    );
+  expect(page("references/build.md")).toContain("`--no-baseline`");
+});

@@ -30,7 +30,7 @@ Provenance (ADR 0017): the paragraph above distils Superpowers 6.4.1's skill `te
 
 A feature whose end-to-end path differs from its unit path (a seat planned at two call sites, a watch filter upstream of a glob) is proven by a CLI row through the real flow, beside the unit test (finding 117). An `observed` criterion is refused where a stub makes a test possible: write the stub and the test instead (finding 115).
 
-For a `preserve` criterion: `crew tdd before <id> <criterion>` with the tests passing, make the change, `crew tdd after <id> <criterion>`.
+A `preserve` criterion is run before the change and after it. The engine records the before itself when the criterion is created, while the tree stands at the item's base, and says so (`before recorded for AC-n`); a line `no baseline recorded` gives the reason and the command to run before the first edit. Make the change, then `crew tdd after <id> <criterion>`. Where the suite takes minutes, create the criterion with `--no-baseline` and record the before yourself, on the tests the change can break: `crew tdd before <id> <criterion> -- <cmd>` with the tests passing, before any edit, the regression test included.
 
 For an `observed` criterion: make the change, then `crew tdd observed <id> <criterion> --reason "<why no red run can exist>"` with the run passing. The reason is in the record and the report; a missing reason is refused.
 

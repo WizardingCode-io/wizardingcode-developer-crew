@@ -19,6 +19,8 @@ crew criteria <id> add "Existing cart tests keep passing." --kind preserve
 crew start "<request>" --answers '<json>' --preserve "Existing cart tests keep passing."
 ```
 
+The engine records the before itself when the criterion is created, while the tree stands at the item's base, and says so (`before recorded for AC-n`); a line `no baseline recorded` gives the reason and the command to run before the first edit. `crew tdd after <id> AC-n` follows the change (`references/build.md`).
+
 A criterion that passes after the change but can have no red run (an end-to-end test against a stubbed server, a check the environment cannot fail on purpose) is `observed`, not a skip:
 
 ```

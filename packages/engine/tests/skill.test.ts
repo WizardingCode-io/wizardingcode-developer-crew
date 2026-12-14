@@ -564,7 +564,7 @@ test("SP4-T5 AC-8: the CTO's page names the inputs file and the cycles it reads,
 
 test("SP6-T1 AC-4 (finding 109): the fast route's first step names --observed beside --preserve, within the ceiling", () => {
   expect(skill).toContain(
-    '`--preserve "<text>"` for what stays green, proven with `tdd before` and `tdd after`; `--observed "<text>"` for what a person checks, proven with `tdd observed`)',
+    '`--preserve "<text>"` for what stays green: its before is recorded at start, `tdd after` follows the code; `--observed "<text>"` for what a person checks, proven with `tdd observed`)',
   );
   expect(Buffer.byteLength(skill, "utf8")).toBeLessThanOrEqual(SKILL_PAGE_MAX_BYTES);
 });

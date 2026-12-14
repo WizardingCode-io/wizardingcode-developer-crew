@@ -48,9 +48,9 @@ Answer them first, as `--answers` of `crew start`; 0.3 or more on a risk questio
 
 ## The fast route, in three calls
 
-A clear fix, chore, research, feature or refactor, one spot, no risk area: `route fast`. All you need is here (a sourced request: `references/receive.md`): read nothing else; batch the commands.
+A clear fix, chore, research, feature or refactor, one spot, no risk area: `route fast`. All is here (a sourced request: `references/receive.md`): read nothing else; batch commands.
 
-1. **Start with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green, proven with `tdd before` and `tdd after`; `--observed "<text>"` for what a person checks, proven with `tdd observed`). With criteria the item is in build. Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
+1. **Start with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green: its before is recorded at start, `tdd after` follows the code; `--observed "<text>"` for what a person checks, proven with `tdd observed`). With them the item is in build. Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
 2. **Test, then red.** Write the criterion's test, then `crew tdd red <id> AC-1` (it must fail; `-- <cmd>`: one file).
 3. **Code, then green and the gates in one call.** Least code, then `crew tdd green <id> AC-1 && crew gate run <id>`. Say the verdict it prints: proven or not, and why.
 
