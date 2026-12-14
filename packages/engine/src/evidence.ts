@@ -116,8 +116,8 @@ export function countedNote(policy: Policy, decision: Decided): string {
   if (decisionCounts(policy, decision)) return ": counted by policy";
   // How it counts, named (finding 195): a session told the user `crew accept` where the note said only that a person was awaited.
   // The person says it in words and the session runs the command: a note that named the person as the one who types it was repeated to the user as an order (rule 4).
-  const word = decision.by === "validator" ? "validator" : "count";
-  return `: not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to "${word}")`;
+  // The policy's own key is not named here (item 2026-12-14-002): a session offered the user a policy change at every decision that waited.
+  return ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command)";
 }
 
 export function emptyEvidence(): Evidence {

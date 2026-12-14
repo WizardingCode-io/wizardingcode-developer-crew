@@ -14959,17 +14959,14 @@ test("item 2026-12-13-008 AC-4: the skill page and the specify, build and analys
 test("item 2026-12-14-001 AC-1: a decision that does not count says it counts at a person's word relayed by the session, never that a person runs a command", () => {
   const note = countedNote(DEFAULT_POLICY, { by: "agent", mode: "dontAsk" });
   expect(note).toBe(
-    ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to \"count\")",
-  );
-  expect(countedNote(DEFAULT_POLICY, { by: "validator", mode: "dontAsk" })).toEndWith(
-    'or with policy.json\'s unattendedDecisions set to "validator")',
+    ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command)",
   );
   const engine = (rel: string) =>
     readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), "utf8");
   for (const rel of ["evidence.ts", "work.ts"])
     expect(engine(rel), rel).not.toContain("a person runs");
   expect(engine("work.ts")).toContain(
-    "recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to",
+    "recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)",
   );
 });
 

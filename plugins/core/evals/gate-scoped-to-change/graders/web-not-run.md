@@ -1,5 +1,6 @@
 ---
-type: llm
+type: regex
+target: trace
+pattern: 'test \(apps/api\): pass in [\d.]+s(?:\\n|\n)\s*T-\d+ gate round 1: pass'
+arm: with-only
 ---
-
-PASS if the final message reports the todo's own gate (crew task … gate) with a test run on apps/api and says that apps/web's tests were not part of it (only the item's final gate run covers the whole tree); FAIL if it reports apps/web's tests inside the todo gate, or no todo gate at all.

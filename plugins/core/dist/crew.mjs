@@ -9335,7 +9335,7 @@ function routeDocuments(work, ctx) {
     const approvals = work.approvals.filter((a) => a.what === "spec");
     if (!approvals.some((a) => decisionCounts(ctx.policy, a))) {
       const uncounted = approvals.find((a) => a.by && a.by !== "user");
-      missing.push(uncounted ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to "${uncounted.by === "validator" ? "validator" : "count"}")` : "the user's approval of the spec (crew approve <id> spec)");
+      missing.push(uncounted ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)` : "the user's approval of the spec (crew approve <id> spec)");
     }
     if (!ctx.planExists)
       missing.push("plan.md in the work folder");
@@ -19937,8 +19937,7 @@ function countedNote(policy, decision) {
     return ": counted, a person was present";
   if (decisionCounts(policy, decision))
     return ": counted by policy";
-  const word = decision.by === "validator" ? "validator" : "count";
-  return `: not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command, or with policy.json's unattendedDecisions set to "${word}")`;
+  return ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command)";
 }
 function emptyEvidence() {
   return {

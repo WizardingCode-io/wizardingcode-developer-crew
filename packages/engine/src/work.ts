@@ -889,7 +889,7 @@ function routeDocuments(work: WorkItem, ctx: GuardContext): string[] {
       const uncounted = approvals.find((a) => a.by && a.by !== "user");
       missing.push(
         uncounted
-          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec, or with policy.json's unattendedDecisions set to "${uncounted.by === "validator" ? "validator" : "count"}")`
+          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)`
           : "the user's approval of the spec (crew approve <id> spec)",
       );
     }
