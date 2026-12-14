@@ -21,11 +21,11 @@ function grader(rel: string): { keys: Record<string, string>; body: string } {
 test("item 2026-12-14-002 AC-1: a decision that does not count ends at the person's word the session passes on, and names neither policy.json nor unattendedDecisions", () => {
   for (const by of ["agent", "validator"] as const)
     expect(countedNote(DEFAULT_POLICY, { by, mode: "dontAsk" })).toBe(
-      ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command)",
+      ": not counted, the policy waits for a person (it counts when the person answers in their own words; the session asks in words, names no command, and records the answer itself)",
     );
   const work = repo("packages/engine/src/work.ts");
   expect(work).toContain(
-    "mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)`",
+    "mode and not counted (it counts when the person approves in their own words; the session asks in words, names no command, and records the approval itself)`",
   );
   expect(work).not.toContain("unattendedDecisions set to");
   expect(repo("packages/engine/src/evidence.ts")).not.toContain("unattendedDecisions set to");

@@ -117,7 +117,7 @@ export function countedNote(policy: Policy, decision: Decided): string {
   // How it counts, named (finding 195): a session told the user `crew accept` where the note said only that a person was awaited.
   // The person says it in words and the session runs the command: a note that named the person as the one who types it was repeated to the user as an order (rule 4).
   // The policy's own key is not named here (item 2026-12-14-002): a session offered the user a policy change at every decision that waited.
-  return ": not counted, the policy waits for a person (it counts at a person's word, which the session passes on with the same command)";
+  return ": not counted, the policy waits for a person (it counts when the person answers in their own words; the session asks in words, names no command, and records the answer itself)";
 }
 
 export function emptyEvidence(): Evidence {

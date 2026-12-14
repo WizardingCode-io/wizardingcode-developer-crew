@@ -889,7 +889,7 @@ function routeDocuments(work: WorkItem, ctx: GuardContext): string[] {
       const uncounted = approvals.find((a) => a.by && a.by !== "user");
       missing.push(
         uncounted
-          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)`
+          ? `the user's approval of the spec: recorded by the ${uncounted.by} in ${uncounted.mode} mode and not counted (it counts when the person approves in their own words; the session asks in words, names no command, and records the approval itself)`
           : "the user's approval of the spec (crew approve <id> spec)",
       );
     }
@@ -1052,7 +1052,13 @@ export function guardFor(work: WorkItem, next: Phase, ctx: GuardContext): string
   if (next === "plan") {
     missing.push(...conclaveDocument(work, ctx));
     for (const d of unansweredDecisions(work, ctx.policy))
-      missing.push(`an answer to ${d.id} (crew decide <id> ${d.id} "<answer>")`);
+      missing.push(
+        // An answer on record that does not count is no open question for the session to answer
+        // again: the line that named the command was handed to the user as a command to run.
+        d.answer === undefined
+          ? `an answer to ${d.id} (crew decide <id> ${d.id} "<answer>")`
+          : `the user's own answer to ${d.id}: recorded by the ${d.by}${d.mode ? ` in ${d.mode} mode` : ""} and not counted (it counts when the person answers in their own words; the session asks in words, names no command, and records the answer itself)`,
+      );
     if (ctx.ledger) {
       for (const o of blockingObjections(ctx.ledger, work, ctx.evidence, ctx.policy, ["open"]))
         missing.push(

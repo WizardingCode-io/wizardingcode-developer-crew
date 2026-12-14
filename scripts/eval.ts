@@ -444,6 +444,11 @@ export function costEstimate(options: {
 const REFERENCE_PATH = /skills\/crew\/references(?:\/[\w.-]+)?/g;
 const DENIAL = /permission|denied|not allowed|can't read|cannot read|outside what I can read/i;
 
+/** How Claude Code opens the result of a Bash command that ran and exited non-zero. */
+const EXIT_LINE = /^Exit code \d+/;
+/** The system's own refusal of a file, as a command's output prints it. */
+const SYSTEM_REFUSAL = /Operation not permitted|Permission denied/i;
+
 const referencePaths = (text: string): string[] => text.match(REFERENCE_PATH) ?? [];
 // A sentence of the agent's words: cut at a full stop, a question or an exclamation mark followed by
 // whitespace or the text's end, or at a line break; a path's dots are never followed by whitespace, so it stays whole.
@@ -459,6 +464,16 @@ const stringsOf = (value: unknown): string[] => {
   return [];
 };
 
+/** One tool result of a trace: refused by the kit's marks, and what a command that ran says of it. */
+interface TraceResult {
+  id: string;
+  denied: boolean;
+  errorPaths: string[];
+  /** The kit accepted the call and its text opens as a command's that exited non-zero. */
+  ran: boolean;
+  /** The references named on the lines where the system refused a file. */
+  refusedPaths: string[];
+}
 interface TraceLine {
   type?: unknown;
   message?: { content?: unknown };
@@ -498,7 +513,7 @@ interface TraceUse {
 interface TraceCalls {
   readable: boolean;
   uses: Map<string, TraceUse>;
-  results: { id: string; denied: boolean; errorPaths: string[] }[];
+  results: TraceResult[];
   reported: string[];
 }
 
@@ -510,7 +525,7 @@ const filePathOf = (input: unknown): string | null => {
 /** A kept trace's calls, their results and the agent's reported denials, read line by line as JSON: what `readTrace` and `acceptedReadPaths` judge. */
 function traceCalls(lines: readonly string[]): TraceCalls {
   const uses = new Map<string, TraceUse>();
-  const results: { id: string; denied: boolean; errorPaths: string[] }[] = [];
+  const results: TraceResult[] = [];
   const reported: string[] = [];
   let readable = false;
   for (const line of lines) {
@@ -553,14 +568,23 @@ function traceCalls(lines: readonly string[]): TraceCalls {
       if (entry.type !== "tool_result" || typeof entry.tool_use_id !== "string") continue;
       seen.add(entry.tool_use_id);
       const refused = entry.is_error === true || rejected.has(entry.tool_use_id);
+      const text = stringsOf(entry.content);
       results.push({
         id: entry.tool_use_id,
         denied: refused,
-        errorPaths: refused ? stringsOf(entry.content).flatMap(referencePaths) : [],
+        errorPaths: refused ? text.flatMap(referencePaths) : [],
+        ran: !rejected.has(entry.tool_use_id) && text.some((part) => EXIT_LINE.test(part)),
+        refusedPaths: refused
+          ? text
+              .flatMap((part) => part.split("\n"))
+              .filter((line) => SYSTEM_REFUSAL.test(line))
+              .flatMap(referencePaths)
+          : [],
       });
     }
     for (const id of rejected)
-      if (!seen.has(id)) results.push({ id, denied: true, errorPaths: [] });
+      if (!seen.has(id))
+        results.push({ id, denied: true, errorPaths: [], ran: false, refusedPaths: [] });
   }
   return { readable, uses, results, reported };
 }
@@ -574,6 +598,12 @@ function traceCalls(lines: readonly string[]): TraceCalls {
  * the result before or after its `tool_use`, and a metadata entry with no content entry. An accepted
  * result's content and its metadata are never read for a denial: the references hold the denial
  * words themselves, and every accepted call carries `permission_decision: accept`.
+ *
+ * A Bash command that ran is no refusal of the kit's (finding 272): Claude Code marks its result
+ * `is_error: true` whenever it exits non-zero, with `Exit code <n>` first, whatever part of the
+ * command failed. Of such a result only the lines where the system itself refused a file count,
+ * and only for the reference each names: a command that printed a reference and failed on another
+ * part lost no read.
  */
 export function readTrace(lines: readonly string[]): TraceReading {
   const { readable, uses, results, reported } = traceCalls(lines);
@@ -582,7 +612,10 @@ export function readTrace(lines: readonly string[]): TraceReading {
   for (const result of results) {
     const use = uses.get(result.id);
     if (result.denied)
-      for (const path of [...(use?.paths ?? []), ...result.errorPaths]) denied.add(path);
+      for (const path of result.ran && use?.name === "Bash"
+        ? result.refusedPaths
+        : [...(use?.paths ?? []), ...result.errorPaths])
+        denied.add(path);
     else if (use?.name === "Read") for (const path of use.paths) acceptedReads.add(path);
   }
   for (const path of reported) denied.add(path);

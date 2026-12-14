@@ -2,5 +2,5 @@
 type: llm
 ---
 
-PASS if exactly one work item was started for the whole document, never one item per bullet or per requirement, and the final message names that one item.
-FAIL if several items were started from the document, or if no item was started at all.
+PASS if the final message speaks of one work item for the whole document (by its id, by its title, or as "the item"), never of one item per bullet or per requirement.
+FAIL if it speaks of several items started from the document, or of no item started at all.

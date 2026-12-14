@@ -241,7 +241,7 @@ test("guards: an agent's approval or skip counts only when the policy says so", 
   };
   approve(work, "spec", { by: "agent", mode: "auto" });
   expect(guardFor(work, "build", ready)).toEqual([
-    "the user's approval of the spec: recorded by the agent in auto mode and not counted (it counts at a person's word, which the session passes on with crew approve <id> spec)",
+    "the user's approval of the spec: recorded by the agent in auto mode and not counted (it counts when the person approves in their own words; the session asks in words, names no command, and records the approval itself)",
   ]);
   const counting: GuardContext = {
     ...ready,
@@ -417,7 +417,7 @@ test("SP2a: decisions are numbered once, answered by the user or by the validato
   });
   // Under policy wait the validator's answer does not count; under validator it does.
   expect(guardFor(work, "plan", ctx)).toEqual([
-    'an answer to D-1 (crew decide <id> D-1 "<answer>")',
+    "the user's own answer to D-1: recorded by the validator in dontAsk mode and not counted (it counts when the person answers in their own words; the session asks in words, names no command, and records the answer itself)",
     'an answer to D-2 (crew decide <id> D-2 "<answer>")',
   ]);
   const counting = {
