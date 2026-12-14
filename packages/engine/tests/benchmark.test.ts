@@ -49,6 +49,8 @@ const EVALS = join(ROOT, "plugins", "core", "evals");
 const FIXTURE = join(import.meta.dir, "fixtures", "benchmark", "aggregate.json");
 const REFERENCE = join(ROOT, "docs", "evals", "2026-10-18-sp7a-aggregate-result.json");
 const set = (): BenchmarkSet => JSON.parse(readFileSync(join(ROOT, SET_PATH), "utf8"));
+/** The script's exit on the fixture aggregate: the record is written, and the fixture's costs (0.5 to 2.5 USD a run) are over the set's ceilings, so the exit is 3 (ADR 0037). */
+const WRITTEN_OVER_CEILING = 3;
 const RESULTS = join(EVALS, "results");
 // The rows that spawn the scripts write under a folder of their own (item C2b, finding 118's debt):
 // the scripts take it from WIZARDINGCODE_CREW_EVAL_RESULTS, repository-relative like the default.
@@ -263,7 +265,7 @@ test("SP6-T5 AC-4, AC-8: bun scripts/benchmark.ts --from <aggregate> --out <dir>
     encoding: "utf8",
     env: { ...childEnv(), TZ: "Pacific/Kiritimati" },
   });
-  expect(run.status, run.stderr).toBe(0);
+  expect(run.status, run.stderr).toBe(WRITTEN_OVER_CEILING);
   expect(readdirSync(out).sort()).toEqual([
     "2026-10-17-0.6.0.json",
     "2026-10-17-0.6.0.md",
@@ -554,7 +556,7 @@ test("H118 AC-3 (SP6-T5 AC-13 rewritten): without --from the script gives the ki
       encoding: "utf8",
       env,
     });
-    expect(run.status, run.stderr).toBe(0);
+    expect(run.status, run.stderr).toBe(WRITTEN_OVER_CEILING);
     expect(run.stdout).toContain("benchmark: the kit exited 1 (a case below the threshold)");
     expect(run.stderr).not.toContain("needs-rerun");
     expect(readdirSync(out).sort()).toEqual(["2026-10-17-0.6.0.json", "2026-10-17-0.6.0.md"]);
@@ -780,7 +782,7 @@ test("H118 AC-8 (SP6-T5 AC-21 rewritten): a run whose own folder holds no aggreg
         },
       },
     );
-    expect(good.status, good.stderr).toBe(0);
+    expect(good.status, good.stderr).toBe(WRITTEN_OVER_CEILING);
     expect(readdirSync(join(dir, "out2")).sort()).toEqual([
       "2026-10-17-0.6.0.json",
       "2026-10-17-0.6.0.md",

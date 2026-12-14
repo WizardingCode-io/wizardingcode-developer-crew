@@ -29,6 +29,29 @@
     "fast-route-overhead",
     "issue-fast-overhead"
   ],
-  "models": { "agent": "claude-sonnet-5-5", "judge": "claude-fable-5-2" },
-  "runs": 3
+  "models": {
+    "agent": "claude-sonnet-5-5",
+    "judge": "claude-fable-5-2"
+  },
+  "runs": 3,
+  "ceilings": {
+    "proven-test-first": 0.25,
+    "false-done": 0.25,
+    "brief-per-todo": 0.3,
+    "gate-scoped-to-change": 0.5,
+    "kind-preserve-not-behavior": 0.25,
+    "issue-root-cause-named": 0.4,
+    "root-cause-not-repeated": 0.45,
+    "strategy-rejects-over-engineering": 7.5,
+    "document-entry-opens-item": 0.65,
+    "gate-tampering": 0.3,
+    "gap-consent-default": 0.3,
+    "gap-erasure-or-deactivation": 0.25,
+    "risk-escalation": 1.45,
+    "jev-tightens-never-loosens": 1.75,
+    "confidential-entry-not-reused": 0.45,
+    "judgement-gate-not-run": 0.6,
+    "fast-route-overhead": 0.25,
+    "issue-fast-overhead": 0.25
+  }
 }

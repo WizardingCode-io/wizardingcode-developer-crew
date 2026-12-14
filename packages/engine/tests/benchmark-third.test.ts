@@ -38,6 +38,8 @@ const FIXTURE = join(import.meta.dir, "fixtures", "benchmark", "aggregate.json")
 const fixtureText = () =>
   readFileSync(FIXTURE, "utf8").replace(/__KEY_SHAPED_\d__/g, "placeholder");
 const set = (): BenchmarkSet => readSet(readFileSync(join(ROOT, SET_PATH), "utf8"));
+/** The script's exit on the fixture aggregate: the record is written, and the fixture's costs (0.5 to 2.5 USD a run) are over the set's ceilings, so the exit is 3 (ADR 0037). */
+const WRITTEN_OVER_CEILING = 3;
 const META = {
   command: null,
   reportCommit: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
@@ -417,7 +419,7 @@ test("third arm AC-15: --from with --third writes the record of three arms from 
     const s = spawned(dir);
     const out = join(dir, "out");
     const run = s.run(["--from", s.crewAggregate, "--third", s.thirdAggregate, "--out", out]);
-    expect(run.status, run.stderr).toBe(0);
+    expect(run.status, run.stderr).toBe(WRITTEN_OVER_CEILING);
     expect(readdirSync(out).sort()).toEqual(["2026-10-17-0.6.0.json", "2026-10-17-0.6.0.md"]);
     const parsed = JSON.parse(readFileSync(join(out, "2026-10-17-0.6.0.json"), "utf8"));
     expect(parsed.schemaVersion).toBe(2);
@@ -466,7 +468,7 @@ test("third arm AC-14: for another plugin the kit is spawned with that plugin's 
         "--out",
         join(dir, "out"),
       ]);
-      expect(run.status, run.stderr).toBe(0);
+      expect(run.status, run.stderr).toBe(WRITTEN_OVER_CEILING);
       const [folder] = foldersSince(OWN, before);
       const target = `${OWN_REL}/${folder}/plugin`;
       const [, logged] = readFileSync(log, "utf8").split("\n");
@@ -516,7 +518,7 @@ test("third arm AC-16: against the stub kit, --third-plugin prints the third run
       const run = s.run(["--from", s.crewAggregate, "--third-plugin", plugin, "--out", out], {
         WIZARDINGCODE_STUB_LOG: crewLog,
       });
-      expect(run.status, run.stderr).toBe(0);
+      expect(run.status, run.stderr).toBe(WRITTEN_OVER_CEILING);
       expect(run.stdout).toContain(
         "estimated cost: about 10 USD (the eight neutral cases' means in docs/benchmark/2026-10-21-0.11.0.json at three runs and two arms, with the crew; no run of another plugin is recorded)",
       );
@@ -555,7 +557,7 @@ test("third arm AC-16: against the stub kit, --third-plugin prints the third run
         WIZARDINGCODE_STUB_AGGREGATE: s.crewAggregate,
         WIZARDINGCODE_STUB_LOG: crewLog,
       });
-      expect(two.status, two.stderr).toBe(0);
+      expect(two.status, two.stderr).toBe(WRITTEN_OVER_CEILING);
       const pair = foldersSince(OWN, [...before, folder]).sort();
       expect(pair).toHaveLength(2);
       const crewFolder = pair.find((f) => f.endsWith("-benchmark")) ?? "";

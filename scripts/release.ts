@@ -23,6 +23,7 @@ import {
   recordReleaseStart,
 } from "../packages/engine/src/release-record.ts";
 import { compareVersions } from "../packages/engine/src/version.ts";
+import { overCeiling, type RecordCosts, readSet, SET_PATH, usd } from "./benchmark.ts";
 import { improveState } from "./improve-home.ts";
 
 /** The bundle the build writes and the release commits beside the version files. */
@@ -53,6 +54,84 @@ export function staleReleaseFiles(root: string, version: string): string[] {
 }
 
 export type Bump = "patch" | "minor" | "major" | { version: string };
+
+const RECORD_NAME = /^(\d{4}-\d{2}-\d{2})-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\.json$/;
+/** As much of a benchmark record as the release reads, or the fault that names the field. */
+function readRecordCosts(text: string): RecordCosts & { version: string; notRun: string[] } {
+  const raw = JSON.parse(text) as Record<string, unknown>;
+  const fault = (what: string): never => {
+    throw new Error(what);
+  };
+  if (typeof raw !== "object" || raw === null) fault("it is not an object");
+  if (typeof raw.version !== "string") fault("its version is not a string");
+  if (!Array.isArray(raw.notRun) || raw.notRun.some((n) => typeof n !== "string"))
+    fault("its notRun is not a list of names");
+  if (!Array.isArray(raw.cases)) fault("its cases are not a list");
+  const cases = (raw.cases as unknown[]).map((c, i) => {
+    const one = c as { name?: unknown; with?: { costUsd?: unknown } } | null;
+    const costUsd = one?.with?.costUsd;
+    if (typeof one?.name !== "string" || !(costUsd === null || typeof costUsd === "number"))
+      fault(`its cases[${i}] has no name or no cost with the plugin`);
+    return { name: one?.name as string, with: { costUsd: costUsd as number | null } };
+  });
+  return { version: raw.version as string, notRun: raw.notRun as string[], cases };
+}
+
+/**
+ * Why a release from `current` to `version` is refused for its cost (ADR 0037), or null. A release
+ * that raises the patch alone reads nothing. One that raises the minor or the major needs the
+ * newest record under `docs/benchmark` (by its day, then by its version) to be of the version the
+ * release starts from, to have run every case of the set, and to hold no case over its ceiling: a
+ * record of an older version says nothing of the code released.
+ */
+export function benchmarkRefusal(root: string, current: string, version: string): string | null {
+  const [major, minor] = version.split(".");
+  const [wasMajor, wasMinor] = current.split(".");
+  if (major === wasMajor && minor === wasMinor) return null;
+  const refuse = (why: string) =>
+    `a release that raises the minor or the major needs a benchmark record inside the cost ceilings: ${why}`;
+  const unread = (rel: string, error: unknown) =>
+    refuse(`${rel} cannot be read (${(error as Error).message})`);
+  let set: ReturnType<typeof readSet>;
+  try {
+    set = readSet(readFileSync(join(root, SET_PATH), "utf8"));
+  } catch (error) {
+    return unread(SET_PATH, error);
+  }
+  const dir = join(root, "docs", "benchmark");
+  const newest = (existsSync(dir) ? readdirSync(dir) : [])
+    .flatMap((name) => {
+      const m = RECORD_NAME.exec(name);
+      return m ? [{ name, day: m[1] as string, version: m[2] as string }] : [];
+    })
+    .sort((a, b) =>
+      a.day === b.day ? compareVersions(a.version, b.version) : a.day < b.day ? -1 : 1,
+    )
+    .at(-1);
+  if (!newest)
+    return refuse("docs/benchmark holds no record (bun scripts/benchmark.ts writes one)");
+  const rel = `docs/benchmark/${newest.name}`;
+  let record: ReturnType<typeof readRecordCosts>;
+  try {
+    record = readRecordCosts(readFileSync(join(dir, newest.name), "utf8"));
+  } catch (error) {
+    return unread(rel, error);
+  }
+  if (record.version !== current)
+    return refuse(
+      `the newest record, ${rel}, is of version ${record.version}, not ${current}, the version this release starts from`,
+    );
+  const ran = new Set(record.cases.map((c) => c.name));
+  const missing = Object.keys(set.cases).filter((n) => record.notRun.includes(n) || !ran.has(n));
+  if (missing.length > 0)
+    return refuse(`the newest record, ${rel}, did not run ${missing.join(", ")}`);
+  const over = overCeiling(record, set);
+  if (over.length > 0)
+    return refuse(
+      `in the newest record, ${rel}, ${over.map((o) => `${o.case} cost ${usd(o.costUsd)} a run over its ceiling of ${usd(o.ceilingUsd)}`).join("; ")}`,
+    );
+  return null;
+}
 
 /** The version after `bump`, or the one given when it is above the current (AC-7). */
 export function nextVersion(current: string, bump: Bump): string {
@@ -1098,6 +1177,12 @@ export async function release(options: ReleaseOptions, deps: ReleaseDeps): Promi
       version = nextVersion(current, options.bump as Bump);
     } catch (error) {
       return stop((error as Error).message);
+    }
+    // The cost is a gate (ADR 0037), read before anything is written.
+    const refusal = benchmarkRefusal(root, current, version);
+    if (refusal !== null) {
+      if (mode === "apply") return stop(refusal);
+      log(`the next new release would stop: ${refusal}`);
     }
     startHead = git("rev-parse", "HEAD").stdout.trim();
   }

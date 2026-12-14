@@ -25,6 +25,8 @@ export interface BenchmarkSet {
   neutral: string[];
   models: { agent: string; judge: string };
   runs: number;
+  /** Per case, the most one run of it with the plugin may cost on average, in USD (ADR 0037). */
+  ceilings: Record<string, number>;
 }
 export const SET_PATH = "plugins/core/evals/benchmark.json";
 export const PLUGIN_NAME = "wizardingcode-developer-crew";
@@ -339,7 +341,8 @@ export interface RecordMeta {
 /**
  * The benchmark set read from `plugins/core/evals/benchmark.json`, refused by field as the
  * aggregate is: `benchmark: the set is not an object`, `benchmark: set.<path> is <found>, not
- * <expected>`, and a category outside the three named with its value.
+ * <expected>`, and a category outside the three named with its value. A ceiling is refused when it
+ * is no number above zero, when a case of the set has none, and when its name is no case of the set.
  */
 export function readSet(text: string): BenchmarkSet {
   const raw: unknown = JSON.parse(text);
@@ -362,6 +365,20 @@ export function readSet(text: string): BenchmarkSet {
     if (!(name in cases))
       throw new Error(`benchmark: set.neutral names ${name}, which is not a case of the set`);
   const models = field<Record<string, unknown>>(s.models, "set.models", "object");
+  const ceilings: Record<string, number> = {};
+  for (const [name, figure] of Object.entries(
+    field<Record<string, unknown>>(s.ceilings, "set.ceilings", "object"),
+  )) {
+    if (!(name in cases))
+      throw new Error(`benchmark: set.ceilings names ${name}, which is not a case of the set`);
+    if (typeof figure !== "number" || !(figure > 0))
+      throw new Error(
+        `benchmark: set.ceilings.${name} is ${JSON.stringify(figure)}, not a number above zero`,
+      );
+    ceilings[name] = figure;
+  }
+  for (const name of Object.keys(cases))
+    if (!(name in ceilings)) throw new Error(`benchmark: set.ceilings has no figure for ${name}`);
   return {
     cases,
     neutral,
@@ -370,8 +387,36 @@ export function readSet(text: string): BenchmarkSet {
       judge: field(models.judge, "set.models.judge", "string"),
     },
     runs: field(s.runs, "set.runs", "number"),
+    ceilings,
   };
 }
+
+/** What the ceilings read of a record: each case's mean cost a run with the plugin. */
+export interface RecordCosts {
+  cases: { name: string; with: { costUsd: number | null } }[];
+}
+export interface OverCeiling {
+  case: string;
+  costUsd: number;
+  ceilingUsd: number;
+}
+/**
+ * The cases of a record over their ceiling (ADR 0037): the mean cost of a run with the plugin above
+ * the set's figure for the case. A case with no run that finished has no cost and is not named: the
+ * record's `excluded` names it. Read from the set as it stands, so a ceiling lowered after a
+ * record was written judges that record too.
+ */
+export function overCeiling(record: RecordCosts, set: BenchmarkSet): OverCeiling[] {
+  return record.cases.flatMap((c) => {
+    const ceilingUsd = set.ceilings[c.name];
+    const costUsd = c.with.costUsd;
+    return ceilingUsd !== undefined && costUsd !== null && costUsd > ceilingUsd
+      ? [{ case: c.name, costUsd, ceilingUsd }]
+      : [];
+  });
+}
+/** A cost as the command's and the release's lines print it: two decimals and the currency. */
+export const usd = (figure: number): string => `${figure.toFixed(2)} USD`;
 
 const mean = (xs: number[]): number | null =>
   xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
@@ -899,4 +944,11 @@ if (import.meta.main) {
     third,
   );
   for (const path of writeRecord(record, out)) console.log(path);
+  // The cost is a gate (ADR 0037): the record is written all the same, since it is the evidence.
+  const over = overCeiling(record, set);
+  for (const o of over)
+    console.log(
+      `over its cost ceiling: ${o.case} ${usd(o.costUsd)} a run, ceiling ${usd(o.ceilingUsd)}`,
+    );
+  if (over.length > 0) process.exit(3);
 }

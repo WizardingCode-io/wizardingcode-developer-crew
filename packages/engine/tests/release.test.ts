@@ -3903,3 +3903,89 @@ test("2026-11-13-005 AC-51: the refusal for a release pending comes after a left
     command.kill("SIGKILL");
   }
 });
+
+test("item 2026-12-14-003 AC-3: a new minor or major release with no benchmark record inside the ceilings stops before step 1 with nothing written; a patch and a resume read no record; a dry run says what the next release would stop on", async () => {
+  const NEEDS =
+    "a release that raises the minor or the major needs a benchmark record inside the cost ceilings: ";
+  const set = JSON.stringify({
+    cases: { cheap: "functional" },
+    neutral: [],
+    models: { agent: "a", judge: "j" },
+    runs: 3,
+    ceilings: { cheap: 0.3 },
+  });
+  const recordAt = (costUsd: number) =>
+    JSON.stringify({ version: OLD, notRun: [], cases: [{ name: "cheap", with: { costUsd } }] });
+  const releaseOf = async (
+    files: Record<string, string>,
+    options: Partial<Parameters<typeof release>[0]>,
+  ) => {
+    const at = fixture({ "plugins/core/evals/benchmark.json": set, ...files });
+    const ran = runner(at.root);
+    const log: string[] = [];
+    const reports: { stopped?: string; code: number }[] = [];
+    const code = await release(
+      { root: at.root, reason: "x", home: at.home, ...options },
+      {
+        run: ran.run,
+        log: (l) => log.push(l),
+        report: (o) => reports.push(o),
+      },
+    );
+    const version = (
+      JSON.parse(readFileSync(join(at.root, "package.json"), "utf8")) as { version: string }
+    ).version;
+    return { at, code, log, reports, seen: ran.seen, version };
+  };
+  const over = { "docs/benchmark/2026-12-14-0.15.0.json": recordAt(0.5) };
+  const overLine = `${NEEDS}in the newest record, docs/benchmark/2026-12-14-0.15.0.json, cheap cost 0.50 USD a run over its ceiling of 0.30 USD`;
+  for (const bump of ["minor", "major", { version: "0.16.0" }, { version: "1.0.0" }] as const) {
+    const stopped = await releaseOf(over, { bump });
+    expect(stopped.code).toBe(1);
+    expect(stopped.reports.map((r) => r.stopped)).toEqual([overLine]);
+    // Nothing written, nothing built, nothing pushed: the versions and the head are the fixture's.
+    expect(stopped.version).toBe(OLD);
+    expect(programs(stopped.seen).filter((p) => p.startsWith("bun"))).toEqual([]);
+    expect(sh(stopped.at.root, "status", "--porcelain")).toBe("");
+    expect(sh(stopped.at.origin, "tag", "-l")).toBe("");
+  }
+  const none = await releaseOf({}, { bump: "minor" });
+  expect(none.reports.map((r) => r.stopped)).toEqual([
+    `${NEEDS}docs/benchmark holds no record (bun scripts/benchmark.ts writes one)`,
+  ]);
+  // A patch reads no record: the same tree releases.
+  const patch = await releaseOf(over, { bump: "patch" });
+  expect(patch.code, patch.log.join("\n")).toBe(0);
+  expect(patch.log.join("\n")).not.toContain("benchmark record");
+  const explicitPatch = await releaseOf(over, { bump: { version: "0.15.7" } });
+  expect(explicitPatch.code, explicitPatch.log.join("\n")).toBe(0);
+  // A record inside the ceilings lets the minor through.
+  const inside = await releaseOf(
+    { "docs/benchmark/2026-12-14-0.15.0.json": recordAt(0.3) },
+    { bump: "minor" },
+  );
+  expect(inside.code, inside.log.join("\n")).toBe(0);
+  expect(inside.version).toBe("0.16.0");
+  // A resume reads no record: the minor's own resume goes on over a newest record that is now of
+  // another version than the tree's, which a new minor release from here would be stopped on.
+  const resumedLog: string[] = [];
+  const resumed = await release(
+    { root: inside.at.root, reason: "x", home: inside.at.home, resume: "0.16.0", fromStep: 7 },
+    { run: runner(inside.at.root).run, log: (l) => resumedLog.push(l) },
+  );
+  expect(resumed, resumedLog.join("\n")).toBe(0);
+  expect(resumedLog.join("\n")).not.toContain("benchmark record");
+  const next = await release(
+    { root: inside.at.root, reason: "x", home: inside.at.home, bump: "minor" },
+    { run: runner(inside.at.root).run, log: (l) => resumedLog.push(l) },
+  );
+  expect(next).toBe(1);
+  expect(resumedLog.join("\n")).toContain(
+    `${NEEDS}the newest record, docs/benchmark/2026-12-14-0.15.0.json, is of version 0.15.0, not 0.16.0, the version this release starts from`,
+  );
+  // A dry run says the stop and writes nothing.
+  const dry = await releaseOf(over, { bump: "minor", dryRun: true });
+  expect(dry.log).toContain(`the next new release would stop: ${overLine}`);
+  expect(dry.reports).toEqual([]);
+  expect(dry.version).toBe(OLD);
+});
