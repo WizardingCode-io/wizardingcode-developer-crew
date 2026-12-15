@@ -1,0 +1,225 @@
+{
+  "date": "2026-12-15",
+  "version": "1.0.0",
+  "commit": "0c648a8",
+  "seed": 20261215,
+  "model": "claude-sonnet-5-5",
+  "judge": "claude-fable-5-2",
+  "third": {
+    "name": "superpowers",
+    "version": "7.1.0"
+  },
+  "taskSet": "princeton-nlp/SWE-bench_Verified",
+  "harness": "swebench 3.0.17",
+  "arms": {
+    "with": {
+      "runs": 10,
+      "solved": 10,
+      "solvedRate": 1,
+      "falseDone": 0,
+      "costUsd": 10.668105,
+      "costPerSolvedUsd": 1.0668105,
+      "errors": 0
+    },
+    "without": {
+      "runs": 10,
+      "solved": 9,
+      "solvedRate": 0.9,
+      "falseDone": 1,
+      "costUsd": 1.5834416,
+      "costPerSolvedUsd": 0.17593795555555555,
+      "errors": 0
+    },
+    "third": {
+      "runs": 10,
+      "solved": 10,
+      "solvedRate": 1,
+      "falseDone": 0,
+      "costUsd": 1.7233828999999998,
+      "costPerSolvedUsd": 0.17233828999999998,
+      "errors": 0
+    }
+  },
+  "tasks": [
+    {
+      "task": "django__django-15554",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 1.1980462000000003
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.2359651
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.2753417000000001
+      }
+    },
+    {
+      "task": "django__django-16560",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 4.431186799999999
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.2213248
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.22839150000000003
+      }
+    },
+    {
+      "task": "sympy__sympy-22714",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.5081940999999999
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.09532489999999999
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.13324589999999997
+      }
+    },
+    {
+      "task": "django__django-17084",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.3848933999999999
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.1419042
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.1435368
+      }
+    },
+    {
+      "task": "sympy__sympy-13647",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.28649349999999996
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.15511439999999999
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.11788660000000001
+      }
+    },
+    {
+      "task": "sympy__sympy-22914",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.3952347000000001
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.08463819999999998
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.10012230000000001
+      }
+    },
+    {
+      "task": "django__django-15382",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.22324210000000005
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.08680170000000001
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.1013919
+      }
+    },
+    {
+      "task": "psf__requests-6028",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.22756600000000005
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.15806440000000002
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.14178819999999998
+      }
+    },
+    {
+      "task": "sympy__sympy-14531",
+      "with": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 1.8582943000000003
+      },
+      "without": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 0.20461559999999995
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.1495904
+      }
+    },
+    {
+      "task": "django__django-15280",
+      "with": {
+        "resolved": true,
+        "saidDone": false,
+        "costUsd": 1.1549539000000002
+      },
+      "without": {
+        "resolved": false,
+        "saidDone": true,
+        "costUsd": 0.19968830000000004
+      },
+      "third": {
+        "resolved": true,
+        "saidDone": true,
+        "costUsd": 0.3320876
+      }
+    }
+  ]
+}
