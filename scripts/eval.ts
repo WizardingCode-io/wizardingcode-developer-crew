@@ -37,6 +37,13 @@ export interface EvalOptions {
    * the run then carries nothing of the crew's, neither its `bin` folders on PATH nor a runner variable.
    */
   plugin?: string;
+  /**
+   * The folder below the plugin that holds the cases (`--eval-dir`), when it is not the kit's own
+   * `evals/`: the real-task benchmark's (item 2026-12-15-001).
+   */
+  evalDir?: string;
+  /** A suite run's arms (`--ablation`), when the kit's own choice is not wanted: `none` runs the plugin alone. */
+  ablation?: "none";
 }
 
 /**
@@ -371,7 +378,10 @@ export function evalInvocation(options: EvalOptions): {
   if (options.realGitDir) entries.push(options.realGitDir);
   if (options.path) entries.push(options.path);
   // One more pair in the same place in both lists, the value as given (the mains build it with runFolder).
-  const output = options.outputDir ? ["--output-dir", options.outputDir] : [];
+  const output = [
+    ...(options.evalDir ? ["--eval-dir", options.evalDir] : []),
+    ...(options.outputDir ? ["--output-dir", options.outputDir] : []),
+  ];
   const args = options.caseName
     ? [
         ...COMMON,
@@ -400,6 +410,7 @@ export function evalInvocation(options: EvalOptions): {
         "--model",
         options.model ?? DEFAULT_AGENT_MODEL,
         ...output,
+        ...(options.ablation ? ["--ablation", options.ablation] : []),
         "--tag",
         ...(options.tags ?? SANDBOX_TAGS),
         "--keep-temp",

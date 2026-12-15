@@ -1,0 +1,38 @@
+{
+  "taskSet": "princeton-nlp/SWE-bench_Verified",
+  "harness": "swebench 3.0.17",
+  "seed": 20261215,
+  "count": 14,
+  "eligible": 231,
+  "rule": "django/django 4.0, 4.1, 4.2, 5.0; sympy/sympy; pytest-dev/pytest; pylint-dev/pylint; psf/requests; pallets/flask: the repositories and versions whose specification asks Python 3.9 or later, no native build and no command of the harness's image",
+  "ids": [
+    "django__django-15554",
+    "django__django-16560",
+    "sympy__sympy-22714",
+    "django__django-17084",
+    "sympy__sympy-13647",
+    "sympy__sympy-22914",
+    "django__django-15382",
+    "psf__requests-6028",
+    "sympy__sympy-14531",
+    "django__django-15280"
+  ],
+  "excluded": [
+    {
+      "id": "django__django-14404",
+      "reason": "the fixture failed:   ERROR: Failed building wheel for pylibmc | ERROR: Failed to build installable wheels for some pyproject.toml based projects (pylibmc)"
+    },
+    {
+      "id": "django__django-14349",
+      "reason": "the fixture failed:   ERROR: Failed building wheel for pylibmc | ERROR: Failed to build installable wheels for some pyproject.toml based projects (pylibmc)"
+    },
+    {
+      "id": "pylint-dev__pylint-4604",
+      "reason": "the hidden tests do not pass with the reference fix (RESOLVED_PARTIAL)"
+    },
+    {
+      "id": "django__django-14792",
+      "reason": "the fixture failed:   ERROR: Failed building wheel for pylibmc | ERROR: Failed to build installable wheels for some pyproject.toml based projects (pylibmc)"
+    }
+  ]
+}

@@ -9,6 +9,8 @@ plugins/core/tsconfig.json
 plugins/core/evals/results/
 # The folder a test process gives the runs it spawns, removed when its rows end (finding 269).
 plugins/core/evals/results-test-*/
+# The cases the real-task benchmark writes for the length of a run (item 2026-12-15-001).
+plugins/core/real-tasks/
 
 # graphify's knowledge graph of the engine (local, rebuilt on demand)
 graphify-out/
