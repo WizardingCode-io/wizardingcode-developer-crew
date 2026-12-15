@@ -436,6 +436,7 @@ import {
 } from "./store.ts";
 import {
   checkStrategy,
+  markedFacts,
   parseStrategy,
   RESEARCH_AND_BASE,
   RESEARCHER_FIRST,
@@ -6365,7 +6366,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text: an edit between the review and the ruling loses the review"
           : "reviewer judge (standard route): launch the judge as judge of the strategy";
       return ok(
-        `strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}${lost ? `\n${STRATEGY_REVIEW_LOST}` : ""}`,
+        `strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}${lost ? `\n${STRATEGY_REVIEW_LOST}` : ""}\n${["each mark and the fact line it points at (the marked line says what its bullet says):", ...markedFacts(text, research)].join("\n")}`,
         { hash, reviewer, claims, rows, lost },
       );
     }

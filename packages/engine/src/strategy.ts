@@ -87,6 +87,19 @@ export function factLines(researcherText: string): Set<number> {
   return facts;
 }
 
+/**
+ * Each distinct mark of a strategy beside the research line it points at, for the check's output: a
+ * mark on the wrong line is seen by the writer before the review reads it (item 2026-12-14-006).
+ */
+export function markedFacts(strategyText: string, researcherText: string): string[] {
+  const lines = researcherText.split("\n");
+  const marks = new Set<number>();
+  for (const m of strategyText.matchAll(/\[R(\d+)\]/g)) marks.add(Number(m[1]));
+  return [...marks]
+    .sort((a, b) => a - b)
+    .map((n) => `  [R${n}] ${(lines[n - 1] ?? "").slice(0, 160)}`);
+}
+
 /** Said by the check when an edit follows a CTO review that no ruling took (item 2026-12-14-005). */
 export const STRATEGY_REVIEW_LOST =
   "the CTO's review of the last checked text was never ruled and is lost with this edit: the judge rules the text the CTO read, and the corrections of both follow the ruling in one edit";

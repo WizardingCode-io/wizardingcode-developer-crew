@@ -6906,7 +6906,7 @@ test("SP8-T3 AC-1, AC-4: crew strategy check refuses the faults naming them, nee
   write(root, `.crew/work/${id}/strategy.md`, STRATEGY);
   const ok = await c.run("strategy", id, "check");
   expect(ok.code, ok.err).toBe(0);
-  expect(ok.out.trim()).toMatch(
+  expect(ok.out.split("\n")[0] ?? "").toMatch(
     /^strategy ok: 4 claims marked, 1 scaling row; hash [0-9a-f]{12}; reviewer judge \(standard route\): launch the judge as judge of the strategy$/,
   );
   const inputs = JSON.parse(
@@ -15163,7 +15163,7 @@ test("item 2026-12-14-005 AC-1: on the full route the strategy check says the ju
     );
   const first = await c.run("strategy", id, "check");
   expect(first.code, first.err).toBe(0);
-  expect(first.out.trim().endsWith(NEXT)).toBe(true);
+  expect((first.out.split("\n")[0] ?? "").endsWith(NEXT)).toBe(true);
   expect(first.out).not.toContain(LOST);
   // An edit before any review (a mark fixed): no review to lose.
   write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n`);
@@ -15189,7 +15189,7 @@ test("item 2026-12-14-005 AC-1: on the full route the strategy check says the ju
   write(root, `.crew/work/${id}/strategy.md`, `${STRATEGY}\n\n`);
   const lost = await c.run("strategy", id, "check");
   expect(lost.code, lost.err).toBe(0);
-  expect(lost.out.trim().split("\n")).toEqual([expect.stringContaining(NEXT), LOST]);
+  expect(lost.out.trim().split("\n").slice(0, 2)).toEqual([expect.stringContaining(NEXT), LOST]);
   // The same text checked again: the review already lost is not said twice.
   expect((await c.run("strategy", id, "check")).out).not.toContain(LOST);
   // A review that was ruled is not lost: review, ruling, then the correction.
@@ -15210,7 +15210,7 @@ test("item 2026-12-14-005 AC-1: on the full route the strategy check says the ju
   });
   const s = io(other);
   const standard = await strategyItem(s, other);
-  expect((await s.run("strategy", standard, "check")).out.trim()).toEndWith(
+  expect((await s.run("strategy", standard, "check")).out.split("\n")[0] ?? "").toEndWith(
     "reviewer judge (standard route): launch the judge as judge of the strategy",
   );
 });
@@ -15223,4 +15223,36 @@ test("item 2026-12-14-005 AC-2: the strategy page says the order: the review, th
   expect(page).toContain(
     "Between the CTO's review and the judge's ruling the strategy is not edited: the judge rules the text the CTO read, and the corrections of both are made in one edit after the ruling, which is the second round.",
   );
+});
+
+test("item 2026-12-14-006 AC-8: a strategy check with no fault prints each distinct mark with the fact line it points at", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(root);
+  const id = await strategyItem(c, root);
+  const ok = await c.run("strategy", id, "check");
+  expect(ok.code, ok.err).toBe(0);
+  const lines = ok.out.trimEnd().split("\n");
+  const marks = [...new Set([...STRATEGY.matchAll(/\[R(\d+)\]/g)].map((m) => Number(m[1])))].sort(
+    (a, b) => a - b,
+  );
+  expect(marks.length).toBeGreaterThan(0);
+  const facts = RESEARCH.split("\n");
+  expect(lines.slice(1)).toEqual([
+    "each mark and the fact line it points at (the marked line says what its bullet says):",
+    ...marks.map((n) => `  [R${n}] ${(facts[n - 1] ?? "").slice(0, 160)}`),
+  ]);
+  // A long fact line is cut at 160 characters.
+  const long = `- src/a.ts:1 · ${"a long fact ".repeat(30)}`;
+  write(
+    root,
+    `.crew/work/${id}/conclave/researcher.md`,
+    RESEARCH.replace(facts[(marks[0] ?? 1) - 1] ?? "", long),
+  );
+  const cut = await c.run("strategy", id, "check");
+  expect(cut.code, cut.err).toBe(0);
+  expect(cut.out).toContain(`  [R${marks[0]}] ${long.slice(0, 160)}\n`);
+  expect(cut.out).not.toContain(long.slice(0, 161));
 });

@@ -7959,6 +7959,14 @@ function factLines(researcherText) {
   });
   return facts;
 }
+function markedFacts(strategyText, researcherText) {
+  const lines = researcherText.split(`
+`);
+  const marks = new Set;
+  for (const m of strategyText.matchAll(/\[R(\d+)\]/g))
+    marks.add(Number(m[1]));
+  return [...marks].sort((a, b) => a - b).map((n) => `  [R${n}] ${(lines[n - 1] ?? "").slice(0, 160)}`);
+}
 var STRATEGY_REVIEW_LOST = "the CTO's review of the last checked text was never ruled and is lost with this edit: the judge rules the text the CTO read, and the corrections of both follow the ruling in one edit";
 var RESEARCHER_FIRST = "conclave/researcher.md: the researcher's pass comes before the strategy (references/strategy.md)";
 function checkStrategy(text, researcherText, listed = []) {
@@ -35121,7 +35129,9 @@ ${originNotes.join(`
       const rows = parsedStrategy.rows.length;
       const next = reviewer === "cto" ? "reviewer cto (full route): launch the CTO as reviewer of the strategy, then the judge on this same text: an edit between the review and the ruling loses the review" : "reviewer judge (standard route): launch the judge as judge of the strategy";
       return ok(`strategy ok: ${claims} claims marked, ${rows} scaling row${rows === 1 ? "" : "s"}; hash ${hash.slice(0, 12)}; ${next}${lost ? `
-${STRATEGY_REVIEW_LOST}` : ""}`, { hash, reviewer, claims, rows, lost });
+${STRATEGY_REVIEW_LOST}` : ""}
+${["each mark and the fact line it points at (the marked line says what its bullet says):", ...markedFacts(text, research)].join(`
+`)}`, { hash, reviewer, claims, rows, lost });
     }
     case "design":
       return designCommand(env, args, parsed);
