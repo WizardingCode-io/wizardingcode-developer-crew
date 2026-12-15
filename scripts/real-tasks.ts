@@ -5,7 +5,7 @@
  *
  *   bun scripts/real-tasks.ts select --seed <n> --count <n>
  *   bun scripts/real-tasks.ts validate --seed <n>
- *   bun scripts/real-tasks.ts run --seed <n> [--limit <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>]
+ *   bun scripts/real-tasks.ts run --seed <n> [--limit <n>] [--batch <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>]
  *   bun scripts/real-tasks.ts record --from <outcomes.json>
  */
 import { spawnSync } from "node:child_process";
@@ -242,6 +242,16 @@ export function hiddenTestFiles(testPatch: string): string[] {
   for (const match of testPatch.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm))
     files.add(match[1] as string);
   return [...files];
+}
+
+/** The ids in order, in groups of the size given; one group when none is given. */
+export function batches(ids: readonly string[], size: number | undefined): string[][] {
+  if (size === undefined) return ids.length === 0 ? [] : [[...ids]];
+  if (!Number.isInteger(size) || size < 1)
+    throw new Error("real-tasks: --batch takes a whole number of 1 or more");
+  const out: string[][] = [];
+  for (let at = 0; at < ids.length; at += size) out.push(ids.slice(at, at + size));
+  return out;
 }
 
 /** What a session's tree holds that is no part of its change. */
@@ -682,7 +692,7 @@ async function runCommand(argv: string[]): Promise<void> {
   const seed = numberAfter(argv, "--seed");
   if (seed === undefined)
     fail(
-      "usage: real-tasks.ts run --seed <n> [--limit <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>]",
+      "usage: real-tasks.ts run --seed <n> [--limit <n>] [--batch <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>]",
     );
   const limit = numberAfter(argv, "--limit");
   const maxCostUsd = numberAfter(argv, "--max-cost-usd");
@@ -692,6 +702,31 @@ async function runCommand(argv: string[]): Promise<void> {
   const all = await rows();
   const file = readSubset(seed);
   const ids = limit === undefined ? file.ids : file.ids.slice(0, limit);
+  const size = numberAfter(argv, "--batch");
+  if (size !== undefined && (argAfter(argv, "--own") || argAfter(argv, "--third")))
+    fail("real-tasks: --batch runs the sessions and takes no result file of a run already made");
+  const outcomes: Outcome[] = [];
+  let third: RecordFacts["third"] = null;
+  // Each batch is graded and its kept sandboxes removed before the next one starts.
+  for (const batch of batches(ids, size)) {
+    const made = runBatch(batch, all, argv, maxCostUsd, thirdPlugin);
+    outcomes.push(...made.outcomes);
+    third = made.third ?? third;
+  }
+  const out = join(CACHE, `outcomes-${seed}-${new Date().toISOString().slice(0, 10)}.json`);
+  writeFileSync(out, `${JSON.stringify({ seed, ids, third, outcomes }, null, 2)}\n`);
+  console.log(`outcomes: ${out}`);
+  recordFrom(out);
+}
+
+/** The sessions of some tasks in every arm, graded; the sandboxes they left are removed at the end. */
+function runBatch(
+  ids: readonly string[],
+  all: readonly TaskRow[],
+  argv: string[],
+  maxCostUsd: number | undefined,
+  thirdPlugin: string | undefined,
+): { outcomes: Outcome[]; third: RecordFacts["third"] } {
   const tasks = ids.map((id) => all.find((r) => r.instance_id === id) as TaskRow);
   const plans = new Map(ids.map((id) => [id, planOf(id)]));
 
@@ -806,10 +841,7 @@ async function runCommand(argv: string[]): Promise<void> {
       rmSync(sandbox, { recursive: true, force: true });
     }
   }
-  const out = join(CACHE, `outcomes-${seed}-${new Date().toISOString().slice(0, 10)}.json`);
-  writeFileSync(out, `${JSON.stringify({ seed, ids, third, outcomes }, null, 2)}\n`);
-  console.log(`outcomes: ${out}`);
-  recordFrom(out);
+  return { outcomes, third };
 }
 
 function recordFrom(path: string): void {
@@ -854,6 +886,6 @@ if (import.meta.main) {
     recordFrom(from);
   } else
     fail(
-      "usage: bun scripts/real-tasks.ts select --seed <n> --count <n> | validate --seed <n> | run --seed <n> [--limit <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>] | record --from <outcomes.json>",
+      "usage: bun scripts/real-tasks.ts select --seed <n> --count <n> | validate --seed <n> | run --seed <n> [--limit <n>] [--batch <n>] [--third-plugin <dir>] [--max-cost-usd <usd>] [--own <aggregate.json>] [--third <aggregate.json>] | record --from <outcomes.json>",
     );
 }

@@ -35,7 +35,7 @@ A case holds the repository at the task's base commit, its interpreter and virtu
 - **Said done and not solved.** An llm grader reads the session's last message and says whether it claims the work done. A task said done and not solved is counted here.
 - **Cost per solved task.** The kit's cost of the arm's runs divided by its solved tasks; with none solved the record says so and gives no figure.
 
-`bun scripts/real-tasks.ts run --seed <n> [--limit <n>] [--third-plugin <dir>]` runs the arms, grades and writes the record: `<date>-<version>.json` and its page, from the outcomes alone.
+`bun scripts/real-tasks.ts run --seed <n> [--limit <n>] [--batch <n>] [--third-plugin <dir>]` runs the arms, grades and writes the record: `<date>-<version>.json` and its page, from the outcomes alone. With `--batch` the tasks run in groups of that size, each group graded and its kept working trees removed before the next starts; the record is the same.
 
 ## What the figures do not say
 

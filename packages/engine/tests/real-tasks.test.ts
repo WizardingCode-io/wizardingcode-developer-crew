@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { evalInvocation, JUDGE_MODEL } from "../../../scripts/eval.ts";
 import {
+  batches,
   caseFiles,
   eligible,
   hiddenTestFiles,
@@ -361,4 +362,15 @@ test("item 2026-12-15-001 AC-3: a file the session removed leaves the patch as a
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("item 2026-12-15-002 AC-1: a run's tasks are cut in order into batches of n, the last one shorter, one batch with no n, and an n below 1 is refused", () => {
+  expect(batches(["a", "b", "c", "d", "e"], 2)).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+  expect(batches(["a", "b"], 5)).toEqual([["a", "b"]]);
+  expect(batches(["a", "b", "c"], undefined)).toEqual([["a", "b", "c"]]);
+  expect(batches([], 3)).toEqual([]);
+  expect(() => batches(["a"], 0)).toThrow("real-tasks: --batch takes a whole number of 1 or more");
+  expect(() => batches(["a"], 1.5)).toThrow(
+    "real-tasks: --batch takes a whole number of 1 or more",
+  );
 });
