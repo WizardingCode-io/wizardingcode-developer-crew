@@ -38,6 +38,6 @@
     "tokio": "knowledge/tokio.md"
   },
   "team": null,
-  "evals": [],
+  "evals": ["pack-rust-refines-the-gates", "pack-rust-absent"],
   "provenance": []
 }

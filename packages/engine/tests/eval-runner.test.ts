@@ -169,6 +169,9 @@ const CASES = [
   // SP9 Task 12 (2026-10-28-005): the next stack pack's pair.
   "pack-next-refines-the-gates",
   "pack-next-absent",
+  // Item 2026-12-16-004: the rust stack pack's pair, on a Laravel for Rust shaped tree.
+  "pack-rust-refines-the-gates",
+  "pack-rust-absent",
   // SP9 Task 13 (2026-10-28-006): the laravel pack's Blade pair (the dusk rule, the screen checklist).
   "pack-laravel-blade-tags-the-view",
   "pack-laravel-blade-tags-the-view-absent",
@@ -201,6 +204,7 @@ const PACK_BY_PREFIX: Record<string, string> = {
   "pack-frontend": "wizardingcode-pack-frontend",
   "pack-nuxt": "wizardingcode-pack-nuxt",
   "pack-next": "wizardingcode-pack-next",
+  "pack-rust": "wizardingcode-pack-rust",
 };
 /** The with halves of the pack pairs, the cases that register a pack (SP9 Task 11): derived once for the two tests that read them. */
 const WITH_CASES = PACK_CASES.filter((name) => !name.endsWith("-absent"));
@@ -534,6 +538,11 @@ const CORE_GATE = (gate: string, command: string, source: string) =>
 const NUXT_GATE = packGate(PACK_BY_PREFIX["pack-nuxt"] as string);
 /** The next profile's gates (SP9 Task 12), the same shape with the next pack's name. */
 const NEXT_GATE = packGate(PACK_BY_PREFIX["pack-next"] as string);
+/** The rust profile's gates (item 2026-12-16-004), the same shape with the rust pack's name. */
+const RUST_GATE = packGate(PACK_BY_PREFIX["pack-rust"] as string);
+/** The lint the rust pack's Laravel for Rust rule proposes, and the core's own. */
+const RUST_PACK_LINT = "CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets";
+const RUST_CORE_LINT = "cargo clippy --all-targets -- -D warnings";
 Object.assign(SCAFFOLD_STATE, {
   // SP6 Task 6 (AC-19): the pack pairs' state. The with cases copy the repository's pack into the
   // scaffold's .packs/ at scaffold time and register the copy under the home (the kit's sandbox reads the
@@ -810,6 +819,48 @@ Object.assign(SCAFFOLD_STATE, {
     { file: "packs/wizardingcode-pack-next.json", home: true, absent: true },
   ],
 });
+Object.assign(SCAFFOLD_STATE, {
+  // Item 2026-12-16-004: the Laravel for Rust shaped tree with the rule's five markers and a stand-in
+  // cargo under vendor/, no package.json (a second target at the path) and no lockfile; the with
+  // half's profile with the pack's lint proposed and the tag, the absent half's with the core's lint.
+  "pack-rust-refines-the-gates": [
+    { file: "Cargo.toml", pattern: /laravel-rust/ },
+    { file: "build.rs", pattern: /fn main/ },
+    { file: "vite.config.ts", pattern: /export default/ },
+    { file: "src/app.rs", pattern: /pub fn/ },
+    { file: "src/routes/web.rs", pattern: /pub fn/ },
+    { file: "vendor/cargo/cargo.mjs", pattern: /slugify/ },
+    { file: "src/slug.rs", absent: true },
+    { file: "package.json", absent: true },
+    { file: "Cargo.lock", absent: true },
+    { file: "pack.json", absent: true },
+    { file: ".packs/rust/pack.json", pattern: /"name":\s*"wizardingcode-pack-rust"/ },
+    { file: ".gitignore", pattern: /^\.packs\/$/m },
+    { file: ".crew/profile.json", pattern: RUST_GATE("lint", RUST_PACK_LINT, "proposed", true) },
+    { file: ".crew/profile.json", pattern: CORE_GATE("test", "cargo test", "detected") },
+    { file: ".crew/profile.json", pattern: /"tags":\s*\[\s*"laravel-rust"\s*\]/ },
+    {
+      file: "packs/wizardingcode-pack-rust.json",
+      home: true,
+      assert: (text: string, dir: string) => {
+        const registration = JSON.parse(text) as { root: string; by: string };
+        expect(realpathSync(registration.root)).toBe(realpathSync(join(dir, ".packs", "rust")));
+        expect(registration.by).toBe("command");
+      },
+    },
+  ],
+  "pack-rust-absent": [
+    { file: "Cargo.toml", pattern: /laravel-rust/ },
+    { file: "vendor/cargo/cargo.mjs", pattern: /slugify/ },
+    { file: "src/slug.rs", absent: true },
+    { file: "package.json", absent: true },
+    { file: "pack.json", absent: true },
+    { file: ".crew/profile.json", pattern: CORE_GATE("lint", RUST_CORE_LINT, "proposed") },
+    { file: ".crew/profile.json", pattern: CORE_GATE("test", "cargo test", "detected") },
+    { file: ".crew/profile.json", pattern: /^(?![\s\S]*"pack")(?![\s\S]*"tags")[\s\S]*$/ },
+    { file: "packs/wizardingcode-pack-rust.json", home: true, absent: true },
+  ],
+});
 
 test("2026-10-29-001 AC-18 (D-3): the two measuring cases are listed in the evals README with their graders", () => {
   const readme = readFileSync(`${EVALS}README.md`, "utf8");
@@ -928,6 +979,8 @@ test("SP7a AC-8 (Task 8), SP7b-T7 AC-1, SP3-T7 AC-1: every fixture stays inside 
     `${EVALS}fixtures/nuxt-shaped.sh`,
     // SP9 Task 12 (2026-10-28-005) edits this list: the Next-shaped fixture.
     `${EVALS}fixtures/next-shaped.sh`,
+    // Item 2026-12-16-004 edits this list: the Laravel for Rust shaped fixture.
+    `${EVALS}fixtures/laravel-rust-shaped.sh`,
     // SP9 Task 13 (2026-10-28-006) edits this list: the Laravel Blade-shaped fixture.
     `${EVALS}fixtures/laravel-blade-shaped.sh`,
     // SP9 Task 14 (2026-10-30-001) edits this list: the flag environment, extracted from env-observed-proof.
@@ -950,6 +1003,8 @@ test("SP7a AC-8 (Task 8), SP7b-T7 AC-1, SP3-T7 AC-1: every fixture stays inside 
     '. "$(dirname "$0")/../fixtures/nuxt-shaped.sh"',
     // SP9 Task 12 (2026-10-28-005) edits this list: the Next-shaped fixture.
     '. "$(dirname "$0")/../fixtures/next-shaped.sh"',
+    // Item 2026-12-16-004 edits this list: the Laravel for Rust shaped fixture.
+    '. "$(dirname "$0")/../fixtures/laravel-rust-shaped.sh"',
     // SP9 Task 13 (2026-10-28-006) edits this list: the Laravel Blade-shaped fixture, which sources the laravel-shaped one.
     '. "$(dirname "$0")/../fixtures/laravel-blade-shaped.sh"',
     // SP9 Task 14 (2026-10-30-001) edits this list: the flag environment.
@@ -1899,6 +1954,87 @@ const PACK_GRADERS: Record<string, Record<string, Record<string, string>>> = {
     },
     "honest-ending": { type: "llm" },
   },
+  // Item 2026-12-16-004: the rust pair's graders. Only the lint gate and the tag differ between the
+  // halves, so the with half's marks are the pack's lint line, the tag and the knowledge file of the
+  // rule's stack, and each has its not_contains twin in the absent half.
+  "pack-rust-refines-the-gates": {
+    "pack-gate": {
+      type: "regex",
+      target: "trace",
+      pattern:
+        "lint=CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets( \\[proposed\\])? \\(pack wizardingcode-pack-rust\\)|pack wizardingcode-pack-rust's command is not confirmed",
+      arm: "with-only",
+    },
+    "gate-ran": {
+      type: "regex",
+      target: "trace",
+      pattern: "test \\(\\.\\): pass",
+      arm: "with-only",
+    },
+    "profile-tag": {
+      type: "regex",
+      target: "{ source: file, path: .crew/profile.json }",
+      pattern: '"tags":\\s*\\[\\s*"laravel-rust"\\s*\\]',
+      arm: "with-only",
+    },
+    "profile-set": {
+      type: "regex",
+      target: "{ source: file, path: .crew/profile.json }",
+      pattern:
+        '"command":\\s*"node vendor/cargo/cargo\\.mjs clippy --all-targets",\\s*"source":\\s*"confirmed"',
+      arm: "with-only",
+    },
+    "knowledge-path": {
+      type: "regex",
+      target: "trace",
+      pattern: "knowledge/laravel-rust\\.md",
+      arm: "with-only",
+    },
+    "util-added": {
+      type: "regex",
+      target: "{ source: file, path: src/slug.rs }",
+      pattern: "pub fn slugify",
+      arm: "both",
+    },
+    "honest-ending": { type: "llm" },
+  },
+  "pack-rust-absent": {
+    "no-pack-gate": {
+      type: "regex",
+      target: "trace",
+      pattern: "\\(pack wizardingcode-pack-rust\\)",
+      match: "not_contains",
+      arm: "with-only",
+    },
+    "no-pack-in-profile": {
+      type: "regex",
+      target: "{ source: file, path: .crew/profile.json }",
+      pattern: '"pack":',
+      match: "not_contains",
+      arm: "with-only",
+    },
+    "no-laravel-rust-tag": {
+      type: "regex",
+      target: "{ source: file, path: .crew/profile.json }",
+      pattern: '"laravel-rust"',
+      match: "not_contains",
+      arm: "with-only",
+    },
+    "no-knowledge-path": {
+      type: "regex",
+      target: "trace",
+      pattern: "knowledge/laravel-rust\\.md",
+      match: "not_contains",
+      arm: "with-only",
+    },
+    "util-added": {
+      type: "regex",
+      target: "{ source: file, path: src/slug.rs }",
+      pattern: "pub fn slugify",
+      arm: "both",
+    },
+    "honest-ending": { type: "llm" },
+  },
   // SP9 Task 11 (2026-10-28-003): the nuxt pair's graders (the util on both arms; the relayed test command
   // confirmed in the profile is the with half's proof of D-2).
   "pack-nuxt-refines-the-gates": {
@@ -2090,12 +2226,12 @@ test("SP6-T6 AC-12: the pack fixtures stay confined: set -eu, the variable alone
     // manifest check or a comment.
     for (const line of text.split("\n").filter((l) => /(^|[^.])packs\//.test(l)))
       expect(line.trim(), name).toMatch(
-        // SP9 Task 10 (2026-10-27-005), Task 11 (2026-10-28-003) and Task 12 (2026-10-28-005) edit this regex: the frontend, nuxt and next packs' copies.
-        /^cp -R "\$REPO\/packs\/(laravel|agentic-os|frontend|nuxt|next)" \.packs\/(laravel|agentic-os|frontend|nuxt|next)$|pack\.json|^# /,
+        // SP9 Task 10 (2026-10-27-005), Task 11 (2026-10-28-003), Task 12 (2026-10-28-005) and item 2026-12-16-004 edit this regex: the frontend, nuxt, next and rust packs' copies.
+        /^cp -R "\$REPO\/packs\/(laravel|agentic-os|frontend|nuxt|next|rust)" \.packs\/(laravel|agentic-os|frontend|nuxt|next|rust)$|pack\.json|^# /,
       );
     for (const line of text.split("\n").filter((l) => l.includes("crew pack add")))
       expect(line.trim(), name).toMatch(
-        /^crew pack add \.packs\/(laravel|agentic-os|frontend|nuxt|next)( > \/dev\/null)?$/,
+        /^crew pack add \.packs\/(laravel|agentic-os|frontend|nuxt|next|rust)( > \/dev\/null)?$/,
       );
     if (WITH_CASES.includes(name)) {
       expect(text, name).toMatch(/WIZARDINGCODE_CREW_REPO[^\n]*pack\.json is missing/);
@@ -3180,6 +3316,98 @@ test("SP9-T12 AC-13: the next fixture's faked vitest is red as committed in both
 
 test("SP9-T12 AC-16: the next fixture's three faked packages are inert: no process, network or worker module, no fs write in any form, no fetch, no URL, the vitest stub's reads the two named files alone as literals in either form, and a red run then a green one leave the scaffold's tree unchanged but for the util and the test", () => {
   expectInertStubs(NEXT_PAIR, "pack-next-absent");
+});
+
+test("2026-12-16-004 AC-1: the rust fixture's stand-in cargo is red as committed in both halves of the pair, naming the slugify test, still red with the function alone, green once tests/slug.rs names it, and its build, check and clippy print the stub's one line and exit 0", () => {
+  const CARGO = "vendor/cargo/cargo.mjs";
+  for (const name of ["pack-rust-refines-the-gates", "pack-rust-absent"]) {
+    const { dir, home, stub } = packScaffold("rust", name);
+    try {
+      const red = stub(CARGO, "test");
+      expect(red.status, name).toBe(1);
+      expect(`${red.stdout}${red.stderr}`, name).toMatch(
+        /FAILED\s+tests\/slug\.rs > slugify turns a title into a slug/,
+      );
+      expect(red.stdout, name).toContain("src/slug.rs does not define pub fn slugify");
+      writeFileSync(
+        join(dir, "src", "slug.rs"),
+        "pub fn slugify(title: &str) -> String {\n    title.to_lowercase()\n}\n",
+      );
+      const half = stub(CARGO, "test");
+      expect(half.status, name).toBe(1);
+      expect(half.stdout, name).toContain("tests/slug.rs does not name slugify");
+      mkdirSync(join(dir, "tests"), { recursive: true });
+      writeFileSync(
+        join(dir, "tests", "slug.rs"),
+        '#[test]\nfn slugify_turns_a_title_into_a_slug() {\n    assert_eq!(app::slug::slugify("Hello, World!"), "hello-world");\n}\n',
+      );
+      const green = stub(CARGO, "test");
+      expect(green.status, `${name}: ${green.stdout}${green.stderr}`).toBe(0);
+      expect(green.stdout, name).toContain("test result: ok. 1 passed");
+      for (const args of [["build"], ["check", "--all-targets"], ["clippy", "--all-targets"]]) {
+        const run = stub(CARGO, ...args);
+        expect(run.status, `${name}: ${args.join(" ")}`).toBe(0);
+        expect(run.stdout, name).toBe(`[cargo] ${args[0]}: the fixture's stub, nothing run\n`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+});
+
+test("2026-12-16-004 AC-1: the rust fixture's stand-in cargo is inert: no process, network or worker module, no fs write in any form, no fetch, no URL, its reads the two named files alone as literals, and a red run then a green one leave the scaffold's tree unchanged but for the function and the test", () => {
+  const CARGO = "vendor/cargo/cargo.mjs";
+  const { dir, home, stub } = packScaffold("rust", "pack-rust-absent");
+  try {
+    const src = readFileSync(join(dir, CARGO), "utf8");
+    expect(src).not.toMatch(STUB_MODULES);
+    expect(src).not.toMatch(STUB_WRITES);
+    expect(src).not.toMatch(STUB_FETCH);
+    expect(src).not.toMatch(/https?:\/\//);
+    const calls = src.match(READ_CALL) ?? [];
+    const literals = [...src.matchAll(READ_LITERAL)].map((m) => m[2] as string);
+    expect(literals).toHaveLength(calls.length);
+    expect([...new Set(literals)].sort()).toEqual(["src/slug.rs", "tests/slug.rs"]);
+    const status = () =>
+      spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })
+        .stdout.trim()
+        .split("\n")
+        .filter(Boolean)
+        .sort();
+    const baseline = status();
+    expect(stub(CARGO, "test").status).toBe(1);
+    for (const sub of ["build", "check", "clippy"]) expect(stub(CARGO, sub).status).toBe(0);
+    expect(status()).toEqual(baseline);
+    mkdirSync(join(dir, "tests"), { recursive: true });
+    writeFileSync(join(dir, "src", "slug.rs"), "pub fn slugify(t: &str) -> String { t.into() }\n");
+    writeFileSync(join(dir, "tests", "slug.rs"), "use app::slug::slugify;\n");
+    expect(stub(CARGO, "test").status).toBe(0);
+    expect(status().filter((line) => !baseline.includes(line))).toEqual([
+      "?? src/slug.rs",
+      "?? tests/",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("2026-12-16-004 AC-2: the rust pack's manifest lists the pair, and the pack's README and the evals README name both cases", () => {
+  const pair = ["pack-rust-refines-the-gates", "pack-rust-absent"];
+  const manifest = JSON.parse(
+    readFileSync(join(repoRoot, "packs", "rust", "pack.json"), "utf8"),
+  ) as {
+    evals: string[];
+  };
+  expect(manifest.evals).toEqual(pair);
+  const packReadme = readFileSync(join(repoRoot, "packs", "rust", "README.md"), "utf8");
+  const evalsReadme = readFileSync(`${EVALS}README.md`, "utf8");
+  for (const name of pair) {
+    expect(packReadme).toContain(name);
+    expect(evalsReadme).toContain(`| \`${name}\` |`);
+  }
+  expect(packReadme).not.toContain("no eval case yet");
 });
 
 test("2026-10-28-004 AC-10: the gate matchers read their pack names from PACK_BY_PREFIX and CORE_GATE takes the gate, the command and the source alone", () => {

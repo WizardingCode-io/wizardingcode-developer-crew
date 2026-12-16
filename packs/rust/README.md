@@ -34,7 +34,7 @@ crew pack add packs/rust
 
 ## The cases
 
-The pack has no eval case yet: a session in the eval kit's sandbox has no cargo, so the pair that shows the pack's difference needs a faked `cargo` and is an item of its own. Until then the pack is proven by the engine's check of it and by the rows of `packages/engine/tests/pack-rust.test.ts` and `packs-content.test.ts` in the core repository.
+The pack ships with the cases that show its difference (`plugins/core/evals` of the core repository, item 2026-12-16-004): `pack-rust-refines-the-gates` (a Laravel for Rust shaped tree with the pack registered: the profile's lint gate proposed with the pack's name, `lint=CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets [proposed] (pack wizardingcode-pack-rust)`, the target tagged `laravel-rust`, the knowledge path `knowledge/laravel-rust.md` printed by `crew team`; the kit's sandbox has no cargo, so the prompt relays, as the person's decision, `node` commands over a stand-in cargo committed in the fixture for the four gates, and the gate runs green) beside `pack-rust-absent` (the same tree without the pack: the core's Rust target with its own proposed lint, no pack mark, no tag, no knowledge path). The pair measures the Laravel for Rust rule alone: a plain crate, and Axum, Actix Web, Rocket and Tokio, get the pack's knowledge by key and have no case. What passes in the sandbox is the stand-in, so the pair shows what the pack changes in the profile and in what a session reads, not that clippy accepts the code. Their figures are in the item's evals record, `docs/evals/2026-12-16-rust-pack-pair-results.md` of the core repository.
 
 ## Sources read on 2026-12-16
 
