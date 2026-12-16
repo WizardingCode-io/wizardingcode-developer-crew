@@ -1,0 +1,43 @@
+{
+  "name": "wizardingcode-pack-rust",
+  "version": "1.0.0",
+  "kind": "stack",
+  "core": ">=1.0.0",
+  "verifiedAgainst": {
+    "rust": "1.100.x",
+    "laravel-rust": "0.3.x",
+    "axum": "0.8.x",
+    "actix-web": "4.x",
+    "rocket": "0.5.x",
+    "tokio": "1.x",
+    "cargo-audit": "0.23.0"
+  },
+  "detectors": [
+    {
+      "stack": "laravel-rust",
+      "extends": "rust",
+      "markers": ["Cargo.toml", "build.rs", "vite.config.ts", "src/app.rs", "src/routes/web.rs"],
+      "packageManager": "cargo",
+      "gates": {
+        "lint": "CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets"
+      }
+    }
+  ],
+  "checklists": [
+    "checklists/rust-public-api.md",
+    "checklists/rust-async-handler.md",
+    "checklists/rust-unsafe.md",
+    "checklists/laravel-rust-migration.md"
+  ],
+  "knowledge": {
+    "rust": "knowledge/rust.md",
+    "laravel-rust": "knowledge/laravel-rust.md",
+    "axum": "knowledge/axum.md",
+    "actix-web": "knowledge/actix-web.md",
+    "rocket": "knowledge/rocket.md",
+    "tokio": "knowledge/tokio.md"
+  },
+  "team": null,
+  "evals": [],
+  "provenance": []
+}

@@ -190,7 +190,8 @@ test(`${ITEM} AC-6: plugin:check runs the core through the script and the packs 
   expect(scripts["plugin:check"]).toBe(
     [
       "bun scripts/plugin-validate.ts plugins/core",
-      ...["laravel", "agentic-os", "frontend", "nuxt", "next"].map(
+      // Item 2026-12-16-002 edits this list: the rust pack is the sixth.
+      ...["laravel", "agentic-os", "frontend", "nuxt", "next", "rust"].map(
         (pack) => `claude plugin validate packs/${pack} --strict`,
       ),
       "claude plugin test plugins/core",

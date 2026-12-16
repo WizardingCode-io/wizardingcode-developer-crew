@@ -7,17 +7,18 @@ There are two kinds:
 - A **stack pack** has a detector rule: on a project of its stack it proposes the stack's test, lint and type-check commands and serves the stack's knowledge.
 - A **team pack** has a team template: it seats a team as the expert's knowledge seat on the paths where that team's files live.
 
-## The five packs
+## The six packs
 
 | Pack | Kind | What it brings |
 | :- | :- | :- |
 | `wizardingcode-pack-laravel` | Stack | Laravel's test, lint and type-check commands proposed on a tree with `artisan`, checklists, and the knowledge of Laravel with Blade, Livewire and Dusk |
 | `wizardingcode-pack-nuxt` | Stack | Nuxt's test, lint and type-check commands proposed, with the knowledge of Nuxt 4 |
 | `wizardingcode-pack-next` | Stack | Next's test and lint commands proposed, with the knowledge of Next 16 |
+| `wizardingcode-pack-rust` | Stack | The knowledge of Rust 1.100 and Cargo for any Rust target, of Axum, Actix Web, Rocket and Tokio by key, four checklists, and a rule that tells a Laravel for Rust application, tags it and proposes its lint command |
 | `wizardingcode-pack-frontend` | Team | The frontend team's expert seated on the component and page paths, with the knowledge of motion and of the interface floor, and the checklists `screen`, `motion` and `design-contract` |
 | `wizardingcode-pack-agentic-os` | Team | The agentic team seated on the paths where agents, skills, prompts and hooks live |
 
-Each pack's own page says what it was verified against and what it changes in a project: [`packs/laravel`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/laravel/README.md), [`packs/nuxt`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/nuxt/README.md), [`packs/next`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/next/README.md), [`packs/frontend`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/frontend/README.md), [`packs/agentic-os`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/agentic-os/README.md).
+Each pack's own page says what it was verified against and what it changes in a project: [`packs/laravel`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/laravel/README.md), [`packs/nuxt`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/nuxt/README.md), [`packs/next`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/next/README.md), [`packs/rust`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/rust/README.md), [`packs/frontend`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/frontend/README.md), [`packs/agentic-os`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/blob/main/packs/agentic-os/README.md).
 
 ## Install
 

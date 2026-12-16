@@ -90,6 +90,7 @@ A pack is knowledge that installs apart from the core (vision §11), as data the
 - `wizardingcode-pack-frontend`, a team pack: its template seats the frontend team's expert on the component and page paths, with the knowledge of motion and of the interface floor.
 - `wizardingcode-pack-nuxt`, a stack pack: its rule proposes Nuxt's test, lint and type-check commands, with Nuxt 4's knowledge.
 - `wizardingcode-pack-next`, a stack pack: its rule proposes Next's test and lint commands, with Next 16's knowledge.
+- `wizardingcode-pack-rust`, a stack pack: the knowledge of Rust 1.100 and Cargo for any Rust target, of Axum, Actix Web, Rocket and Tokio by key, four checklists, and a rule that tells a Laravel for Rust application, tags it and proposes its lint command ([`packs/rust`](packs/rust/README.md)).
 
 Each pack ships with a with/without pair of eval cases that shows its difference on the same tree (the pack's gate proposed with its name and the knowledge path served; the seat and the knowledge path), run and recorded in [`docs/evals/2026-10-21-sp6-results.md`](docs/evals/2026-10-21-sp6-results.md).
 

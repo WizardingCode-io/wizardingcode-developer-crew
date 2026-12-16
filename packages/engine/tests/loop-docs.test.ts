@@ -36,6 +36,9 @@ test("2026-10-25-005 AC-11: ADR 0015 records the decisions and supersedes ADR 00
     // SP9 Task 11 (2026-10-28-003) edits this list: the nuxt pack's two files.
     "packs/nuxt/.claude-plugin/plugin.json",
     "packs/nuxt/pack.json",
+    // Item 2026-12-16-002 edits this list: the rust pack's two files.
+    "packs/rust/.claude-plugin/plugin.json",
+    "packs/rust/pack.json",
     "plugins/core/.claude-plugin/plugin.json",
   ]);
   expect(existsSync(`${root}docs/improve/README.md`)).toBe(true);

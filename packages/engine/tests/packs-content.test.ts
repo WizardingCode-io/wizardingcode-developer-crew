@@ -47,6 +47,8 @@ const ROOTS = {
   nuxt: join(REPO, "packs", "nuxt"),
   // SP9 Task 12 (2026-10-28-005) edits this list: the next stack pack joins the four.
   next: join(REPO, "packs", "next"),
+  // Item 2026-12-16-002 edits this list: the rust stack pack joins the five.
+  rust: join(REPO, "packs", "rust"),
 } as const;
 const LARAVEL = "wizardingcode-pack-laravel";
 const AGENTIC = "wizardingcode-pack-agentic-os";
@@ -1411,9 +1413,10 @@ test("2026-10-29-001 AC-9: the frontend pack's knowledge holds the dated UI tell
   expect([...sourcesOf(root)]).toContain("https://github.com/Leonxlnx/taste-skill");
 });
 
-test("2026-10-30-003 AC-1: the README names the five packs and says no fewer", () => {
+// Item 2026-12-16-002 edits this row: the rust pack is the sixth.
+test("2026-10-30-003 AC-1: the README names the six packs and says no fewer", () => {
   const readme = read(join(REPO, "README.md"));
-  for (const pack of ["laravel", "agentic-os", "frontend", "nuxt", "next"])
+  for (const pack of ["laravel", "agentic-os", "frontend", "nuxt", "next", "rust"])
     expect(readme, pack).toContain(`- \`wizardingcode-pack-${pack}\``);
   expect(readme).not.toContain("two first packs");
 });
