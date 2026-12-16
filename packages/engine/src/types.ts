@@ -769,8 +769,12 @@ export interface ObjectionLedger {
 }
 
 export interface Skip {
-  /** `tdd:<criterion id>`, `gate:<gate name>` or a phase name. */
+  /** `tdd:<criterion id>`, `gate:<gate name>`, `gate:<gate name>@<target path>` or a phase name. */
   step: string;
+  /** A gate skip scoped to one target (item 2026-12-16-003): the target's path, matched as a field, never parsed out of the step. */
+  target?: string;
+  /** With `target`, where two targets share the path: the stack of the one meant. */
+  stack?: Stack;
   reason: string;
   at: string;
   by?: DecidedBy;

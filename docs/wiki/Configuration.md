@@ -42,7 +42,7 @@ Each of these records a decision that is yours.
 | `attendedDecisions` | `relay` | With a person present: `relay`, the agent runs a decision's command after your yes in the conversation; `prompt`, a permission prompt signs it |
 | `unattendedDecisions` | `wait` | With nobody present: `wait`, the item waits for a person; `count`, the agent's decision counts; `validator`, the validator decides under a named rule |
 | `unattendedPolicyChanges` | `never` | `validator` lets the validator lower one of eight caps where nobody watches, never raise one |
-| `allowSkips` | `["e2e"]` | What may be skipped. Gates are mandatory unless a person lists one here; a test-first step is skipped only where `tdd` is listed |
+| `allowSkips` | `["e2e"]` | What may be skipped. Gates are mandatory unless a person lists one here; a test-first step is skipped only where `tdd` is listed. An entry `<gate>@<path>` (`test@scripts`) allows the skip of that gate at that target alone, taken with `crew skip <id> <gate> --target <path>` |
 | `standingE2eSkip` | none | Your one decision that the e2e gate is skipped on every item while the project cannot run it |
 | `requiredGates` | `[]` | Gates required on every item |
 | `judgementGates` | `[]` | Judgement gates planned on every item |

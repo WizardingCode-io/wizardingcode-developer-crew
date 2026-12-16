@@ -7284,9 +7284,15 @@ function loadPolicyFile(paths) {
     tampered: read.tampered
   };
 }
-function skipAllowed(policy, step) {
+function skipAllowed(policy, step, scope) {
   const bare = step.replace(/^(gate|tdd):/, "");
-  return policy.allowSkips.some((s) => s === "*" || s === step || s === bare || s === "tdd" && step.startsWith("tdd:"));
+  const forms = scope ? [
+    scope.gate,
+    `gate:${scope.gate}`,
+    `${scope.gate}@${scope.target}`,
+    `gate:${scope.gate}@${scope.target}`
+  ] : [step, bare];
+  return policy.allowSkips.some((s) => s === "*" || forms.includes(s) || s === "tdd" && step.startsWith("tdd:"));
 }
 function lowerBound(policy) {
   return Number((1 - policy.verify.threshold).toFixed(2));
@@ -9279,8 +9285,14 @@ function closeDebate(work, tokens) {
 function approve(work, what, decision = USER) {
   work.approvals.push({ what, at: nowIso(), ...decision });
 }
-function addSkip(work, step, reason, decision = USER) {
-  work.skips.push({ step, reason, at: nowIso(), ...decision });
+function addSkip(work, step, reason, decision = USER, scope) {
+  work.skips.push({ step, ...scope, reason, at: nowIso(), ...decision });
+}
+function scopedStep(gate, target, stack) {
+  return `gate:${gate}@${target}${stack ? ` (${stack})` : ""}`;
+}
+function lineSkip(work, planned, policy) {
+  return work.skips.find((s) => decisionCounts(policy, s) && (s.target === undefined ? s.step === `gate:${planned.gate}` : s.step.startsWith(`gate:${planned.gate}@`) && s.target === planned.target && (s.stack ?? null) === (planned.stack ?? null)));
 }
 function isSkipped(work, step, policy) {
   return work.skips.some((s) => s.step === step && decisionCounts(policy, s));
@@ -18377,9 +18389,9 @@ async function runGates(paths, work, profile, policy, options = {}) {
       continue;
     const previousStanding = gate === "e2e" && evidence.runs.some((r) => r.gate === "e2e" && r.standing !== undefined);
     evidence.runs = evidence.runs.filter((r) => !superseded(r, one));
-    const counted = work.skips.find((s) => s.step === `gate:${gate}` && decisionCounts(policy, s));
+    const counted = lineSkip(work, one, policy);
     const byStanding = gate === "e2e" && !counted && "holds" in standing ? standing.holds : null;
-    if (isSkipped(work, `gate:${gate}`, policy) || byStanding) {
+    if (counted || byStanding) {
       evidence.runs.push({
         gate,
         target,
@@ -20039,7 +20051,7 @@ function computeVerdict(input) {
   const multiTarget = new Set(expected.map((e) => e.target)).size > 1;
   for (const planned of expected) {
     const { gate } = planned;
-    if (isSkipped(work, `gate:${gate}`, policy))
+    if (lineSkip(work, planned, policy))
       continue;
     const label = gateLabel(planned, multiTarget);
     const run = evidence.runs.find((r) => runMatches(r, planned));
@@ -31039,7 +31051,7 @@ var KNOWN_FLAGS = {
   tdd: ["reason"],
   gate: ["only"],
   judgement: ["ruling", "not-run", "reason", "task"],
-  skip: ["reason", "mode"],
+  skip: ["reason", "mode", "target", "stack"],
   evidence: [],
   status: [],
   env: [],
@@ -31207,12 +31219,39 @@ function skipStep(work, raw) {
     return raw;
   return null;
 }
+function skipScope(profile, raw, parsed) {
+  const { target, stack } = parsed.flags;
+  if (target === undefined)
+    return stack === undefined ? null : "--stack says which target at a path: give --target <path> with it";
+  const only = "only a deterministic gate's skip takes --target";
+  const name = raw.startsWith("gate:") ? raw.slice(5) : raw;
+  if (isJudgementGateName(name))
+    return `${only}: ${name} is a judgement gate`;
+  if (!GATE_NAMES.includes(name))
+    return `${only}: ${raw} is not a gate`;
+  if (typeof target !== "string" || stack !== undefined && typeof stack !== "string")
+    return 'usage: crew skip <id> <gate> --target <path> [--stack <stack>] --reason "<text>"';
+  const atPath = profile.targets.filter((t) => t.path === target);
+  if (atPath.length === 0)
+    return `no target at ${target} in the profile (targets: ${[...new Set(profile.targets.map((t) => t.path))].join(", ")})`;
+  const stacks = atPath.map((t) => t.stack);
+  if (stack !== undefined && !stacks.includes(stack))
+    return `no ${stack} target at ${target} in the profile (stacks there: ${stacks.join(", ")})`;
+  if (stack === undefined && atPath.length > 1)
+    return `two targets at ${target} (${stacks.join(", ")}): say which one with --stack <${stacks.join("|")}>`;
+  return {
+    gate: name,
+    target,
+    ...atPath.length > 1 ? { stack } : {}
+  };
+}
+var gateOfStep = (step) => step.slice(5).split("@")[0] ?? "";
 function skipRefusal(step) {
   const base = `the team policy does not allow skipping ${step}`;
   if (step === "gate:ui-ux")
     return `${base}: gates are mandatory. The ui-ux gate is ruled from the pages' captures: capture the changed pages with a browser the session drives and launch the reviewer (references/gate.md, "UI/UX needs evidence")`;
   if (step.startsWith("gate:"))
-    return `${base}: gates are mandatory. Fix what fails, set the gate's command to the team's own flow (crew profile set ${step.slice(5)} "<cmd>"), or have a person list the gate in policy.json allowSkips.`;
+    return `${base}: gates are mandatory. Fix what fails, set the gate's command to the team's own flow (crew profile set ${gateOfStep(step)} "<cmd>"), or have a person list the gate in policy.json allowSkips.`;
   if (step.startsWith("tdd:"))
     return `a red is traced to its origin, never skipped: ${base}. A criterion that can have no red run is observed (crew criteria <id> add "<text>" --kind observed, proven with crew tdd observed); a check that cannot fail belongs in code the test drives; a person may list tdd in policy.json allowSkips.`;
   return base;
@@ -35693,8 +35732,11 @@ ${workNotSaved}` : ""),
       const raw = args[1];
       const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
       if (!raw || !reason)
-        return refuse('usage: crew skip <id> <step> --reason "<text>"');
-      const step = skipStep(opened.work, raw);
+        return refuse('usage: crew skip <id> <step> --reason "<text>" [--target <path> [--stack <stack>]]');
+      const scope = skipScope(env.profile, raw, parsed);
+      if (typeof scope === "string")
+        return refuse(scope);
+      const step = scope ? scopedStep(scope.gate, scope.target, scope.stack) : skipStep(opened.work, raw);
       if (!step)
         return refuse(`unknown step: ${raw}`);
       if (step === "spec-review") {
@@ -35702,14 +35744,15 @@ ${workNotSaved}` : ""),
           return refuse("the spec review is skipped only on an item whose route the gate raised to full");
         if (parsed.flags.mode !== undefined)
           return refuse("the spec review is skipped by a person alone: no --mode");
-      } else if (!skipAllowed(env.policy, step))
+      } else if (!skipAllowed(env.policy, step, scope ?? undefined))
         return refuse(skipRefusal(step));
-      if (env.config.mode === "pilot" && (step === "gate:secrets" || step === "gate:deps"))
-        return refuse(`in pilot mode the ${step.slice(5)} gate cannot be skipped`);
+      const skippedGate = step.startsWith("gate:") ? gateOfStep(step) : "";
+      if (env.config.mode === "pilot" && (skippedGate === "secrets" || skippedGate === "deps"))
+        return refuse(`in pilot mode the ${skippedGate} gate cannot be skipped`);
       const decision = decisionFlag(parsed, env.policy);
       if (isOutcome(decision))
         return decision;
-      addSkip(opened.work, step, reason, decision);
+      addSkip(opened.work, step, reason, decision, scope ? { target: scope.target, ...scope.stack ? { stack: scope.stack } : {} } : undefined);
       saveWork(env.paths, opened.work);
       return ok(`skipped ${step} on ${opened.work.id} ${decisionText(env.policy, decision)}: ${reason}`, {
         skips: opened.work.skips
@@ -36945,7 +36988,7 @@ var HELP = `crew ${VERSION}
   learn <id> [--confirm K-n] [--research-kind <kind>]   the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed; a research item names its kind (code, documentation, news, practice, market, flows, voice, academic), which sets its entry's freshness window
   pack add <path> | remove <name> | list | show <name> | files checklists <kind> [--item <id>] | files checklists none --reason "<why>" | files knowledge <key> | files knowledge --item <id> | sync   the packs the engine serves; the gap round's checklists read and recorded (references/packs.md)
   runtime list | install <name> [--scope project|user] | remove <name> [--scope project|user] | check <name> [--scope project|user]   the runtime adapters: the table, a runtime's hook configuration merged in with the skill and the agents, crew's entries and files taken out again, and the configuration read back with the guarantee table (references/runtimes.md)
-  skip <id> <step> --reason "<text>"    record a skip of a tdd step, a gate or a judgement gate (asks the user; --mode as for approve)
+  skip <id> <step> --reason "<text>" [--target <path> [--stack <stack>]]   record a skip of a tdd step, a gate or a judgement gate; with --target, of one target's line of a deterministic gate alone (asks the user; --mode as for approve)
   evidence <id>                         write and print the report
   status | mode [m] | config <key> [v]  state and settings
   --json on any command prints the machine form`;

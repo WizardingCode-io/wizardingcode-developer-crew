@@ -624,11 +624,29 @@ function loadPolicyFile(paths: CrewPaths): { policy: Policy; tampered: boolean }
   };
 }
 
-/** `*` any step; `tdd` any test-first step; otherwise the step itself (`gate:lint`) or its bare name (`lint`). */
-export function skipAllowed(policy: Policy, step: string): boolean {
+/**
+ * `*` any step; `tdd` any test-first step; otherwise the step itself (`gate:lint`) or its bare
+ * name (`lint`). A gate skip scoped to one target (item 2026-12-16-003) is decided from the
+ * scope as given, its gate and its target's path, never from the step's text: it is allowed by
+ * `*`, by its gate, or by the scoped entry for that gate at exactly that path (`test@scripts`),
+ * and a scoped entry allows nothing wider.
+ */
+export function skipAllowed(
+  policy: Policy,
+  step: string,
+  scope?: { gate: string; target: string },
+): boolean {
   const bare = step.replace(/^(gate|tdd):/, "");
+  const forms = scope
+    ? [
+        scope.gate,
+        `gate:${scope.gate}`,
+        `${scope.gate}@${scope.target}`,
+        `gate:${scope.gate}@${scope.target}`,
+      ]
+    : [step, bare];
   return policy.allowSkips.some(
-    (s) => s === "*" || s === step || s === bare || (s === "tdd" && step.startsWith("tdd:")),
+    (s) => s === "*" || forms.includes(s) || (s === "tdd" && step.startsWith("tdd:")),
   );
 }
 

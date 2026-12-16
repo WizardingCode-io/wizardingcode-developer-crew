@@ -39,7 +39,9 @@ import type {
   RoleRecord,
   Route,
   Screen,
+  Skip,
   Source,
+  Stack,
   ValidatorRule,
   WorkItem,
   WorkKind,
@@ -759,8 +761,37 @@ export function addSkip(
   step: string,
   reason: string,
   decision: Decision = USER,
+  /** One target's line of a deterministic gate (item 2026-12-16-003); the step is then `scopedStep`'s. */
+  scope?: { target: string; stack?: Stack },
 ): void {
-  work.skips.push({ step, reason, at: nowIso(), ...decision });
+  work.skips.push({ step, ...scope, reason, at: nowIso(), ...decision });
+}
+
+/** The step of a gate skip scoped to one target: `gate:test@scripts`, with the stack after it where two targets share the path. */
+export function scopedStep(gate: string, target: string, stack?: Stack): string {
+  return `gate:${gate}@${target}${stack ? ` (${stack})` : ""}`;
+}
+
+/**
+ * The counted skip that covers one planned line of a deterministic gate, or none (item
+ * 2026-12-16-003): the gate's own skip, which covers every line of it, or a scoped one whose
+ * target and stack are the line's. A scoped skip is matched by its fields; its step only says
+ * which gate it is of, so a path that holds `@` cannot be misread.
+ */
+export function lineSkip(
+  work: WorkItem,
+  planned: { gate: string; target: string; stack?: Stack },
+  policy: Policy,
+): Skip | undefined {
+  return work.skips.find(
+    (s) =>
+      decisionCounts(policy, s) &&
+      (s.target === undefined
+        ? s.step === `gate:${planned.gate}`
+        : s.step.startsWith(`gate:${planned.gate}@`) &&
+          s.target === planned.target &&
+          (s.stack ?? null) === (planned.stack ?? null)),
+  );
 }
 
 /** A step is skipped when a skip for it counts: a person's always does, the agent's per the policy. */

@@ -609,6 +609,7 @@ import {
   raiseRoute,
   removeCriterion,
   saveWork,
+  scopedStep,
   supersedeCriterion,
   supersedesRefusal,
   understandAnswer,
@@ -686,7 +687,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   tdd: ["reason"],
   gate: ["only"],
   judgement: ["ruling", "not-run", "reason", "task"],
-  skip: ["reason", "mode"],
+  skip: ["reason", "mode", "target", "stack"],
   evidence: [],
   status: [],
   env: [],
@@ -920,6 +921,46 @@ function skipStep(work: WorkItem, raw: string): string | null {
   return null;
 }
 
+/**
+ * What `--target` and `--stack` of `crew skip` name (item 2026-12-16-003): the gate, the target's
+ * path and, where two targets share the path, the stack; null with neither flag; a refusal's text
+ * otherwise. Only a deterministic gate has lines per target, and the target is one of the profile's.
+ */
+function skipScope(
+  profile: Profile,
+  raw: string,
+  parsed: Parsed,
+): { gate: GateName; target: string; stack?: Stack } | string | null {
+  const { target, stack } = parsed.flags;
+  if (target === undefined)
+    return stack === undefined
+      ? null
+      : "--stack says which target at a path: give --target <path> with it";
+  const only = "only a deterministic gate's skip takes --target";
+  const name = raw.startsWith("gate:") ? raw.slice(5) : raw;
+  if (isJudgementGateName(name)) return `${only}: ${name} is a judgement gate`;
+  if (!GATE_NAMES.includes(name as GateName)) return `${only}: ${raw} is not a gate`;
+  if (typeof target !== "string" || (stack !== undefined && typeof stack !== "string"))
+    return 'usage: crew skip <id> <gate> --target <path> [--stack <stack>] --reason "<text>"';
+  const atPath = profile.targets.filter((t) => t.path === target);
+  if (atPath.length === 0)
+    return `no target at ${target} in the profile (targets: ${[...new Set(profile.targets.map((t) => t.path))].join(", ")})`;
+  const stacks = atPath.map((t) => t.stack);
+  if (stack !== undefined && !stacks.includes(stack as Stack))
+    return `no ${stack} target at ${target} in the profile (stacks there: ${stacks.join(", ")})`;
+  if (stack === undefined && atPath.length > 1)
+    return `two targets at ${target} (${stacks.join(", ")}): say which one with --stack <${stacks.join("|")}>`;
+  // A planned line names its stack only where the path is shared, and the skip names what the line does.
+  return {
+    gate: name as GateName,
+    target,
+    ...(atPath.length > 1 ? { stack: stack as Stack } : {}),
+  };
+}
+
+/** The gate a gate step names, scoped (`gate:test@scripts`) or not. */
+const gateOfStep = (step: string): string => step.slice(5).split("@")[0] ?? "";
+
 /** Why a step the team policy does not list is not skipped, by the kind of step: a gate is mandatory, a red is traced to its origin (finding 164, ADR 0014), anything else is the policy's word. */
 function skipRefusal(step: string): string {
   const base = `the team policy does not allow skipping ${step}`;
@@ -927,7 +968,7 @@ function skipRefusal(step: string): string {
   if (step === "gate:ui-ux")
     return `${base}: gates are mandatory. The ui-ux gate is ruled from the pages' captures: capture the changed pages with a browser the session drives and launch the reviewer (references/gate.md, "UI/UX needs evidence")`;
   if (step.startsWith("gate:"))
-    return `${base}: gates are mandatory. Fix what fails, set the gate's command to the team's own flow (crew profile set ${step.slice(5)} "<cmd>"), or have a person list the gate in policy.json allowSkips.`;
+    return `${base}: gates are mandatory. Fix what fails, set the gate's command to the team's own flow (crew profile set ${gateOfStep(step)} "<cmd>"), or have a person list the gate in policy.json allowSkips.`;
   if (step.startsWith("tdd:"))
     return `a red is traced to its origin, never skipped: ${base}. A criterion that can have no red run is observed (crew criteria <id> add "<text>" --kind observed, proven with crew tdd observed); a check that cannot fail belongs in code the test drives; a person may list tdd in policy.json allowSkips.`;
   return base;
@@ -7159,8 +7200,16 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       if (isOutcome(opened)) return opened;
       const raw = args[1];
       const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
-      if (!raw || !reason) return refuse('usage: crew skip <id> <step> --reason "<text>"');
-      const step = skipStep(opened.work, raw);
+      if (!raw || !reason)
+        return refuse(
+          'usage: crew skip <id> <step> --reason "<text>" [--target <path> [--stack <stack>]]',
+        );
+      // One target's line of a deterministic gate (item 2026-12-16-003), or the step as before.
+      const scope = skipScope(env.profile, raw, parsed);
+      if (typeof scope === "string") return refuse(scope);
+      const step = scope
+        ? scopedStep(scope.gate, scope.target, scope.stack)
+        : skipStep(opened.work, raw);
       if (!step) return refuse(`unknown step: ${raw}`);
       // The spec review a gate raise asks (finding 255, the user's decision of 2026-12-02): the
       // person's alone, on an item the gate raised to full, whatever allowSkips lists.
@@ -7171,12 +7220,22 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           );
         if (parsed.flags.mode !== undefined)
           return refuse("the spec review is skipped by a person alone: no --mode");
-      } else if (!skipAllowed(env.policy, step)) return refuse(skipRefusal(step));
-      if (env.config.mode === "pilot" && (step === "gate:secrets" || step === "gate:deps"))
-        return refuse(`in pilot mode the ${step.slice(5)} gate cannot be skipped`);
+      } else if (!skipAllowed(env.policy, step, scope ?? undefined))
+        return refuse(skipRefusal(step));
+      const skippedGate = step.startsWith("gate:") ? gateOfStep(step) : "";
+      if (env.config.mode === "pilot" && (skippedGate === "secrets" || skippedGate === "deps"))
+        return refuse(`in pilot mode the ${skippedGate} gate cannot be skipped`);
       const decision = decisionFlag(parsed, env.policy);
       if (isOutcome(decision)) return decision;
-      addSkip(opened.work, step, reason, decision);
+      addSkip(
+        opened.work,
+        step,
+        reason,
+        decision,
+        scope
+          ? { target: scope.target, ...(scope.stack ? { stack: scope.stack } : {}) }
+          : undefined,
+      );
       saveWork(env.paths, opened.work);
       return ok(
         `skipped ${step} on ${opened.work.id} ${decisionText(env.policy, decision)}: ${reason}`,
@@ -8698,7 +8757,7 @@ const HELP = `crew ${VERSION}
   learn <id> [--confirm K-n] [--research-kind <kind>]   the proven item enters the base (in the learn phase): its solution, an issue's root cause, the facts with a source, the workspace's stack preference; what it cited is confirmed; a root cause the base holds is refused unless confirmed; a research item names its kind (code, documentation, news, practice, market, flows, voice, academic), which sets its entry's freshness window
   pack add <path> | remove <name> | list | show <name> | files checklists <kind> [--item <id>] | files checklists none --reason "<why>" | files knowledge <key> | files knowledge --item <id> | sync   the packs the engine serves; the gap round's checklists read and recorded (references/packs.md)
   runtime list | install <name> [--scope project|user] | remove <name> [--scope project|user] | check <name> [--scope project|user]   the runtime adapters: the table, a runtime's hook configuration merged in with the skill and the agents, crew's entries and files taken out again, and the configuration read back with the guarantee table (references/runtimes.md)
-  skip <id> <step> --reason "<text>"    record a skip of a tdd step, a gate or a judgement gate (asks the user; --mode as for approve)
+  skip <id> <step> --reason "<text>" [--target <path> [--stack <stack>]]   record a skip of a tdd step, a gate or a judgement gate; with --target, of one target's line of a deterministic gate alone (asks the user; --mode as for approve)
   evidence <id>                         write and print the report
   status | mode [m] | config <key> [v]  state and settings
   --json on any command prints the machine form`;

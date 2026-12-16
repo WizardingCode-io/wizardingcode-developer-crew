@@ -58,7 +58,7 @@ import type {
 import { e2eTarget, GATE_NAMES, isBuiltInGate } from "./types.ts";
 import { type CaptureOptions, captureUi } from "./ui-capture.ts";
 import { stampVerdict } from "./witness.ts";
-import { isSkipped, kindOfItem, raiseRoute } from "./work.ts";
+import { kindOfItem, lineSkip, raiseRoute } from "./work.ts";
 
 const MANIFESTS = new Set([
   "package.json",
@@ -886,9 +886,10 @@ export async function runGates(
     const previousStanding =
       gate === "e2e" && evidence.runs.some((r) => r.gate === "e2e" && r.standing !== undefined);
     evidence.runs = evidence.runs.filter((r) => !superseded(r, one));
-    const counted = work.skips.find((s) => s.step === `gate:${gate}` && decisionCounts(policy, s));
+    // The gate's own skip, or one scoped to this line's target (item 2026-12-16-003).
+    const counted = lineSkip(work, one, policy);
     const byStanding = gate === "e2e" && !counted && "holds" in standing ? standing.holds : null;
-    if (isSkipped(work, `gate:${gate}`, policy) || byStanding) {
+    if (counted || byStanding) {
       evidence.runs.push({
         gate,
         target,

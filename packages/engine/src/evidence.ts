@@ -49,7 +49,7 @@ import { leadsMissing } from "./validation.ts";
 import { CODE_CHANGED, GATES_NOT_RUN, NOT_ON_CURRENT_CODE } from "./verdict-reasons.ts";
 import { decisionMarkText } from "./verify.ts";
 import { witnessLine } from "./witness.ts";
-import { currentCriterion, isSkipped, kindOfItem, tddDone } from "./work.ts";
+import { currentCriterion, isSkipped, kindOfItem, lineSkip, tddDone } from "./work.ts";
 
 type Decided = {
   by?: DecidedBy;
@@ -320,7 +320,8 @@ export function computeVerdict(input: VerdictInput): {
   const multiTarget = new Set(expected.map((e) => e.target)).size > 1;
   for (const planned of expected) {
     const { gate } = planned;
-    if (isSkipped(work, `gate:${gate}`, policy)) continue;
+    // The gate's own skip, or one scoped to this line's target (item 2026-12-16-003).
+    if (lineSkip(work, planned, policy)) continue;
     const label = gateLabel(planned, multiTarget);
     const run = evidence.runs.find((r) => runMatches(r, planned));
     if (!run) unproven.push(`gate ${label} not run`);
