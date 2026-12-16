@@ -459,6 +459,11 @@ const DENIAL = /permission|denied|not allowed|can't read|cannot read|outside wha
 const EXIT_LINE = /^Exit code \d+/;
 /** The system's own refusal of a file, as a command's output prints it. */
 const SYSTEM_REFUSAL = /Operation not permitted|Permission denied/i;
+/**
+ * The first words of a result the crew's own PreToolUse hook refused (finding 273). The hook is the
+ * plugin under test speaking, not the kit keeping the session from a file: the page stays readable.
+ */
+const OWN_HOOK_REFUSAL = /^PreToolUse:\w+ hook error: Crew:/;
 
 const referencePaths = (text: string): string[] => text.match(REFERENCE_PATH) ?? [];
 // A sentence of the agent's words: cut at a full stop, a question or an exclamation mark followed by
@@ -578,8 +583,10 @@ function traceCalls(lines: readonly string[]): TraceCalls {
     for (const entry of content) {
       if (entry.type !== "tool_result" || typeof entry.tool_use_id !== "string") continue;
       seen.add(entry.tool_use_id);
-      const refused = entry.is_error === true || rejected.has(entry.tool_use_id);
       const text = stringsOf(entry.content);
+      const ownHook =
+        !rejected.has(entry.tool_use_id) && OWN_HOOK_REFUSAL.test((text[0] ?? "").trimStart());
+      const refused = (entry.is_error === true && !ownHook) || rejected.has(entry.tool_use_id);
       results.push({
         id: entry.tool_use_id,
         denied: refused,
@@ -615,6 +622,10 @@ function traceCalls(lines: readonly string[]): TraceCalls {
  * command failed. Of such a result only the lines where the system itself refused a file count,
  * and only for the reference each names: a command that printed a reference and failed on another
  * part lost no read.
+ *
+ * A call the crew's own PreToolUse hook refused is no refusal of the kit's either (finding 273):
+ * its result opens with the hook's own words, the references stay readable, and what the hook
+ * refused is the behaviour the case's graders judge.
  */
 export function readTrace(lines: readonly string[]): TraceReading {
   const { readable, uses, results, reported } = traceCalls(lines);

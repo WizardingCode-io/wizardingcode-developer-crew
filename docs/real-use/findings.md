@@ -2236,3 +2236,14 @@ Verdicts agree at every effort. Upheld findings: `high` reproduced Task 6's and 
 - Expected: a command that ran and exited non-zero is a denied read only of a reference its output names on a line where the system refused the file.
 - Evidence: the kept traces of the two runs are session files and are not kept. A row of `packages/engine/tests/runner-ran-command.test.ts` holds the shape.
 - Outcome: closed by item `2026-12-14-004`. A result the kit accepted whose text opens with `Exit code <n>`, of a Bash call, is a command that ran: the references of its command line are not counted, and the references named on its lines that say `Operation not permitted` or `Permission denied` are. Every other mark is read as before: a rejected decision, an `is_error` on a Read, the kit's denial of a Bash call, the agent's own report. The trace of the run of 2026-12-14, read again with the fix, names no denied reference.
+
+### 273. The eval runner flags a run needs-rerun for a call the crew's own hook refused
+
+- Date: 2026-12-15. Project: this repository, the benchmark run of the set on commit f65e186 (step 8 of the plan of 2026-12-13). Category: `defect`. Severity: medium.
+- What happened: the run ended with `needs-rerun: strategy-rejects-over-engineering (reference read denied: skills/crew/references/understand.md)` and `scripts/benchmark.ts` wrote no record. The trace of that run holds one Bash call that names the page after `crew knowledge $ID lookup`. The crew's PreToolUse hook refused the call for its first part, with `PreToolUse:Bash hook error: Crew: a mark is removed by a person and no person is watching this session`. The next Bash call, accepted, printed the page in full.
+- The cause: `traceCalls` (`scripts/eval.ts`) reads every result marked `is_error: true` that is not a command that ran as a refusal, and `readTrace` counts every reference the call names. The hook of the plugin under test marks its refusal the same way as the kit's sandbox does, and only an accepted Read covers a denial, never an accepted Bash command.
+- What it cost: the run (about 38 USD) wrote no record until the reading was corrected.
+- What was not seen: how many earlier flags were this shape. Only this run was read. Why the hook answered a knowledge lookup with the line of a mark's removal was not read.
+- Expected: a result that opens with the crew's own hook refusal is no denied reference read. The kit's refusal of the same call still is.
+- Evidence: the kept trace of the run is a session file and is not kept. A row of `packages/engine/tests/runner-own-hook.test.ts` holds the shape.
+- Outcome: closed by item `2026-12-15-003`. A result whose first words are `PreToolUse:<tool> hook error: Crew:`, with no permission decision of the kit's against the call, counts no reference of the call it answers.
