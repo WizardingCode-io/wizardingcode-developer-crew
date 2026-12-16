@@ -489,9 +489,10 @@ function historyNote(record: TddRecord | undefined): string {
 function auditStatus(status: GateRun["status"], a: NonNullable<GateRun["advisories"]>): string {
   const known = a.known ? `, ${a.known} known before` : "";
   const base = a.baselined ? "" : ", base not audited";
+  const note = a.note ? `; ${a.note}` : "";
   if (status === "fail")
-    return `fail: ${a.fresh.length} new (${a.fresh.join(", ")})${known}${base}`;
-  return a.known ? `pass: ${a.known} known before, none new` : status;
+    return `fail: ${a.fresh.length} new (${a.fresh.join(", ")})${known}${base}${note}`;
+  return `${a.known ? `pass: ${a.known} known before, none new` : status}${note}`;
 }
 
 /** A lint or typecheck judged by the files it named: the item's files that fail, and the untouched ones that are debt (ADR 0006). */

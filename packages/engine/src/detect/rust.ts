@@ -13,9 +13,10 @@ const WORKSPACE_KEY = /^\s*workspace\s*(?:\.|=\s*\{)/;
 /**
  * Whether a manifest's text makes it a workspace root, in one walk by lines: cargo reads a
  * `[workspace]` table, or any table under it, as a workspace. Nothing else of the text is read, so
- * a `members` list never reaches a pattern or a command.
+ * a `members` list never reaches a pattern or a command. The one reading of a workspace root: the
+ * detector's gates and the audit's owner of a lockfile both ask it (item 2026-12-16-001).
  */
-function isWorkspaceRoot(text: string): boolean {
+export function isWorkspaceRoot(text: string): boolean {
   let beforeFirstTable = true;
   for (const line of text.split("\n")) {
     if (WORKSPACE_HEADER.test(line)) return true;

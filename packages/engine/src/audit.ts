@@ -2,9 +2,18 @@
  * Reading a dependency audit's report (ADR 0006). Each tool prints its own JSON; the advisories are
  * the identifiers a reader would quote (GHSA-, CVE-, PKSA-, PYSEC-, or npm's numeric id as
  * `npm-<id>`), so the set of a run and the set at the base commit can be compared whatever the tool.
+ * cargo-audit is read by its own reader: its report names a vulnerability by a RUSTSEC id and
+ * carries aliases, links and warnings the shared walk would take for advisories.
  */
 
-export type AuditToolName = "npm" | "pnpm" | "yarn" | "bun" | "composer" | "pip-audit";
+export type AuditToolName =
+  | "npm"
+  | "pnpm"
+  | "yarn"
+  | "bun"
+  | "composer"
+  | "pip-audit"
+  | "cargo-audit";
 
 export interface AuditReport {
   /** False when the text is not the tool's JSON: the gate is then judged by the exit code. */
@@ -97,9 +106,37 @@ function tryParse(text: string): unknown | undefined {
   }
 }
 
+const unreadable = (): AuditReport => ({ readable: false, advisories: [], abandoned: [] });
+const RUSTSEC_ID = /^RUSTSEC-\d{4}-\d{4}$/;
+
+/**
+ * cargo-audit's report (item 2026-12-16-001): the ids of `vulnerabilities.list` and nothing else.
+ * `warnings` (unmaintained, unsound, yanked) are not vulnerabilities, and an entry's `url` and
+ * `aliases` name the same advisory under other ids. A report that says it found something and
+ * yields no id, or an entry with no RUSTSEC id, is not one this reader knows: unreadable, so the
+ * gate never passes on it.
+ */
+function cargoAuditReport(documents: unknown[]): AuditReport {
+  for (const doc of documents) {
+    if (!isObject(doc) || !isObject(doc.vulnerabilities)) continue;
+    const { list, found } = doc.vulnerabilities;
+    if (!Array.isArray(list)) continue;
+    const ids = new Set<string>();
+    for (const entry of list) {
+      const id = isObject(entry) && isObject(entry.advisory) ? entry.advisory.id : undefined;
+      if (typeof id !== "string" || !RUSTSEC_ID.test(id)) return unreadable();
+      ids.add(id);
+    }
+    if (found === true && ids.size === 0) return unreadable();
+    return { readable: true, advisories: [...ids], abandoned: [] };
+  }
+  return unreadable();
+}
+
 export function parseAudit(tool: AuditToolName, text: string): AuditReport {
   const documents = parseJson(text);
-  if (!documents) return { readable: false, advisories: [], abandoned: [] };
+  if (tool === "cargo-audit") return cargoAuditReport(documents ?? []);
+  if (!documents) return unreadable();
   const ids = new Set<string>();
   const abandoned: string[] = [];
   for (const doc of documents) {

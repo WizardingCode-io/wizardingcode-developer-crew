@@ -388,19 +388,15 @@ test(`${ITEM} AC-15: a failing lint in clippy's form and in go vet's form passes
   expect(at("backend/crates/core")?.problems).toBeUndefined();
 });
 
-test(`${ITEM} AC-16: a change to a Go or a Rust manifest plans no audit, and a listed manifest changed under a root Go or Rust target plans the audit on that target on the full route alone, where no tool answers`, () => {
+// Rust left this test with item 2026-12-16-001: a cargo target is audited with cargo-audit
+// (cargo-audit.test.ts).
+test(`${ITEM} AC-16: a change to a Go manifest plans no audit, and a listed manifest changed under a root Go target plans the audit on that target on the full route alone, where no tool answers`, () => {
   const deps = (route: "standard" | "full", root: string, changed: string[]) =>
     plannedGates(route, detectProfile(root), DEFAULT_POLICY, changed, root)
       .filter((g) => g.gate === "deps")
       .map((g) => g.target);
   const cases: [string, Record<string, string>, string[], string][] = [
     ["go", { "go.mod": GO_MOD, "go.sum": "" }, ["go.mod", "go.sum"], "no audit tool for go"],
-    [
-      "rust",
-      { "Cargo.toml": CRATE("app"), "Cargo.lock": "" },
-      ["Cargo.toml", "Cargo.lock"],
-      "no audit tool for cargo",
-    ],
   ];
   for (const [stack, files, manifests, reason] of cases) {
     const root = tempDir(`crew-${stack}-`);
@@ -412,7 +408,7 @@ test(`${ITEM} AC-16: a change to a Go or a Rust manifest plans no audit, and a l
       for (const file of manifests)
         expect({ file, planned: deps(route, root, [file]) }).toEqual({ file, planned: [] });
       expect(deps(route, root, manifests)).toEqual([]);
-      expect(deps(route, root, ["main.go", "src/lib.rs"])).toEqual([]);
+      expect(deps(route, root, ["main.go"])).toEqual([]);
     }
     const target = profile.targets[0];
     if (!target) throw new Error("no target");

@@ -6,6 +6,7 @@
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { type AdvisoryDbRun, type AdvisoryDbSource, endAdvisoryDbRun } from "./advisory-db.ts";
 import { riskAreasForPaths } from "./classify.ts";
 import { allWatchedFiles, gitHead, MAX_WATCHED_FILES } from "./fingerprint.ts";
 import { nowIso, readJson, writeText } from "./fs.ts";
@@ -46,6 +47,10 @@ export interface AuditOptions {
   only?: readonly GateName[];
   /** The walk's cap, the fingerprint's by default; a test lowers it. */
   maxFiles?: number;
+  /** The environment of the gates' commands, the process's when none is given. */
+  env?: NodeJS.ProcessEnv;
+  /** Where a cargo target's advisory database comes from, when not the engine's own origin: a test's. No command sets it. */
+  advisoryDb?: AdvisoryDbSource;
 }
 
 /** The e2e gate is never run by the audit: the application needs its environment, started by hand. */
@@ -114,11 +119,15 @@ function toAuditRun(run: GateRun): AuditRun {
   const status: AuditRun["status"] =
     run.status === "pass" ? "pass" : run.status === "fail" ? "fail" : "unavailable";
   const advisories = run.advisories?.fresh;
+  // The note says which database judged a cargo line; an audit prints it after its own count.
+  const note = run.advisories?.note ? `; ${run.advisories.note}` : "";
   const reason =
     advisories !== undefined
-      ? advisories.length
-        ? `${advisories.length} advisor${advisories.length === 1 ? "y" : "ies"}; no baseline on an audit`
-        : "no advisories"
+      ? `${
+          advisories.length
+            ? `${advisories.length} advisor${advisories.length === 1 ? "y" : "ies"}; no baseline on an audit`
+            : "no advisories"
+        }${note}`
       : run.reason;
   return {
     gate: run.gate,
@@ -180,15 +189,33 @@ export async function runAudit(
       (only === undefined || only.includes(p.gate)),
   );
   const runs: AuditRun[] = [];
-  for (const one of planned) {
-    const log = auditLogName(one.gate, one.target, one.stack);
-    const run = await runOneGate(paths, unbased, profile, one, head, files, policy, undefined, log);
-    // The scan writes no log of its own: its findings go under the item's logs, so the report names them.
-    if (one.gate === "secrets") {
-      writeText(join(dir, log), `${run.tail}\n`);
-      run.log = log;
+  // One advisory database for the audit's cargo targets, in a folder of its own, removed at the end.
+  const dbRun: AdvisoryDbRun = { source: options.advisoryDb };
+  try {
+    for (const one of planned) {
+      const log = auditLogName(one.gate, one.target, one.stack);
+      const run = await runOneGate(
+        paths,
+        unbased,
+        profile,
+        one,
+        head,
+        files,
+        policy,
+        undefined,
+        log,
+        options.env,
+        dbRun,
+      );
+      // The scan writes no log of its own: its findings go under the item's logs, so the report names them.
+      if (one.gate === "secrets") {
+        writeText(join(dir, log), `${run.tail}\n`);
+        run.log = log;
+      }
+      runs.push(toAuditRun(run));
     }
-    runs.push(toAuditRun(run));
+  } finally {
+    endAdvisoryDbRun(dbRun);
   }
   if (only === undefined || only.includes("e2e"))
     runs.push({

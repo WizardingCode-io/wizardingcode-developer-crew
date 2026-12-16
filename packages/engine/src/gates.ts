@@ -1,5 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { accessSync, constants, mkdirSync, rmSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
+import {
+  type AdvisoryDbRun,
+  type AdvisoryDbSource,
+  advisoryDbOnce,
+  endAdvisoryDbRun,
+  runDir,
+} from "./advisory-db.ts";
 import { type AuditToolName, parseAudit } from "./audit.ts";
 import { auditState } from "./audit-state.ts";
 import {
@@ -12,7 +20,9 @@ import {
 import { designReasons, readScore, readSurface } from "./design.ts";
 import { detectableFiles, runDesignDetect } from "./design-detect.ts";
 import { runDesignLint } from "./design-lint.ts";
+import { MANIFEST_MAX_BYTES } from "./detect/frameworks.ts";
 import { proposedByPack } from "./detect/index.ts";
+import { isWorkspaceRoot } from "./detect/rust.ts";
 import { runE2e } from "./e2e.ts";
 import { computeVerdict, loadEvidence, type PlannedGate, updateEvidence } from "./evidence.ts";
 import {
@@ -26,7 +36,15 @@ import {
   MAX_WATCHED_FILES,
   reviewPatch,
 } from "./fingerprint.ts";
-import { exists, nowIso, readTextQuietly, writeText } from "./fs.ts";
+import {
+  exists,
+  isRegularFile,
+  nowIso,
+  readRegularText,
+  readTextQuietly,
+  regularFileSize,
+  writeText,
+} from "./fs.ts";
 import { plannedJudgementGates, plannedTaskJudgement, writeReviewInputs } from "./judgement.ts";
 import { loadLedger } from "./objections.ts";
 import { packTemplates, recordPackUse } from "./packs.ts";
@@ -79,6 +97,99 @@ export function manifestChanged(changed: string[]): boolean {
   return changed.some(
     (p) => MANIFESTS.has(basename(p)) || /^requirements.*\.txt$/.test(basename(p)),
   );
+}
+
+/** The manifests of a cargo target: they plan its audit, and no other stack's manifest does (ADR 0002, the note of 2026-12-16). */
+const CARGO_MANIFESTS = new Set(["Cargo.toml", "Cargo.lock"]);
+
+/**
+ * cargo-audit as the gate runs it (item 2026-12-16-001): in a folder the engine wrote that holds the
+ * lockfile alone, against the database the engine cloned two folders up, with no network step of
+ * its own. Never without `--file`: with none and no lockfile it would run cargo.
+ */
+const CARGO_AUDIT_COMMAND =
+  "cargo-audit audit --json --no-fetch --no-yanked --file Cargo.lock --db ../../advisory-db";
+
+/** A lockfile is read up to this size; a larger one is not a lockfile the gate copies. */
+const CARGO_LOCK_CAP = 16 * 1024 * 1024;
+
+const UNBASED = "the base commit could not be audited, so every advisory counts";
+
+/** A lockfile over the cap is not read: the reason, with what the person checks. */
+const CARGO_LOCK_TOO_LARGE =
+  "Cargo.lock is larger than 16 MB and is not read: check that it is the lockfile cargo wrote";
+const CARGO_BASE_LOCK_TOO_LARGE =
+  "the base commit's Cargo.lock is larger than 16 MB and is not read: run the gate again once the item's base holds the lockfile cargo wrote";
+
+function isCargo(target: Target): boolean {
+  return target.packageManager === "cargo";
+}
+
+/** A cargo target's lockfile as the gate may read it, or why it has none: a regular file git does not ignore. */
+type CargoLock = { path: string } | { reason: string };
+
+/** What a plan already asked of git, by target path: one answer per target per plan. */
+type CargoLocks = Map<string, CargoLock>;
+
+function cargoLock(target: Target, root: string, known?: CargoLocks): CargoLock {
+  const seen = known?.get(target.path);
+  if (seen) return seen;
+  const answer = readCargoLock(target, root);
+  known?.set(target.path, answer);
+  return answer;
+}
+
+function readCargoLock(target: Target, root: string): CargoLock {
+  const path = join(root, target.path, "Cargo.lock");
+  if (!exists(path)) return { reason: "no lockfile" };
+  const size = regularFileSize(path);
+  if (size === null) return { reason: "Cargo.lock is not a regular file" };
+  if (size > CARGO_LOCK_CAP) return { reason: CARGO_LOCK_TOO_LARGE };
+  const rel = target.path === "." ? "Cargo.lock" : `${target.path}/Cargo.lock`;
+  try {
+    // Exit 0 says ignored. Exit 1 (not ignored) and 128 (no repository) throw, and are not ignored.
+    execFileSync("git", ["check-ignore", "-q", "--", rel], { cwd: root, stdio: "ignore" });
+    return { reason: "Cargo.lock is ignored by git: no lockfile is committed" };
+  } catch {
+    return { path };
+  }
+}
+
+/** Whether the target's manifest makes it a workspace root, by the Rust detector's own reading of it. */
+function hasWorkspaceTable(target: Target, root: string): boolean {
+  const text = readRegularText(join(root, target.path, "Cargo.toml"), MANIFEST_MAX_BYTES);
+  return text !== null && isWorkspaceRoot(text);
+}
+
+/**
+ * The target a workspace member's audit belongs to: the nearest cargo target that covers it, holds
+ * a lockfile and is a workspace root, when the member has no lockfile and is no root itself. A
+ * nested crate that is its own workspace root, or under a crate that is none, is not a member.
+ */
+function lockOwner(
+  target: Target,
+  profile: Profile,
+  root: string,
+  known: CargoLocks,
+): Target | undefined {
+  if (!isCargo(target) || "path" in cargoLock(target, root, known)) return undefined;
+  if (hasWorkspaceTable(target, root)) return undefined;
+  return profile.targets
+    .filter(
+      (t) =>
+        t !== target &&
+        isCargo(t) &&
+        t.path !== target.path &&
+        covers(t, target.path) &&
+        "path" in cargoLock(t, root, known) &&
+        hasWorkspaceTable(t, root),
+    )
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+/** Whether a target covers a path: the root covers every path, any other its own folder. */
+function covers(target: Target, path: string): boolean {
+  return target.path === "." || path === target.path || path.startsWith(`${target.path}/`);
 }
 
 /** Looks the program up on PATH without starting a process, so planning stays fast enough for a hook. */
@@ -170,8 +281,16 @@ export function depsAuditCommand(
   target: Target,
   root: string,
   env: NodeJS.ProcessEnv = process.env,
+  known?: CargoLocks,
 ): AuditCommand {
   const dir = join(root, target.path);
+  if (isCargo(target)) {
+    const lock = cargoLock(target, root, known);
+    if ("reason" in lock) return lock;
+    if (!onPath("cargo-audit", env))
+      return { reason: "cargo-audit not on PATH (cargo install cargo-audit --locked)" };
+    return { command: CARGO_AUDIT_COMMAND, tool: "cargo-audit", files: ["Cargo.lock"] };
+  }
   if (target.stack === "python") {
     if (!onPath("pip-audit", env)) return { reason: "pip-audit not on PATH" };
     // Own keys only: a package manager named like an inherited key (toString) is no runner.
@@ -244,6 +363,25 @@ async function baselineAdvisories(
   return { readable: report.readable && !result.timedOut, advisories: report.advisories };
 }
 
+/**
+ * The advisories of a run set beside the base commit's (ADR 0006): the ones the base already had,
+ * the ones it lacked, and the sentence that counts them. A base of null could not be audited, so
+ * every advisory is new. One function for every tool.
+ */
+function compareAdvisories(
+  current: string[],
+  base: string[] | null,
+): { known: string[]; fresh: string[]; count: string | undefined } {
+  const known = base ? current.filter((a) => base.includes(a)) : [];
+  const fresh = base ? current.filter((a) => !base.includes(a)) : current;
+  const count = fresh.length
+    ? `${fresh.length} new: ${fresh.join(", ")}${known.length ? `; ${known.length} known before` : ""}`
+    : known.length
+      ? `${known.length} known before this item, none introduced`
+      : undefined;
+  return { known, fresh, count };
+}
+
 /** The deps gate judged against the base commit: new advisories fail, known ones are named, an unreadable report falls back to the exit code. */
 async function judgeAudit(
   run: GateRun,
@@ -259,20 +397,11 @@ async function judgeAudit(
   if (!report.readable) return { ...run, reason: "audit report unreadable; judged by exit code" };
   const started = Date.now();
   const baseline = await baselineAdvisories(paths, work, target, audit, where, env);
-  const known = baseline.readable
-    ? report.advisories.filter((a) => baseline.advisories.includes(a))
-    : [];
-  const fresh = baseline.readable
-    ? report.advisories.filter((a) => !baseline.advisories.includes(a))
-    : report.advisories;
-  const unbaselined = baseline.readable
-    ? ""
-    : "; the base commit could not be audited, so every advisory counts";
-  const reason = fresh.length
-    ? `${fresh.length} new: ${fresh.join(", ")}${known.length ? `; ${known.length} known before` : ""}${unbaselined}`
-    : known.length
-      ? `${known.length} known before this item, none introduced`
-      : undefined;
+  const { known, fresh, count } = compareAdvisories(
+    report.advisories,
+    baseline.readable ? baseline.advisories : null,
+  );
+  const reason = fresh.length && !baseline.readable ? `${count}; ${UNBASED}` : count;
   return {
     ...run,
     status: fresh.length ? "fail" : "pass",
@@ -287,6 +416,140 @@ async function judgeAudit(
   };
 }
 
+const cargoSentence = {
+  fetch: (log: string) =>
+    `the advisory database could not be fetched from github.com/rustsec/advisory-db (log: ${log}): check the network, then run the gate again`,
+  lockfile: (log: string) =>
+    `cargo-audit could not read Cargo.lock or write its report (exit 2, log: ${log}): update cargo-audit or regenerate the lockfile`,
+  noReport: (log: string) => `cargo-audit gave no report (log: ${log}): run the gate again`,
+  base: (log: string) =>
+    `the base commit's Cargo.lock could not be audited (log: ${log}): run the gate again`,
+};
+
+/**
+ * A cargo target's audit (item 2026-12-16-001; ADR 0006, the note of 2026-12-16). The lockfile as it
+ * stands and as it was at the base commit are each copied into a folder of the run's own and audited
+ * there with no network step, no project configuration and an empty home, against the one database
+ * the run cloned. A run that gives no report is unavailable, never judged by its exit code: exit 1
+ * is cargo-audit's answer both for a vulnerability and for a database it could not load.
+ */
+async function runCargoAudit(
+  paths: CrewPaths,
+  work: WorkItem,
+  target: Target,
+  base: GateRun,
+  where: string,
+  env: NodeJS.ProcessEnv | undefined,
+  logName: string | undefined,
+  dbRun: AdvisoryDbRun,
+): Promise<GateRun> {
+  const started = Date.now();
+  const named = (suffix: string, fallback: string) =>
+    logName ? logName.replace(/\.txt$/, `-${suffix}.txt`) : fallback;
+  const log = logName ?? `logs/deps-${where}-${started}.txt`;
+  const dbLog = named("db", `logs/deps-db-${started}.txt`);
+  const baseLog = named("base", `logs/deps-base-${where}-${started}.txt`);
+  const abs = (name: string) => join(workDir(paths, work.id), name);
+  const shell: GateRun = {
+    ...base,
+    command: CARGO_AUDIT_COMMAND,
+    commandSource: "detected",
+    confirmed: true,
+  };
+  const unavailable = (reason: string, ran: Partial<GateRun> = {}): GateRun => ({
+    ...shell,
+    ...ran,
+    status: "unavailable",
+    reason,
+    durationMs: Date.now() - started,
+  });
+
+  const db = await advisoryDbOnce(dbRun, paths, work.id, abs(dbLog), dbLog);
+  if ("failed" in db) return unavailable(cargoSentence.fetch(db.log));
+
+  const lockPath = join(paths.root, target.path, "Cargo.lock");
+  const lockNow = readRegularText(lockPath, CARGO_LOCK_CAP);
+  if (lockNow === null)
+    return unavailable(
+      isRegularFile(lockPath) ? CARGO_LOCK_TOO_LARGE : "Cargo.lock is not a regular file",
+    );
+  const scratch = join(runDir(dbRun, paths, work.id), where);
+  rmSync(scratch, { recursive: true, force: true });
+  const home = join(scratch, "cargo-home");
+  for (const dir of ["current", "base", "cargo-home"])
+    mkdirSync(join(scratch, dir), { recursive: true });
+  writeText(join(scratch, "current", "Cargo.lock"), lockNow);
+  // No audit.toml of the person's reaches the run either: cargo-audit looks in CARGO_HOME, then ~/.cargo.
+  const runEnv = { ...(env ?? process.env), CARGO_HOME: home, HOME: home };
+  const timeoutMs = gateTimeoutMs(target, "deps");
+
+  const first = await runCommand(CARGO_AUDIT_COMMAND, {
+    cwd: join(scratch, "current"),
+    timeoutMs,
+    logPath: abs(log),
+    env: runEnv,
+  });
+  const ran: Partial<GateRun> = { exit: first.exit, log, tail: first.tail };
+  if (first.timedOut)
+    return {
+      ...shell,
+      ...ran,
+      status: "fail",
+      reason: "timed out",
+      durationMs: Date.now() - started,
+    };
+  if (gaveNoResult(first)) return unavailable(first.refused ?? noResultReason(first.exit), ran);
+  const report = parseAudit("cargo-audit", readTextQuietly(abs(log)) ?? first.tail);
+  if (!report.readable)
+    return unavailable(
+      first.exit === 2 ? cargoSentence.lockfile(log) : cargoSentence.noReport(log),
+      ran,
+    );
+
+  const notes: string[] = [];
+  let baseAdvisories: string[] | null = [];
+  let baselined = true;
+  const rel = target.path === "." ? "Cargo.lock" : `${target.path}/Cargo.lock`;
+  const lockBase = work.baseCommit ? gitShowFile(paths.root, work.baseCommit, rel) : null;
+  if (!work.baseCommit) {
+    // No base to compare with: every advisory counts, as for every tool (ADR 0006).
+    baseAdvisories = null;
+    baselined = false;
+  } else if (lockBase === null) {
+    // Nothing was locked at the base: every advisory is the item's.
+    notes.push("Cargo.lock is not in the base commit");
+  } else if (Buffer.byteLength(lockBase) > CARGO_LOCK_CAP) {
+    // The same cap on both sides: a base lockfile the gate would not read now is not read then.
+    return unavailable(CARGO_BASE_LOCK_TOO_LARGE, ran);
+  } else {
+    writeText(join(scratch, "base", "Cargo.lock"), lockBase);
+    const second = await runCommand(CARGO_AUDIT_COMMAND, {
+      cwd: join(scratch, "base"),
+      timeoutMs,
+      logPath: abs(baseLog),
+      env: runEnv,
+    });
+    const baseReport = parseAudit("cargo-audit", readTextQuietly(abs(baseLog)) ?? second.tail);
+    // The engine's own second run failing says nothing of the change: not a fail, not a pass.
+    if (second.timedOut || gaveNoResult(second) || !baseReport.readable)
+      return unavailable(cargoSentence.base(baseLog), ran);
+    baseAdvisories = baseReport.advisories;
+    if (lockBase === lockNow) notes.push("Cargo.lock is unchanged since the base commit");
+  }
+  notes.push(`advisory-db ${db.commit.slice(0, 12)}`);
+  const { known, fresh, count } = compareAdvisories(report.advisories, baseAdvisories);
+  const note = notes.join("; ");
+  const counted = count && fresh.length && !baselined ? `${count}; ${UNBASED}` : count;
+  return {
+    ...shell,
+    ...ran,
+    status: fresh.length ? "fail" : "pass",
+    durationMs: Date.now() - started,
+    reason: [counted, note].filter(Boolean).join("; "),
+    advisories: { current: report.advisories.length, known: known.length, fresh, baselined, note },
+  };
+}
+
 /** The gate table from the spec, section 12, the same on every route since ADR 0002. Secrets and e2e are planned separately, once per item. */
 export function gatesForTarget(target: Target, policy: Policy, changed: string[]): GateName[] {
   const has = (gate: GateName): boolean => !!target.gates[gate];
@@ -298,17 +561,16 @@ export function gatesForTarget(target: Target, policy: Policy, changed: string[]
   if (has("lint")) gates.push("lint");
   if (has("typecheck")) gates.push("typecheck");
   // On every route the audit looks at the change: dependencies the item did not touch are the owner's standing debt (ADR 0002).
-  if (manifestChanged(changed)) gates.push("deps");
+  // A cargo target is planned by its own manifests alone, and they plan no other stack's audit.
+  const touchesManifest = isCargo(target)
+    ? changed.some((p) => covers(target, p) && CARGO_MANIFESTS.has(basename(p)))
+    : manifestChanged(changed);
+  if (touchesManifest) gates.push("deps");
   // The built-in gates are planned by the change, never required per target (secrets on every item,
   // design-lint on a frontend path, e2e once per item).
   for (const gate of policy.requiredGates)
     if (!isBuiltInGate(gate) && gate !== "e2e" && !gates.includes(gate)) gates.push(gate);
   return gates;
-}
-
-/** Whether a target covers a path: the root covers every path, any other its own folder. */
-function covers(target: Target, path: string): boolean {
-  return target.path === "." || path === target.path || path.startsWith(`${target.path}/`);
 }
 
 /** Whether the item's change calls for the e2e gate (SP7 §8.2, SP9 Task 5): a frontend path (an interface file or a design contract), a public-api path, or the policy requiring it. */
@@ -325,6 +587,8 @@ export interface AuditLeftOut {
   target: string;
   stack?: Stack;
   reason: string;
+  /** Set for a workspace's member: the target that holds its lockfile, where its audit runs. Such an entry is left out on every route. */
+  auditedAt?: string;
 }
 
 /**
@@ -337,8 +601,11 @@ function planOf(
   policy: Policy,
   changed: string[],
   root: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): { planned: PlannedGate[]; leftOut: AuditLeftOut[] } {
   const leftOut: AuditLeftOut[] = [];
+  // What this plan asked of git about each cargo target's lockfile, so it asks once.
+  const locks: CargoLocks = new Map();
   // The prose scan right after the secret scan, on every item and route (2026-10-29-001, D-2).
   const planned: PlannedGate[] = [
     { gate: "secrets", target: "." },
@@ -364,12 +631,25 @@ function planOf(
       profile.targets.some((t) => t.path === target.workspaceOf);
     const shared = (atPath.get(target.path) ?? 0) > 1;
     for (const gate of gatesForTarget(target, policy, changed)) {
+      // A cargo workspace's member has no lockfile of its own: its audit is the owner's, on every
+      // route and whatever the policy requires.
+      const owner = gate === "deps" ? lockOwner(target, profile, root, locks) : undefined;
+      if (owner) {
+        const at = owner.path === "." ? "." : owner.path;
+        leftOut.push({
+          target: target.path,
+          ...(shared ? { stack: target.stack } : {}),
+          reason: `its dependencies are locked in ${at}/Cargo.lock, so its audit belongs to the target ${at}`,
+          auditedAt: owner.path,
+        });
+        continue;
+      }
       // A workspace member runs only the gates it defines; the package that lists it runs the rest once.
       if (member && !target.gates[gate]) continue;
       // On the standard route the audit is required only when a tool exists, unless the policy
       // requires it; on the full route it must be skipped explicitly.
       if (gate === "deps" && route === "standard" && !policy.requiredGates.includes("deps")) {
-        const audit = depsAuditCommand(target, root);
+        const audit = depsAuditCommand(target, root, env, locks);
         if ("reason" in audit) {
           leftOut.push({
             target: target.path,
@@ -410,8 +690,9 @@ export function plannedGates(
   policy: Policy,
   changed: string[],
   root: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): PlannedGate[] {
-  return planOf(route, profile, policy, changed, root).planned;
+  return planOf(route, profile, policy, changed, root, env).planned;
 }
 
 /** The audits the standard route leaves out of a change's plan; empty on the other routes and where the policy requires `deps`. */
@@ -421,13 +702,15 @@ export function auditsLeftOut(
   policy: Policy,
   changed: string[],
   root: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): AuditLeftOut[] {
-  return planOf(route, profile, policy, changed, root).leftOut;
+  return planOf(route, profile, policy, changed, root, env).leftOut;
 }
 
 /** One audit left out, as the gate run and the report say it. */
 function planNote(entry: AuditLeftOut): string {
   const where = `${entry.target}${entry.stack ? `, ${entry.stack}` : ""}`;
+  if (entry.auditedAt !== undefined) return `deps (${where}) not planned: ${entry.reason}`;
   return `deps (${where}) not planned: ${entry.reason}; no audit ran for this change, and on the standard route the verdict does not wait for it (the policy's requiredGates can require it)`;
 }
 
@@ -511,16 +794,35 @@ export async function runTaskGate(
   scope: string[],
   /** The environment of the gates' commands, the process's when none is given. */
   env?: NodeJS.ProcessEnv,
+  /** Where a cargo target's advisory database comes from, when not the engine's own origin: a test's. */
+  advisoryDb?: AdvisoryDbSource,
 ): Promise<{ status: "pass" | "fail"; runs: GateRun[]; judgement: PlannedJudgement[] }> {
-  const planned = plannedGates(work.route, profile, policy, scope, paths.root).filter(
+  const planned = plannedGates(work.route, profile, policy, scope, paths.root, env).filter(
     (p) => p.gate !== "secrets" && p.gate !== "prose" && p.gate !== "e2e",
   );
   const stamp = gitHead(paths.root) ?? "none";
   const runs: GateRun[] = [];
-  for (const p of planned)
-    runs.push(
-      await runOneGate(paths, work, profile, p, stamp, scope, policy, scope, undefined, env),
-    );
+  const dbRun: AdvisoryDbRun = { source: advisoryDb };
+  try {
+    for (const p of planned)
+      runs.push(
+        await runOneGate(
+          paths,
+          work,
+          profile,
+          p,
+          stamp,
+          scope,
+          policy,
+          scope,
+          undefined,
+          env,
+          dbRun,
+        ),
+      );
+  } finally {
+    endAdvisoryDbRun(dbRun);
+  }
   // The judgement the scope asks for is planned here and run by the roles, never by the engine (SP7b decision 14).
   return {
     status: runs.length && runs.every((r) => r.status === "pass") ? "pass" : "fail",
@@ -547,6 +849,8 @@ export async function runOneGate(
   scope?: readonly string[],
   logName?: string,
   env?: NodeJS.ProcessEnv,
+  /** The run this line belongs to, whose advisory database it shares; a line run alone makes and ends its own. */
+  advisoryDb?: AdvisoryDbRun,
 ): Promise<GateRun> {
   const { gate, target: targetPath } = planned;
   const at = nowIso();
@@ -654,12 +958,23 @@ export async function runOneGate(
           ? 'no test command (crew profile set test "<cmd>")'
           : "target not in profile",
     };
+  const where =
+    targetPath.replace(/[^a-z0-9]+/gi, "_") + (planned.stack ? `-${planned.stack}` : "");
   let command: string | null;
   let source: GateRun["commandSource"] = "detected";
   let audit: ResolvedAudit | null = null;
   if (gate === "deps") {
     const found = depsAuditCommand(target, paths.root, env);
     if ("reason" in found) return { ...base, reason: found.reason };
+    // cargo-audit runs in the engine's folders, never in the target's, and has its own verdict.
+    if (found.tool === "cargo-audit") {
+      const own: AdvisoryDbRun = advisoryDb ?? {};
+      try {
+        return await runCargoAudit(paths, work, target, base, where, env, logName, own);
+      } finally {
+        if (!advisoryDb) endAdvisoryDbRun(own);
+      }
+    }
     audit = found;
     command = found.command;
   } else {
@@ -677,8 +992,6 @@ export async function runOneGate(
     if (gate === "test" && scope && command !== configured.command && scopedPack)
       return held(command, "scoped test command", scopedPack);
   }
-  const where =
-    targetPath.replace(/[^a-z0-9]+/gi, "_") + (planned.stack ? `-${planned.stack}` : "");
   const log = logName ?? `logs/${gate}-${where}-${Date.now()}.txt`;
   const result = await runCommand(command, {
     cwd: join(paths.root, targetPath),
@@ -844,6 +1157,8 @@ export async function runGates(
     env?: NodeJS.ProcessEnv;
     /** The engine's own capture's pin and bounds, when not the gate run's (item 2026-12-08-001). */
     capture?: CaptureOptions;
+    /** Where a cargo target's advisory database comes from, when not the engine's own origin: a test's. No command sets it. */
+    advisoryDb?: AdvisoryDbSource;
   } = {},
 ): Promise<GateOutcome> {
   const base = work;
@@ -866,7 +1181,14 @@ export async function runGates(
   }
   const personal = notePersonalData(paths.root, work, changed, policy);
   if (raiseForPersonalData(work, personal) && !raised) raised = "standard";
-  const { planned, leftOut } = planOf(work.route, profile, policy, changed, paths.root);
+  const { planned, leftOut } = planOf(
+    work.route,
+    profile,
+    policy,
+    changed,
+    paths.root,
+    options.env,
+  );
   const read = loadEvidence(paths, work.id);
   const evidence = read.evidence;
   // The caller knows about the work item and the profile; the evidence and the ledger are checked here.
@@ -879,73 +1201,80 @@ export async function runGates(
   // The project's standing e2e skip, decided once for the run from the policy and the profile (finding 223).
   const standing = standingState(policy, profile);
   const standingNotes: string[] = [];
-  for (const one of planned) {
-    const { gate, target } = one;
-    if (onlyGates !== undefined && !onlyGates.includes(gate)) continue;
-    // Read before the supersede filter drops it: whether the item's last e2e run was the standing one.
-    const previousStanding =
-      gate === "e2e" && evidence.runs.some((r) => r.gate === "e2e" && r.standing !== undefined);
-    evidence.runs = evidence.runs.filter((r) => !superseded(r, one));
-    // The gate's own skip, or one scoped to this line's target (item 2026-12-16-003).
-    const counted = lineSkip(work, one, policy);
-    const byStanding = gate === "e2e" && !counted && "holds" in standing ? standing.holds : null;
-    if (counted || byStanding) {
-      evidence.runs.push({
-        gate,
-        target,
-        ...(one.stack ? { stack: one.stack } : {}),
-        command: null,
-        commandSource: null,
-        confirmed: true,
-        exit: null,
-        status: "skipped",
-        durationMs: 0,
-        at: nowIso(),
-        log: null,
-        tail: "",
-        reason: counted?.reason ?? byStanding?.reason,
-        ...(byStanding && !counted ? { standing: byStanding.at } : {}),
-        fingerprint: stamp,
-      });
-      continue;
-    }
-    if (gate === "e2e" && previousStanding)
-      standingNotes.push(`standing e2e skip no longer holds: ${standingWhy(standing)}`);
-    const run = await runOneGate(
-      paths,
-      work,
-      profile,
-      one,
-      stamp,
-      changed,
-      policy,
-      undefined,
-      undefined,
-      options.env,
-    );
-    // A build that rewrote watched files is part of the proof, not a change against it: the stamp
-    // moves to the tree as the build left it, and the run says what it wrote (finding 18).
-    if (gate === "build" && run.status === "pass") {
-      const after = computeFingerprint(
-        paths.root,
-        profile,
-        base,
-        MAX_WATCHED_FILES,
-        fingerprintMethod(fingerprintBefore),
-      );
-      if (after !== stamp) {
-        const now = changedWatchedPaths(paths.root, profile, base);
-        run.wrote = now.filter((p) => !changed.includes(p));
-        run.fingerprint = after;
-        stamp = after;
+  // One advisory database for the run's cargo lines, in a folder of its own, removed at the end.
+  const dbRun: AdvisoryDbRun = { source: options.advisoryDb };
+  try {
+    for (const one of planned) {
+      const { gate, target } = one;
+      if (onlyGates !== undefined && !onlyGates.includes(gate)) continue;
+      // Read before the supersede filter drops it: whether the item's last e2e run was the standing one.
+      const previousStanding =
+        gate === "e2e" && evidence.runs.some((r) => r.gate === "e2e" && r.standing !== undefined);
+      evidence.runs = evidence.runs.filter((r) => !superseded(r, one));
+      // The gate's own skip, or one scoped to this line's target (item 2026-12-16-003).
+      const counted = lineSkip(work, one, policy);
+      const byStanding = gate === "e2e" && !counted && "holds" in standing ? standing.holds : null;
+      if (counted || byStanding) {
+        evidence.runs.push({
+          gate,
+          target,
+          ...(one.stack ? { stack: one.stack } : {}),
+          command: null,
+          commandSource: null,
+          confirmed: true,
+          exit: null,
+          status: "skipped",
+          durationMs: 0,
+          at: nowIso(),
+          log: null,
+          tail: "",
+          reason: counted?.reason ?? byStanding?.reason,
+          ...(byStanding && !counted ? { standing: byStanding.at } : {}),
+          fingerprint: stamp,
+        });
+        continue;
       }
-    }
-    evidence.runs.push(run);
-    // A real e2e run on another target ends the standing run at the root (finding 223).
-    if (gate === "e2e" && target !== ".")
-      evidence.runs = evidence.runs.filter(
-        (r) => !(r.gate === "e2e" && r.target === "." && r.standing !== undefined),
+      if (gate === "e2e" && previousStanding)
+        standingNotes.push(`standing e2e skip no longer holds: ${standingWhy(standing)}`);
+      const run = await runOneGate(
+        paths,
+        work,
+        profile,
+        one,
+        stamp,
+        changed,
+        policy,
+        undefined,
+        undefined,
+        options.env,
+        dbRun,
       );
+      // A build that rewrote watched files is part of the proof, not a change against it: the stamp
+      // moves to the tree as the build left it, and the run says what it wrote (finding 18).
+      if (gate === "build" && run.status === "pass") {
+        const after = computeFingerprint(
+          paths.root,
+          profile,
+          base,
+          MAX_WATCHED_FILES,
+          fingerprintMethod(fingerprintBefore),
+        );
+        if (after !== stamp) {
+          const now = changedWatchedPaths(paths.root, profile, base);
+          run.wrote = now.filter((p) => !changed.includes(p));
+          run.fingerprint = after;
+          stamp = after;
+        }
+      }
+      evidence.runs.push(run);
+      // A real e2e run on another target ends the standing run at the root (finding 223).
+      if (gate === "e2e" && target !== ".")
+        evidence.runs = evidence.runs.filter(
+          (r) => !(r.gate === "e2e" && r.target === "." && r.standing !== undefined),
+        );
+    }
+  } finally {
+    endAdvisoryDbRun(dbRun);
   }
   // Every run of this gate run carries the stamp; any other gate that edits files shows up as a change.
   if (stamp !== fingerprintBefore)

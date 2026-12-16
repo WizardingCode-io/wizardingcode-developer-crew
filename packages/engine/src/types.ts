@@ -998,7 +998,14 @@ export interface GateRun {
    * The dependency audit, judged against the item's base commit (ADR 0006): how many advisories the
    * run found, how many the base already had, the new ones, and whether the base could be audited.
    */
-  advisories?: { current: number; known: number; fresh: string[]; baselined: boolean };
+  advisories?: {
+    current: number;
+    known: number;
+    fresh: string[];
+    baselined: boolean;
+    /** What else judged the line, printed after the count: for cargo-audit, the advisory database's commit and what the lockfile was at the base (item 2026-12-16-001). */
+    note?: string;
+  };
   /** A lint or typecheck run read for the files it names (ADR 0006): the ones the item changed, and how many untouched files have problems. */
   problems?: { touched: string[]; untouched: number };
   /** The design lint's counts (SP9 Task 6): its file (null on a todo's run), the standing defects, the advisories, the unresolved, the allowed and the disabled hits, the inventory's size. */

@@ -457,10 +457,11 @@ test("AC-13: the gate reference and the two ADRs say what changed, the Decisions
     join(REPO, "docs", "adr", "0002-dependency-audit-on-dependency-changes.md"),
     "utf8",
   );
-  expect(adr2.trimEnd().split("\n\n").at(-1)).toBe(NOTE_0002);
+  // The note as written, a paragraph of its own; a later item's note may follow it (2026-12-16-001 did).
+  expect(adr2.trimEnd().split("\n\n")).toContain(NOTE_0002);
   expect(section(adr2, "## Decision")).toBe(DECISION_0002);
   const adr6 = readFileSync(join(REPO, "docs", "adr", "0006-gates-judge-the-item.md"), "utf8");
-  expect(adr6.trimEnd().split("\n\n").at(-1)).toBe(NOTE_0006);
+  expect(adr6.trimEnd().split("\n\n")).toContain(NOTE_0006);
   const decision6 = section(adr6, "## Decision");
   expect(decision6.split("\n\n")).toHaveLength(3);
   for (const part of DECISION_0006_PARTS) expect(decision6).toContain(part);
