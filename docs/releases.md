@@ -6,6 +6,7 @@ The plugin installs from the `wizardingcode-plugins` marketplace at a tag; `clau
 
 | Version | Date | The tag's subject |
 | :- | :- | :- |
+| 1.0.1 | 2026-12-17 | Rust in the crew (a Rust pack with its eval pair, cargo-audit in the deps gate, a gate skip scoped to one target) and the design repair skill for a screen that exists |
 | 1.0.0 | 2026-12-13 | 1.0.0: the testers' approval of 0.46.1; the benchmark's third arm and a record with the cost per successful run, eleven rules of Superpowers taken into the method in the crew's words, a fact another project owns asked of it by mail (finding 270), a one-case eval run of a case the sandbox cannot run refused, and the README and the wiki saying that every recorded run is on macOS |
 | 0.46.1 | 2026-12-12 | The findings record tells a waiting finding from an open one, no finding reads open, and the eval runner's tests write under a results folder of their own (finding 269) |
 | 0.46.0 | 2026-12-11 | The Portuguese tells for European Portuguese with the engine's rule copy/stock-phrase-pt, three.js in the frontend team's definition, and finding 268 filed open with fixtures that say why a gate run did not prove |

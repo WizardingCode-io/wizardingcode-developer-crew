@@ -194,7 +194,7 @@ Development note: `bun run check` runs the engine tests under `packages/`; the m
 
 ## Release notes
 
-Every tagged release, 0.1.0 to 1.0.0, is listed in [`docs/releases.md`](docs/releases.md) with its date and its tag's subject. The paragraphs below are the longer notes of 0.1.1 to 0.18.0, each written at its release and kept as written; a default or a count they state is that release's.
+Every tagged release, 0.1.0 to 1.0.1, is listed in [`docs/releases.md`](docs/releases.md) with its date and its tag's subject. The paragraphs below are the longer notes of 0.1.1 to 0.18.0, each written at its release and kept as written; a default or a count they state is that release's.
 
 The eval suite (`plugins/core/evals/`) measures the method on fixture projects against plain Claude Code. Its first runs are recorded in [`docs/evals/2026-10-12-sp1b-results.md`](docs/evals/2026-10-12-sp1b-results.md): every case passes with the plugin, including the one that stops at the spec approval the full route reserves for the user, and a trivial fix on the fast route costs about 1.7–1.9× the baseline after the fast route was cut to three calls, from 2.3× on the first run. The 1.2× the design hoped for is below the floor of a method that records red, green and the gates; the record says what is left to take out.
 

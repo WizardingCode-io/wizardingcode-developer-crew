@@ -2340,15 +2340,20 @@ test("2026-12-13-001 AC-1: the wiki's testing guide says, under its known limits
   expect(guide).not.toContain("Reports from Windows have not been received");
 });
 
-test("2026-12-13-002 AC-1: the releases page opens with 1.0.0, its date and its tag's subject, and the README's release-notes line reaches 1.0.0", () => {
+test("2026-12-13-002 AC-1: the releases page opens with the newest release, 1.0.1, then 1.0.0, each with its date and its tag's subject, and the README's release-notes line reaches 1.0.1 (2026-12-17-002 AC-1)", () => {
   const rows = repoFile("docs/releases.md")
     .split("\n")
     .filter((line) => /^\| \d+\.\d+\.\d+ \|/.test(line));
+  // The page opens with the newest release (2026-12-17-002 AC-1), and the row of 1.0.0 follows as
+  // it was written.
   expect(rows[0]).toBe(
+    "| 1.0.1 | 2026-12-17 | Rust in the crew (a Rust pack with its eval pair, cargo-audit in the deps gate, a gate skip scoped to one target) and the design repair skill for a screen that exists |",
+  );
+  expect(rows[1]).toBe(
     "| 1.0.0 | 2026-12-13 | 1.0.0: the testers' approval of 0.46.1; the benchmark's third arm and a record with the cost per successful run, eleven rules of Superpowers taken into the method in the crew's words, a fact another project owns asked of it by mail (finding 270), a one-case eval run of a case the sandbox cannot run refused, and the README and the wiki saying that every recorded run is on macOS |",
   );
-  expect(rows[1]).toMatch(/^\| 0\.46\.1 \| 2026-12-12 \|/);
-  expect(repoFile("README.md")).toContain("Every tagged release, 0.1.0 to 1.0.0, is listed in");
+  expect(rows[2]).toMatch(/^\| 0\.46\.1 \| 2026-12-12 \|/);
+  expect(repoFile("README.md")).toContain("Every tagged release, 0.1.0 to 1.0.1, is listed in");
 });
 
 test("2026-12-13-002 AC-2: the benchmark README says, under how to read a record, that the record of 1.0.0 was written from a flagged run, with the case, the cause and whose decision it was", () => {
