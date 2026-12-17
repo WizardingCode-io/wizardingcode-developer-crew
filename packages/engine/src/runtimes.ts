@@ -1135,7 +1135,8 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
       stop: null,
       "subagent-stop": null,
     },
-    tools: { bash: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
+    // `shell` is OpenCode 2's name for the tool 1.x calls `bash` (seen on 2.6.1, 2026-12-17).
+    tools: { bash: "Bash", shell: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
     readPayload: readOpencode,
     writeResponse: writeOpencode,
     config: {
@@ -1151,12 +1152,12 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
     guarantees: [
       requested(
         "context at start",
-        "no context injection, and the session id field of session.created is not documented: the skill's first step runs crew status",
+        "the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status",
       ),
-      requested("the status line per prompt", "no prompt hook"),
+      requested("the status line per prompt", "the plugin wires no prompt hook"),
       requested(
         "the denial of engine files",
-        "the write, edit and apply_patch argument names are not on an official page; filePath is tried",
+        "the write, edit and apply_patch argument names are not on an official page; path and filePath are tried",
       ),
       enforced("the denial of forbidden commands"),
       requested("the hold at Stop", "no stop hook: the record says the turn's end was not held"),

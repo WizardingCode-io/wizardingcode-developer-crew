@@ -186,6 +186,7 @@ test("SP6-T4 AC-1: the tool maps", () => {
   });
   expect(RUNTIMES.opencode.tools).toEqual({
     bash: "Bash",
+    shell: "Bash",
     write: "Write",
     edit: "Edit",
     apply_patch: "Write",
@@ -411,6 +412,21 @@ test("SP6-T4 AC-1 (judgement round 2): every reader but Claude's makes a write's
       "/elsewhere",
     ).tool_input?.file_path,
   ).toBe("/repo/.crew/policy.json");
+  // OpenCode 2 names the field `path` and the shell tool `shell`.
+  expect(
+    RUNTIMES.opencode.readPayload(
+      "pre-tool-use",
+      { session_id: "s1", cwd: "/repo/app", tool_name: "edit", tool_input: { path: owned } },
+      "/elsewhere",
+    ).tool_input?.file_path,
+  ).toBe("/repo/.crew/policy.json");
+  expect(
+    RUNTIMES.opencode.readPayload(
+      "pre-tool-use",
+      { session_id: "s1", cwd: "/repo", tool_name: "shell", tool_input: { command: "ls" } },
+      "/elsewhere",
+    ),
+  ).toEqual({ session_id: "s1", cwd: "/repo", tool_name: "Bash", tool_input: { command: "ls" } });
   // An absolute path stays; Claude's is never touched.
   expect(copilot({ filePath: "/abs/x.ts" })?.file_path).toBe("/abs/x.ts");
   expect(
@@ -741,13 +757,17 @@ const GUARANTEES: Record<RuntimeName, Guarantee[]> = {
     {
       what: "context at start",
       tier: "requested",
-      why: "no context injection, and the session id field of session.created is not documented: the skill's first step runs crew status",
+      why: "the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status",
     },
-    { what: "the status line per prompt", tier: "requested", why: "no prompt hook" },
+    {
+      what: "the status line per prompt",
+      tier: "requested",
+      why: "the plugin wires no prompt hook",
+    },
     {
       what: "the denial of engine files",
       tier: "requested",
-      why: "the write, edit and apply_patch argument names are not on an official page; filePath is tried",
+      why: "the write, edit and apply_patch argument names are not on an official page; path and filePath are tried",
     },
     { what: "the denial of forbidden commands", tier: "enforced", why: null },
     {
@@ -1138,57 +1158,44 @@ test("AC-3 (finding 121's debt): crew runtime install refuses a skill page a str
   expect(gone.lines.find((l) => l.startsWith("skill: "))).not.toBe("skill: ok");
 });
 
-test("SP6-T4 AC-4: the OpenCode plugin text runs crew hook through the injected $ with the mapped payload, throws the reason on deny or ask and returns on anything else", async () => {
+test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, runs crew hook with the mapped payload, throws the reason on deny or ask and returns on anything else", async () => {
   const root = "/opt/crew";
   const text = opencodePlugin(root);
-  expect(text).toContain("export const WizardingCodeCrew");
-  // The runtime is the row's name and nothing else can override it (judgement rounds 2 and 3).
-  expect(text).toContain("export function makePlugin($, directory, root = ROOT) {");
+  // OpenCode 2 loads a default definition with an id and a setup function and runs no V1 function
+  // export; one default export carries both entries, so a 1.x that reads objects runs server() alone.
+  expect(text).toContain("export default {");
+  expect(text).toContain('id: "wizardingcode-crew"');
+  expect(text).not.toContain("export const WizardingCodeCrew");
+  expect(text).not.toContain("export function");
+  // The root stays where the adapters read it, and nothing overrides the runtime.
+  expect(text).toContain(`const ROOT = ${JSON.stringify(root)};`);
   expect(text).not.toContain("runtime = RUNTIME");
-  for (const hook of ["tool.execute.before", "tool.execute.after", "session.created"])
+  for (const hook of ["execute.before", "execute.after", "session.created"])
     expect(text).toContain(hook);
   const dir = tempDir("opencode-plugin-");
   const file = join(dir, "wizardingcode-crew.mjs");
   writeFileSync(file, text);
+  type Hook = (event: unknown) => Promise<unknown> | unknown;
+  type Exec = (root: string, event: string, payload: unknown, cwd: string) => Promise<string>;
+  type V1 = Record<string, (...args: unknown[]) => Promise<unknown>>;
   const mod = (await import(pathToFileURL(file).href)) as {
-    makePlugin: (
-      $: unknown,
-      directory: string,
-      root: string,
-    ) => Record<string, (...args: unknown[]) => Promise<unknown>>;
+    default: {
+      id: string;
+      setup: (ctx: unknown, exec?: Exec, root?: string) => Promise<() => void>;
+      server: (input: unknown, options?: unknown, exec?: Exec, root?: string) => Promise<V1>;
+    };
   };
-  type Call = { command: string; stdin: string };
+  expect(Object.keys(mod)).toEqual(["default"]);
+  expect(Object.keys(mod.default).sort()).toEqual(["id", "server", "setup"]);
+  expect(mod.default.id).toBe("wizardingcode-crew");
+  type Call = { root: string; event: string; payload: unknown; cwd: string };
   const calls: Call[] = [];
-  const stub = (stdout: string | Error) =>
-    function $(strings: TemplateStringsArray, ...values: unknown[]) {
-      const parts: string[] = [];
-      let stdin = "";
-      strings.raw.forEach((s, i) => {
-        parts.push(s);
-        const v = values[i];
-        if (v instanceof Response) {
-          parts.push("<stdin>");
-          v.text().then((t) => {
-            stdin = t;
-          });
-        } else if (v !== undefined) parts.push(String(v));
-      });
-      const call: Call = { command: parts.join(""), stdin: "" };
-      calls.push(call);
-      const promise = Promise.resolve().then(async () => {
-        await new Promise((r) => setTimeout(r, 0));
-        call.stdin = stdin;
-      });
-      return {
-        quiet() {
-          return this;
-        },
-        async text() {
-          await promise;
-          if (stdout instanceof Error) throw stdout;
-          return stdout;
-        },
-      };
+  const stub =
+    (stdout: string | Error): Exec =>
+    async (r, event, payload, cwd) => {
+      calls.push({ root: r, event, payload, cwd });
+      if (stdout instanceof Error) throw stdout;
+      return stdout;
     };
   const deny = JSON.stringify({
     hookSpecificOutput: {
@@ -1197,76 +1204,221 @@ test("SP6-T4 AC-4: the OpenCode plugin text runs crew hook through the injected 
       permissionDecisionReason: "Crew: no",
     },
   });
-  const input = { tool: "bash", sessionID: "ses_01", callID: "c1" };
-  const output = { args: { command: "rm -rf x" } };
-  const denying = mod.makePlugin(stub(deny), "/work/dir", root);
-  const before = denying["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>;
-  await expect(before(input, output)).rejects.toThrow("Crew: no");
-  expect(calls[0]?.command).toBe(
-    `node ${root}/dist/crew.mjs hook pre-tool-use --runtime opencode < <stdin>`,
-  );
-  expect(JSON.parse(calls[0]?.stdin ?? "{}")).toEqual({
-    session_id: "ses_01",
-    cwd: "/work/dir",
-    tool_name: "bash",
-    tool_input: { command: "rm -rf x" },
-  });
   const ask = deny.replace('"deny"', '"ask"');
-  const asking = mod.makePlugin(stub(ask), "/work/dir", root);
-  await expect(
-    (asking["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).rejects.toThrow("Crew: no");
-  const allowing = mod.makePlugin(stub("{}"), "/work/dir", root);
-  await expect(
-    (allowing["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(
-      input,
-      output,
-    ),
-  ).resolves.toBeUndefined();
-  const broken = mod.makePlugin(stub(new Error("spawn failed")), "/work/dir", root);
-  await expect(
-    (broken["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).resolves.toBeUndefined();
-  const garbage = mod.makePlugin(stub("not json"), "/work/dir", root);
-  await expect(
-    (garbage["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).resolves.toBeUndefined();
-  // After and the start: never a throw, the events named.
-  calls.length = 0;
-  const after = mod.makePlugin(stub(deny), "/work/dir", root);
-  await expect(
-    (after["tool.execute.after"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).resolves.toBeUndefined();
-  expect(calls[0]?.command).toContain("hook post-tool-use --runtime opencode");
-  await (after.event as (e: unknown) => Promise<unknown>)({
-    event: { type: "session.created", properties: { info: { id: "ses_02" } } },
+  // The V2 context: the hooks registered by name, the events as a stream the test feeds.
+  const context = (directory: string) => {
+    const hooks: Record<string, Hook> = {};
+    const events: unknown[] = [];
+    const subscribed: { types?: string[]; signal?: AbortSignal }[] = [];
+    let release: () => void = () => {};
+    const drained = new Promise<void>((r) => {
+      release = r;
+    });
+    return {
+      hooks,
+      events,
+      subscribed,
+      drained,
+      ctx: {
+        location: { directory },
+        tool: {
+          hook: async (name: string, callback: Hook) => {
+            hooks[name] = callback;
+            return { dispose: async () => {} };
+          },
+        },
+        event: {
+          subscribe(options: { types?: string[]; signal?: AbortSignal }) {
+            subscribed.push(options);
+            return (async function* () {
+              for (const event of events) yield event;
+              release();
+            })();
+          },
+        },
+      },
+    };
+  };
+  // The event OpenCode 2.6.1 hands execute.before, as a session recorded it.
+  const event = {
+    tool: "shell",
+    info: { name: "shell" },
+    codemode: false,
+    sessionID: "ses_01",
+    agent: "build",
+    messageID: "msg_01",
+    id: "toolu_01",
+    input: { command: "rm -rf x" },
+  };
+  const denying = context("/work/dir");
+  const cleanup = await mod.default.setup(denying.ctx, stub(deny), root);
+  expect(Object.keys(denying.hooks).sort()).toEqual(["execute.after", "execute.before"]);
+  await expect((async () => denying.hooks["execute.before"]?.(event))()).rejects.toThrow(
+    "Crew: no",
+  );
+  expect(calls[0]).toEqual({
+    root,
+    event: "pre-tool-use",
+    payload: {
+      session_id: "ses_01",
+      cwd: "/work/dir",
+      tool_name: "shell",
+      tool_input: { command: "rm -rf x" },
+    },
+    cwd: "/work/dir",
   });
-  expect(calls[1]?.command).toContain("hook session-start --runtime opencode");
-  expect(JSON.parse(calls[1]?.stdin ?? "{}")).toEqual({ session_id: "ses_02", cwd: "/work/dir" });
-  await (after.event as (e: unknown) => Promise<unknown>)({ event: { type: "session.idle" } });
-  expect(calls).toHaveLength(2);
   // The plugin's own payload through the reader reaches the engine's names.
-  const payload = JSON.parse(calls[0]?.stdin ?? "{}");
-  const readBack = RUNTIMES.opencode.readPayload("post-tool-use", payload, "/x");
+  const readBack = RUNTIMES.opencode.readPayload("pre-tool-use", calls[0]?.payload, "/x");
   expect(readBack.tool_name).toBe("Bash");
   expect(readBack.cwd).toBe("/work/dir");
-  // The entry point OpenCode calls (judgement round 2): the root and the runtime the text carries,
-  // through the export itself, with the directory as the session's folder.
+  // After: the event named, never a throw.
   calls.length = 0;
-  const entry = mod as unknown as {
-    WizardingCodeCrew: (ctx: {
-      $: unknown;
-      directory: string;
-    }) => Promise<Record<string, (...args: unknown[]) => Promise<unknown>>>;
-  };
-  const plugin = await entry.WizardingCodeCrew({ $: stub(deny), directory: "/session/dir" });
   await expect(
-    (plugin["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
+    (async () => denying.hooks["execute.after"]?.({ ...event, status: "completed" }))(),
+  ).resolves.toBeUndefined();
+  expect(calls[0]?.event).toBe("post-tool-use");
+  // The stream is asked for session.created alone and ends with the cleanup setup returns.
+  expect(denying.subscribed).toHaveLength(1);
+  expect(denying.subscribed[0]?.types).toEqual(["session.created"]);
+  expect(denying.subscribed[0]?.signal?.aborted).toBe(false);
+  cleanup();
+  expect(denying.subscribed[0]?.signal?.aborted).toBe(true);
+  for (const [stdout, name] of [
+    [ask, "ask"],
+    ["{}", "allow"],
+    [new Error("spawn failed"), "broken"],
+    ["not json", "garbage"],
+  ] as const) {
+    const c = context("/work/dir");
+    await mod.default.setup(c.ctx, stub(stdout), root);
+    const run = (async () => c.hooks["execute.before"]?.(event))();
+    if (name === "ask") await expect(run, name).rejects.toThrow("Crew: no");
+    else await expect(run, name).resolves.toBeUndefined();
+  }
+  // The start: a session created at the plugin's own location, by the id the event carries; one
+  // created elsewhere (the stream is the server's) and any other event run nothing.
+  calls.length = 0;
+  const starting = context("/work/dir");
+  const created = (directory: string, sessionID: string) => ({
+    type: "session.created",
+    location: { directory },
+    data: { sessionID, location: { directory } },
+  });
+  starting.events.push(created("/work/dir", "ses_02"), created("/another/project", "ses_03"), {
+    type: "session.idle",
+    data: { sessionID: "ses_02" },
+  });
+  await mod.default.setup(starting.ctx, stub(deny), root);
+  await starting.drained;
+  await new Promise((r) => setTimeout(r, 0));
+  expect(calls).toEqual([
+    {
+      root,
+      event: "session-start",
+      payload: { session_id: "ses_02", cwd: "/work/dir" },
+      cwd: "/work/dir",
+    },
+  ]);
+  // A stream that fails holds nothing: the plugin still loads.
+  const failing = context("/work/dir");
+  failing.ctx.event.subscribe = () => {
+    throw new Error("no stream");
+  };
+  await expect(mod.default.setup(failing.ctx, stub("{}"), root)).resolves.toBeInstanceOf(Function);
+  // The V1 entry (OpenCode 1.18.29 and later read an object's server()): the same rules by the
+  // hooks V1 names, the tool's arguments on its output, the session's folder as the directory.
+  calls.length = 0;
+  const v1 = await mod.default.server({ directory: "/session/dir" }, undefined, stub(deny), root);
+  const input = { tool: "bash", sessionID: "ses_01", callID: "c1" };
+  const output = { args: { command: "rm -rf x" } };
+  await expect(
+    (v1["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
   ).rejects.toThrow("Crew: no");
-  expect(calls[0]?.command).toBe(
-    `node ${root}/dist/crew.mjs hook pre-tool-use --runtime opencode < <stdin>`,
+  expect(calls[0]).toEqual({
+    root,
+    event: "pre-tool-use",
+    payload: {
+      session_id: "ses_01",
+      cwd: "/session/dir",
+      tool_name: "bash",
+      tool_input: { command: "rm -rf x" },
+    },
+    cwd: "/session/dir",
+  });
+  await expect(
+    (v1["tool.execute.after"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
+  ).resolves.toBeUndefined();
+  expect(calls[1]?.event).toBe("post-tool-use");
+  await (v1.event as (e: unknown) => Promise<unknown>)({
+    event: { type: "session.created", properties: { info: { id: "ses_02" } } },
+  });
+  expect(calls[2]?.event).toBe("session-start");
+  expect(calls[2]?.payload).toEqual({ session_id: "ses_02", cwd: "/session/dir" });
+  await (v1.event as (e: unknown) => Promise<unknown>)({ event: { type: "session.idle" } });
+  expect(calls).toHaveLength(3);
+});
+
+test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew.mjs, the hook's event and the payload on stdin", async () => {
+  // A root whose bundle echoes what it was run with, so the text's default runner is the one run.
+  const root = tempDir("crew-root-echo-");
+  mkdirSync(join(root, "dist"), { recursive: true });
+  writeFileSync(
+    join(root, "dist", "crew.mjs"),
+    [
+      'let stdin = "";',
+      'process.stdin.on("data", (d) => { stdin += d; });',
+      'process.stdin.on("end", () => {',
+      "  const payload = JSON.parse(stdin);",
+      '  const deny = String(payload.tool_input?.command ?? "").includes("forbidden");',
+      "  console.error(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));",
+      '  console.log(JSON.stringify(deny ? { hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: `Crew: ${process.argv.slice(2).join(" ")}` } } : {}));',
+      "});",
+    ].join("\n"),
   );
-  expect(JSON.parse(calls[0]?.stdin ?? "{}").cwd).toBe("/session/dir");
+  const dir = tempDir("opencode-plugin-run-");
+  const file = join(dir, "wizardingcode-crew.mjs");
+  writeFileSync(file, opencodePlugin(root));
+  const mod = (await import(pathToFileURL(file).href)) as {
+    default: { setup: (ctx: unknown) => Promise<() => void> };
+  };
+  const hooks: Record<string, (event: unknown) => Promise<unknown> | unknown> = {};
+  const cleanup = await mod.default.setup({
+    location: { directory: dir },
+    tool: {
+      hook: async (name: string, callback: (event: unknown) => unknown) => {
+        hooks[name] = callback;
+      },
+    },
+    event: { subscribe: () => (async function* () {})() },
+  });
+  const at = (command: string) =>
+    (async () =>
+      hooks["execute.before"]?.({ tool: "shell", sessionID: "ses_01", input: { command } }))();
+  await expect(at("rm forbidden")).rejects.toThrow("Crew: hook pre-tool-use --runtime opencode");
+  await expect(at("ls")).resolves.toBeUndefined();
+  cleanup();
+  // A root with no bundle: node fails, and the plugin holds nothing (the engine fails open).
+  const gone = join(dir, "gone.mjs");
+  writeFileSync(gone, opencodePlugin(join(dir, "no-such-root")));
+  const absent = (await import(pathToFileURL(gone).href)) as typeof mod;
+  const none: typeof hooks = {};
+  await absent.default.setup({
+    location: { directory: dir },
+    tool: {
+      hook: async (name: string, callback: (event: unknown) => unknown) => {
+        none[name] = callback;
+      },
+    },
+    event: { subscribe: () => (async function* () {})() },
+  });
+  await expect(
+    (async () =>
+      none["execute.before"]?.({
+        tool: "shell",
+        sessionID: "s",
+        input: { command: "forbidden" },
+      }))(),
+  ).resolves.toBeUndefined();
 });
 
 // 2026-11-08-002 Task 2: the install's write order, the prune of what git can bring back, the link

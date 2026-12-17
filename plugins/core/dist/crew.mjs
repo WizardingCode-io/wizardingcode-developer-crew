@@ -1215,15 +1215,35 @@ function frontMatterProblems(text) {
 // packages/engine/src/runtimes/opencode-plugin.ts
 function opencodePlugin(root) {
   return `// WizardingCode Developer Crew: the OpenCode plugin the crew engine wrote (crew runtime install opencode).
-// It runs the engine's hooks through the runtime's shell; a denied tool call throws the engine's reason.
+// It runs the engine's hooks as a child node process; a denied tool call throws the engine's reason.
+import { spawn } from "node:child_process";
+
 const ROOT = ${JSON.stringify(root)};
 const RUNTIME = "opencode";
 
-export function makePlugin($, directory, root = ROOT) {
-  const run = async (event, payload, mayThrow) => {
+const execNode = (root, event, payload, cwd) =>
+  new Promise((resolve, reject) => {
+    const child = spawn("node", [root + "/dist/crew.mjs", "hook", event, "--runtime", RUNTIME], {
+      cwd,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    let text = "";
+    child.stdout.on("data", (chunk) => {
+      text += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", () => resolve(text));
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify(payload));
+  });
+
+const isObject = (value) => Boolean(value) && typeof value === "object";
+
+function runner(directory, exec, root) {
+  return async (event, payload, mayThrow) => {
     let text;
     try {
-      text = await $\`node \${root}/dist/crew.mjs hook \${event} --runtime \${RUNTIME} < \${new Response(JSON.stringify(payload))}\`.quiet().text();
+      text = await exec(root, event, payload, directory);
     } catch {
       return; // the engine fails open: a hook that cannot run holds nothing
     }
@@ -1233,30 +1253,63 @@ export function makePlugin($, directory, root = ROOT) {
     } catch {
       return;
     }
-    const output = answer && typeof answer === "object" ? answer.hookSpecificOutput : undefined;
-    const decision = output && typeof output === "object" ? output.permissionDecision : undefined;
+    const output = isObject(answer) ? answer.hookSpecificOutput : undefined;
+    const decision = isObject(output) ? output.permissionDecision : undefined;
     if (mayThrow && (decision === "deny" || decision === "ask")) {
       throw new Error(typeof output.permissionDecisionReason === "string" ? output.permissionDecisionReason : "Crew: denied");
     }
   };
-  const call = (input, output) => ({
-    session_id: input && typeof input === "object" ? input.sessionID : undefined,
-    cwd: directory,
-    tool_name: input && typeof input === "object" ? input.tool : undefined,
-    tool_input: output && typeof output === "object" ? output.args : undefined,
-  });
-  return {
-    "tool.execute.before": async (input, output) => run("pre-tool-use", call(input, output), true),
-    "tool.execute.after": async (input, output) => run("post-tool-use", call(input, output), false),
-    event: async ({ event }) => {
-      if (!event || event.type !== "session.created") return;
-      const info = event.properties && typeof event.properties === "object" ? event.properties.info : undefined;
-      await run("session-start", { session_id: info && typeof info === "object" ? info.id : undefined, cwd: directory }, false);
-    },
-  };
 }
 
-export const WizardingCodeCrew = async ({ $, directory }) => makePlugin($, directory);
+const call = (directory, sessionID, tool, input) => ({
+  session_id: sessionID,
+  cwd: directory,
+  tool_name: tool,
+  tool_input: isObject(input) ? input : undefined,
+});
+
+export default {
+  id: "wizardingcode-crew",
+  // OpenCode 2: one mutable event per hook, the tool's arguments on event.input.
+  async setup(ctx, exec = execNode, root = ROOT) {
+    const directory = ctx.location.directory;
+    const run = runner(directory, exec, root);
+    const of = (event) => (isObject(event) ? call(directory, event.sessionID, event.tool, event.input) : call(directory));
+    await ctx.tool.hook("execute.before", (event) => run("pre-tool-use", of(event), true));
+    await ctx.tool.hook("execute.after", (event) => run("post-tool-use", of(event), false));
+    // The stream is the server's: a session created at another location is another instance's.
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({ types: ["session.created"], signal: controller.signal })) {
+          if (!isObject(event) || event.type !== "session.created") continue;
+          const data = isObject(event.data) ? event.data : {};
+          const location = isObject(data.location) ? data.location : event.location;
+          if (isObject(location) && typeof location.directory === "string" && location.directory !== directory) continue;
+          await run("session-start", { session_id: data.sessionID, cwd: directory }, false);
+        }
+      } catch {
+        // a stream that ends or fails holds nothing
+      }
+    })();
+    return () => controller.abort();
+  },
+  // OpenCode 1.18.29 and later: the hooks by V1's names, the tool's arguments on output.args.
+  async server(input, _options, exec = execNode, root = ROOT) {
+    const directory = isObject(input) ? input.directory : undefined;
+    const run = runner(directory, exec, root);
+    const of = (i, o) => call(directory, isObject(i) ? i.sessionID : undefined, isObject(i) ? i.tool : undefined, isObject(o) ? o.args : undefined);
+    return {
+      "tool.execute.before": async (i, o) => run("pre-tool-use", of(i, o), true),
+      "tool.execute.after": async (i, o) => run("post-tool-use", of(i, o), false),
+      event: async ({ event }) => {
+        if (!event || event.type !== "session.created") return;
+        const info = isObject(event.properties) ? event.properties.info : undefined;
+        await run("session-start", { session_id: isObject(info) ? info.id : undefined, cwd: directory }, false);
+      },
+    };
+  },
+};
 `;
 }
 
@@ -3293,7 +3346,7 @@ var RUNTIMES = {
       stop: null,
       "subagent-stop": null
     },
-    tools: { bash: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
+    tools: { bash: "Bash", shell: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
     readPayload: readOpencode,
     writeResponse: writeOpencode,
     config: {
@@ -3307,9 +3360,9 @@ var RUNTIMES = {
     agentsDir: { project: ".opencode/agents", user: "~/.config/opencode/agents" },
     agentFile: agentOpencode,
     guarantees: [
-      requested("context at start", "no context injection, and the session id field of session.created is not documented: the skill's first step runs crew status"),
-      requested("the status line per prompt", "no prompt hook"),
-      requested("the denial of engine files", "the write, edit and apply_patch argument names are not on an official page; filePath is tried"),
+      requested("context at start", "the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status"),
+      requested("the status line per prompt", "the plugin wires no prompt hook"),
+      requested("the denial of engine files", "the write, edit and apply_patch argument names are not on an official page; path and filePath are tried"),
       enforced("the denial of forbidden commands"),
       requested("the hold at Stop", "no stop hook: the record says the turn's end was not held"),
       requested("the roles' answers filed", "no subagent event"),

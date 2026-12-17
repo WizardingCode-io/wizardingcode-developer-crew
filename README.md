@@ -150,9 +150,9 @@ What each runtime enforces, from its official page (read on 2026-10-20; a reques
 - the roles read-only: enforced
 
 ### OpenCode
-- context at start: requested (no context injection, and the session id field of session.created is not documented: the skill's first step runs crew status)
-- the status line per prompt: requested (no prompt hook)
-- the denial of engine files: requested (the write, edit and apply_patch argument names are not on an official page; filePath is tried)
+- context at start: requested (the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status)
+- the status line per prompt: requested (the plugin wires no prompt hook)
+- the denial of engine files: requested (the write, edit and apply_patch argument names are not on an official page; path and filePath are tried)
 - the denial of forbidden commands: enforced
 - the hold at Stop: requested (no stop hook: the record says the turn's end was not held)
 - the roles' answers filed: requested (no subagent event)
