@@ -1,8 +1,8 @@
 {
   "name": "wizardingcode-pack-nuxt",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "stack",
-  "core": ">=1.0.1",
+  "core": ">=1.0.2",
   "verifiedAgainst": {
     "nuxt": "4.x",
     "vitest": "5.0.5",
