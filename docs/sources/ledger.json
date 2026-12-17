@@ -175,6 +175,11 @@
    "name": "superpowers",
    "licence": "MIT",
    "commit": "eafe962"
+  },
+  {
+   "name": "unslop",
+   "licence": "CC-BY-4.0",
+   "commit": "896748a"
   }
  ],
  "unread": [
@@ -4923,6 +4928,501 @@
    "text": "name the branch the lane will be merged into and have the person confirm it",
    "proof": "superpowers-rules.test.ts",
    "note": "item 2026-12-12-006; skills/finishing-a-development-branch/SKILL.md 46-51"
+  },
+  {
+   "source": "unslop",
+   "rule": "the screen judged as rendered",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "the screen is judged as a person sees it",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "an audit line a sign with its place",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "one line a sign, with the file and the place that holds it",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "three sizes of change",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "say one of three sizes to the person",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a designed screen keeps its palette, type and layout",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "The palette, the type, the layout and the picture stay",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a good screen is never changed to differ",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A good screen is never changed to make it different",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a direction of five lines from the product",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "write five lines in `design/repair.md`",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "no word every template claims",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "never a word every template claims",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "the direction shown before any edit",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "Show the five lines and wait for the person's answer",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a real brand asset kept",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A real mark, colour or typeface of the brand is kept",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a pass finished over the whole screen",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "each finished over the whole screen before the next starts",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "spacing first",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "every later choice reads differently once the spacing is right",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one size for things of one kind",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "Things of one kind have one size",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "space shows grouping",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A group's inner gaps are smaller than the gaps between groups",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one column for icons, labels and figures",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "Icons stand in one column",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "navigation rows of 32 to 36",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "rows of 32 to 36 px with 2 to 4 px between them",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one neutral ramp tinted to the direction",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "One neutral ramp gives the background",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "app surfaces stay grey",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "In an app the surfaces stay grey and the content carries the colour",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "three text roles",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "Text has three roles and no more",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one accent in the chrome",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "The chrome has one accent",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "depth from surface steps on dark",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "On a dark theme depth comes from steps of surface",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "words before type",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "the length of a headline decides its size and its place",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a title never greets",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A title names the page or the period and never greets",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a change with its comparison",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A change is written with what it is compared to",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "an unchecked claim asked about",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A claim nobody can check is asked about",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "no full stop on a short string",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "end with no full stop",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "icons of one set, size and stroke",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "at one size and one stroke",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "nested radius",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "An inner radius is the outer radius less the padding between the two",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a stat card is a number",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "no small chart is added to fill it",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one main chart",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "One chart is the main one and plainly the largest",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one accent a chart",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A chart has one accent",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "card widths that differ",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "so the grid has widths that differ",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "pictures and motion last",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "they are fitted to a screen that works with neither",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "no new decoration for old",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "no new decoration takes its place",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "an app's rich places come from the product",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "An app screen's rich places come from the product",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "no loop on what is not live",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "Motion that loops on a thing that is not live goes",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "a transition names its properties",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "A transition names its properties and never all of them",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "the audit read again after the passes",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "read the audit line by line",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "the name test",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "put another product's name on the screen in thought",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "the product's features and order kept",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "its features, its content and the order of its sections",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "an app keeps its proportions",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/SKILL.md",
+   "text": "never shrunk into a narrow centred column",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/SKILL.md with references/signs.md and references/tokens.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "rtl: the direction on the root",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "holds `dir=\"rtl\"` and names the language in `lang`",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "rtl: logical properties",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "written with the start and end properties",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "rtl: the whole screen mirrors",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "A container is never mirrored with a transform",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "rtl: directional icons only",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "An icon that shows a direction or an order is mirrored",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "rtl: mixed runs isolated",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "is isolated with `<bdi>`",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "one system of digits a screen",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "One system of digits a screen",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "arabic: no tracking and no italic",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "Letter spacing is 0 at every size",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "arabic: line height",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "Body line height of 1.6 to 1.8",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "hebrew: a label with no gender",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "a noun or an infinitive, which needs no gender",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "scripture copied exactly",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "is copied exactly, with its marks",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "cjk: a family for the script that loads",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "a check that the web font loads",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "cjk: lang on the root",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "Han characters are shared by the three languages",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "cjk: heavier headings and no italic",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "Headings of 600 to 700 are normal",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "cjk: line breaking",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "`word-break: keep-all`",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
+  },
+  {
+   "source": "unslop",
+   "rule": "cjk: one system of punctuation",
+   "status": "in",
+   "file": "plugins/core/skills/wizardingcode-design-repair/references/scripts.md",
+   "text": "Punctuation of one system a screen",
+   "proof": "design-repair.test.ts",
+   "note": "read at 896748a, skills/unslop/references/rtl.md and cjk.md; the crew's sentence, modified from the source (CC BY 4.0, Damir Sokolovsky)"
   }
  ]
 }

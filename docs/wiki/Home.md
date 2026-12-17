@@ -19,7 +19,7 @@ This wiki describes release 1.0.0 (2026-12-13) for a person who installs the cre
 | :- | :- |
 | [Commands](Commands) | The output of `crew help`, and the commands a tester runs |
 | [Roles and teams](Roles-and-teams) | The twenty-three subagents, the nine teams and when each is seated |
-| [Skills](Skills) | The seventy-nine skills the plugin ships, by family |
+| [Skills](Skills) | The eighty skills the plugin ships, by family |
 | [Packs](Packs) | The six packs of stack and team knowledge that install apart |
 | [Runtimes](Runtimes) | Codex CLI, Cursor, GitHub Copilot CLI, Gemini CLI and OpenCode: the install and what each enforces |
 | [Configuration](Configuration) | The profile, the policy, the modes, the environment variables and where state lives |

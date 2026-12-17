@@ -1,8 +1,8 @@
 # Skills
 
-The plugin ships seventy-nine skills under [`plugins/core/skills`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/tree/main/plugins/core/skills). You call none of them by hand: the crew skill, the method, reads the others at the step that needs them. In Claude Code each is named `wizardingcode-developer-crew:<skill>`, and the crew skill's command name is `crew-method`.
+The plugin ships eighty skills under [`plugins/core/skills`](https://github.com/WizardingCode-io/wizardingcode-developer-crew/tree/main/plugins/core/skills). You call none of them by hand: the crew skill, the method, reads the others at the step that needs them. In Claude Code each is named `wizardingcode-developer-crew:<skill>`, and the crew skill's command name is `crew-method`.
 
-Only two of them are in the list Claude Code loads into every session: the crew skill and `wizardingcode-journey`. The other seventy-seven carry `disable-model-invocation: true`, so their descriptions cost a session nothing until the method sends it to one: `crew skill <name>` prints the path of a skill's page, and the session reads the file. You can still run any of them yourself as `/wizardingcode-developer-crew:<skill>` (ADR 0036).
+Only two of them are in the list Claude Code loads into every session: the crew skill and `wizardingcode-journey`. The other seventy-eight carry `disable-model-invocation: true`, so their descriptions cost a session nothing until the method sends it to one: `crew skill <name>` prints the path of a skill's page, and the session reads the file. You can still run any of them yourself as `/wizardingcode-developer-crew:<skill>` (ADR 0036).
 
 The tables below are written from each skill's own description, as its `SKILL.md` gives it at 1.0.0.
 
@@ -41,6 +41,7 @@ Three things hold for all of them:
 | `wizardingcode-design-film` | Makes the film a new site opens on: one clip, made for this page, that plays with the scroll and rests where the page begins. From the storyboard to the self-test, with the engine and the encode. |
 | `wizardingcode-design-loop` | Raises a new site to its reference before the finish review: the reference taken apart into mechanisms, then rounds of three critics with a fresh context, a verdict of two values, one gap each. |
 | `wizardingcode-design-media` | Makes and places a new site's generated pictures and a section's scroll clip: the list from the page's slots, a character kept the same, each piece at its slot's ratio, an inventory. |
+| `wizardingcode-design-repair` | Repairs a screen that exists and reads as generated: an audit of its signs, a decision of how much to change, then five passes in a fixed order, the product's features and content kept. |
 | `wizardingcode-design-review` | Reviews a new site's captures with no inherited context: fourteen passes, a score. Under the references' level, or 8.5 where there are none, or with a cap, it is not proven. |
 | `wizardingcode-design-stage` | Builds the 3D stage a new site may open on: one object the scroll walks around, where the project's context asks for it. From the model's review to the self-test, with the engine and the still. |
 | `wizardingcode-design-system` | After the direction: turns it into tokens with type, colour, spacing and proportion values, refusing overused fonts and AI palettes, so nothing is out of proportion. |
