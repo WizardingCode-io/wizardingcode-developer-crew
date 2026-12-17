@@ -133,7 +133,7 @@ test("SP6-T4 AC-1: the table names six runtimes in order, their events by the en
       "pre-tool-use": "tool.execute.before",
       "post-tool-use": "tool.execute.after",
       stop: null,
-      "subagent-stop": null,
+      "subagent-stop": "session.execution.succeeded",
     },
   });
   expect(runtimeOf("cursor")?.name).toBe("cursor");
@@ -775,7 +775,11 @@ const GUARANTEES: Record<RuntimeName, Guarantee[]> = {
       tier: "requested",
       why: "no stop hook: the record says the turn's end was not held",
     },
-    { what: "the roles' answers filed", tier: "requested", why: "no subagent event" },
+    {
+      what: "the roles' answers filed",
+      tier: "requested",
+      why: "OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there",
+    },
     { what: "the roles read-only", tier: "enforced", why: null },
   ],
 };
@@ -1277,9 +1281,9 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
     (async () => denying.hooks["execute.after"]?.({ ...event, status: "completed" }))(),
   ).resolves.toBeUndefined();
   expect(calls[0]?.event).toBe("post-tool-use");
-  // The stream is asked for session.created alone and ends with the cleanup setup returns.
+  // The stream is asked for a session's creation and its turn's end, and ends with the cleanup setup returns.
   expect(denying.subscribed).toHaveLength(1);
-  expect(denying.subscribed[0]?.types).toEqual(["session.created"]);
+  expect(denying.subscribed[0]?.types).toEqual(["session.created", "session.execution.succeeded"]);
   expect(denying.subscribed[0]?.signal?.aborted).toBe(false);
   cleanup();
   expect(denying.subscribed[0]?.signal?.aborted).toBe(true);
@@ -1873,4 +1877,411 @@ test("2026-11-09-001 AC-18: crew runtime check prints the root and the configura
   clean(opencode);
   const okLine = opencode.find((l) => l.startsWith("root: ") && l.endsWith(" ok")) ?? "";
   expect(okLine).toContain("evil");
+});
+
+// Item 2026-12-17-004: on OpenCode 2 the plugin files a role's answer when its child session ends.
+
+test("2026-12-17-004 AC-1: the OpenCode reader passes a subagent-stop payload's agent, role and answer, and the table names the child session's end as the event", () => {
+  expect(RUNTIMES.opencode.events["subagent-stop"]).toBe("session.execution.succeeded");
+  expect(RUNTIMES.opencode.samples["subagent-stop"]).toEqual(fixture("opencode", "subagent-stop"));
+  expect(read("opencode", "subagent-stop")).toEqual({
+    session_id: "ses_01",
+    cwd: "/repo",
+    agent_id: "ses_02",
+    agent_type: `${PREFIX}review-security`,
+    last_assistant_message: fixture("opencode", "subagent-stop").last_assistant_message as string,
+    stop_hook_active: false,
+  });
+  // A later end of the same child, and a name that is no role's, kept as it came.
+  const later = RUNTIMES.opencode.readPayload(
+    "subagent-stop",
+    { session_id: "p", agent_id: "c", agent_type: "explore", stop_hook_active: true },
+    "/x",
+  );
+  expect(later).toEqual({
+    session_id: "p",
+    cwd: "/x",
+    agent_id: "c",
+    agent_type: "explore",
+    stop_hook_active: true,
+  });
+});
+
+type PluginExec = (
+  root: string,
+  event: string,
+  payload: unknown,
+  cwd: string,
+  bound?: number,
+) => Promise<string>;
+type PluginSeams = { pause?: (ms: number) => Promise<void>; bound?: number };
+type PluginModule = {
+  default: {
+    setup: (
+      ctx: unknown,
+      exec?: PluginExec,
+      root?: string,
+      seams?: PluginSeams,
+    ) => Promise<() => void>;
+  };
+};
+const loadPlugin = async (root: string): Promise<PluginModule> => {
+  const dir = tempDir("opencode-plugin-v2-");
+  const file = join(dir, "wizardingcode-crew.mjs");
+  writeFileSync(file, opencodePlugin(root));
+  return (await import(pathToFileURL(file).href)) as PluginModule;
+};
+/** An OpenCode 2 context as 2.6.1 showed it (item 2026-12-17-003, probe C): each list of `rounds` is one subscription's events. */
+const v2Context = (
+  directory: string,
+  rounds: unknown[][],
+  sessions: Record<string, { info?: unknown; messages?: unknown }> = {},
+) => {
+  const subscribed: { types?: string[]; signal?: AbortSignal }[] = [];
+  const gets: string[] = [];
+  const pauses: number[] = [];
+  let finish: () => void = () => {};
+  const done = new Promise<void>((r) => {
+    finish = r;
+  });
+  const never = new Promise<void>(() => {});
+  return {
+    subscribed,
+    gets,
+    pauses,
+    done,
+    // The pause between two subscriptions: recorded, and never over once the rounds are spent.
+    pause: (ms: number) => {
+      pauses.push(ms);
+      if (subscribed.length < rounds.length) return Promise.resolve();
+      finish();
+      return never;
+    },
+    ctx: {
+      location: { directory },
+      tool: { hook: async () => ({ dispose: async () => {} }) },
+      event: {
+        subscribe(options: { types?: string[]; signal?: AbortSignal }) {
+          const round = rounds[subscribed.length] ?? [];
+          subscribed.push(options);
+          return (async function* () {
+            for (const event of round) {
+              if (event instanceof Error) throw event;
+              yield event;
+            }
+          })();
+        },
+      },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => {
+          gets.push(sessionID);
+          const info = sessions[sessionID]?.info;
+          if (info === undefined) throw new Error("no such session");
+          return info;
+        },
+        context: async ({ sessionID }: { sessionID: string }) => {
+          const messages = sessions[sessionID]?.messages;
+          if (messages === undefined) throw new Error("no context");
+          return messages;
+        },
+      },
+    },
+  };
+};
+const createdAt = (
+  directory: string,
+  sessionID: string,
+  child?: { parent: string; agent: string },
+) => ({
+  type: "session.created",
+  location: { directory },
+  data: {
+    sessionID,
+    location: { directory },
+    ...(child ? { parentID: child.parent, agent: child.agent } : {}),
+  },
+});
+const ended = (sessionID: string) => ({
+  type: "session.execution.succeeded",
+  data: { sessionID },
+});
+const said = (...texts: string[]) => [
+  { type: "user", content: [{ type: "text", text: "the task" }] },
+  ...texts.map((text) => ({ type: "assistant", content: [{ type: "text", text }] })),
+  { type: "assistant", content: [{ type: "tool", name: "shell" }] },
+  { type: "idle" },
+];
+/** Waits for the plugin to have spent its subscriptions (or half a second, where it never asks to pause), then for what it started. */
+const settle = async (c: { done: Promise<void> }) => {
+  await Promise.race([c.done, new Promise((r) => setTimeout(r, 500))]);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+};
+type PluginCall = { event: string; payload: unknown; cwd: string };
+const recording = (calls: PluginCall[], fails?: (event: string) => boolean): PluginExec => {
+  return async (_root, event, payload, cwd) => {
+    calls.push({ event, payload, cwd });
+    if (fails?.(event)) throw new Error("spawn failed");
+    return "{}";
+  };
+};
+const stops = (calls: PluginCall[]) => calls.filter((c) => c.event === "subagent-stop");
+
+test("2026-12-17-004 AC-2: the OpenCode 2 plugin runs subagent-stop at the end of a crew role's child session, with the parent's id, the child's id, the agent's name and its last text", async () => {
+  const mod = await loadPlugin("/opt/crew");
+  const calls: PluginCall[] = [];
+  const c = v2Context(
+    "/work/dir",
+    [
+      [
+        createdAt("/work/dir", "ses_parent"),
+        createdAt("/work/dir", "ses_child", { parent: "ses_parent", agent: "crew-researcher" }),
+        ended("ses_child"),
+        ended("ses_child"),
+      ],
+    ],
+    { ses_child: { messages: said("a first note", "the answer") } },
+  );
+  await mod.default.setup(c.ctx, recording(calls), "/opt/crew", { pause: c.pause });
+  await settle(c);
+  const payload = (active: boolean) => ({
+    session_id: "ses_parent",
+    cwd: "/work/dir",
+    agent_id: "ses_child",
+    agent_type: "crew-researcher",
+    last_assistant_message: "the answer",
+    stop_hook_active: active,
+  });
+  // The first end, then a later one marked as such; each at the plugin's own directory.
+  expect(stops(calls)).toEqual([
+    { event: "subagent-stop", payload: payload(false), cwd: "/work/dir" },
+    { event: "subagent-stop", payload: payload(true), cwd: "/work/dir" },
+  ]);
+  // The child was seen created, so its session is never asked for.
+  expect(c.gets).toEqual([]);
+  // The plugin's payload through the reader is the engine's.
+  expect(RUNTIMES.opencode.readPayload("subagent-stop", payload(false), "/x")).toEqual({
+    ...payload(false),
+    agent_type: `${PREFIX}researcher`,
+  });
+});
+
+test("2026-12-17-004 AC-3: the OpenCode 2 plugin runs no subagent-stop for a top-level session, another agent's child, another directory's or a child with no text, reads a child it never saw created, and a failing call stops no later event", async () => {
+  const mod = await loadPlugin("/opt/crew");
+  const calls: PluginCall[] = [];
+  const role = { parentID: "ses_parent", agent: "crew-judge" };
+  const c = v2Context(
+    "/work/dir",
+    [
+      [
+        createdAt("/work/dir", "ses_parent"),
+        createdAt("/work/dir", "ses_explore", { parent: "ses_parent", agent: "explore" }),
+        createdAt("/work/dir", "ses_silent", { parent: "ses_parent", agent: "crew-judge" }),
+        createdAt("/work/dir", "ses_broken", { parent: "ses_parent", agent: "crew-judge" }),
+        ended("ses_parent"),
+        ended("ses_explore"),
+        ended("ses_silent"),
+        ended("ses_broken"),
+        ended("ses_unknown"),
+        ended("ses_elsewhere"),
+        ended("ses_top"),
+        { type: "session.execution.succeeded" },
+        ended("ses_resumed"),
+        ended("ses_resumed"),
+        ended("ses_top"),
+      ],
+    ],
+    {
+      ses_parent: { messages: said("done") },
+      ses_explore: { messages: said("found it") },
+      // No assistant text at all, and a context that cannot be read.
+      ses_silent: { messages: [{ type: "user", content: [] }, { type: "idle" }] },
+      ses_broken: {},
+      ses_elsewhere: {
+        info: { location: { directory: "/another/project" }, ...role },
+        messages: said("not ours"),
+      },
+      ses_top: { info: { location: { directory: "/work/dir" } }, messages: said("done") },
+      ses_resumed: {
+        info: { location: { directory: "/work/dir" }, ...role },
+        messages: said("the ruling"),
+      },
+    },
+  );
+  await mod.default.setup(c.ctx, recording(calls), "/opt/crew", { pause: c.pause });
+  await settle(c);
+  expect(stops(calls).map((x) => x.payload)).toEqual([
+    {
+      session_id: "ses_parent",
+      cwd: "/work/dir",
+      agent_id: "ses_resumed",
+      agent_type: "crew-judge",
+      last_assistant_message: "the ruling",
+      stop_hook_active: false,
+    },
+    {
+      session_id: "ses_parent",
+      cwd: "/work/dir",
+      agent_id: "ses_resumed",
+      agent_type: "crew-judge",
+      last_assistant_message: "the ruling",
+      stop_hook_active: true,
+    },
+  ]);
+  // A session the plugin never saw created is asked for once, whatever it turns out to be.
+  expect(c.gets).toEqual(["ses_unknown", "ses_elsewhere", "ses_top", "ses_resumed"]);
+  // A hook that cannot run holds nothing, and the next child is still filed.
+  const failing: PluginCall[] = [];
+  const f = v2Context(
+    "/work/dir",
+    [
+      [
+        createdAt("/work/dir", "ses_a", { parent: "ses_parent", agent: "crew-judge" }),
+        createdAt("/work/dir", "ses_b", { parent: "ses_parent", agent: "crew-researcher" }),
+        ended("ses_a"),
+        ended("ses_b"),
+      ],
+    ],
+    { ses_a: { messages: said("a") }, ses_b: { messages: said("b") } },
+  );
+  await mod.default.setup(
+    f.ctx,
+    recording(failing, () => true),
+    "/opt/crew",
+    { pause: f.pause },
+  );
+  await settle(f);
+  expect(stops(failing).map((x) => (x.payload as { agent_id: string }).agent_id)).toEqual([
+    "ses_a",
+    "ses_b",
+  ]);
+  // A context with no session API at all: the plugin loads and files nothing.
+  const bare = v2Context("/work/dir", [[ended("ses_x")]]);
+  const { session: _session, ...withoutSession } = bare.ctx;
+  const none: PluginCall[] = [];
+  await mod.default.setup(withoutSession, recording(none), "/opt/crew", { pause: bare.pause });
+  await settle(bare);
+  expect(none).toEqual([]);
+});
+
+test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stream ends or fails, until its cleanup runs, and starts a session once however often its creation is repeated", async () => {
+  const mod = await loadPlugin("/opt/crew");
+  const calls: PluginCall[] = [];
+  const c = v2Context(
+    "/work/dir",
+    [
+      [createdAt("/work/dir", "ses_01")],
+      [new Error("the stream failed")],
+      [createdAt("/work/dir", "ses_01"), createdAt("/work/dir", "ses_02")],
+      [
+        createdAt("/work/dir", "ses_child", { parent: "ses_01", agent: "crew-judge" }),
+        ended("ses_child"),
+      ],
+    ],
+    { ses_child: { messages: said("the ruling") } },
+  );
+  const cleanup = await mod.default.setup(c.ctx, recording(calls), "/opt/crew", { pause: c.pause });
+  await settle(c);
+  expect(c.subscribed).toHaveLength(4);
+  for (const s of c.subscribed)
+    expect(s.types).toEqual(["session.created", "session.execution.succeeded"]);
+  expect(calls.filter((x) => x.event === "session-start").map((x) => x.payload)).toEqual([
+    { session_id: "ses_01", cwd: "/work/dir" },
+    { session_id: "ses_02", cwd: "/work/dir" },
+    { session_id: "ses_child", cwd: "/work/dir" },
+  ]);
+  // The roles' filing works on a later subscription as on the first.
+  expect(stops(calls)).toHaveLength(1);
+  // The wait grows while nothing arrives and starts again once an event did.
+  // (after the failed subscription, which carried no event, the wait is the doubled one).
+  expect(c.pauses).toEqual([1000, 2000, 1000, 1000]);
+  const quiet = v2Context("/work/dir", [[], [], [], [], [], [], [], []]);
+  await mod.default.setup(quiet.ctx, recording([]), "/opt/crew", { pause: quiet.pause });
+  await settle(quiet);
+  expect(quiet.pauses).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  // After the cleanup no subscription follows.
+  const stopping = v2Context("/work/dir", [[], [], []]);
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  const off = await mod.default.setup(stopping.ctx, recording([]), "/opt/crew", {
+    pause: () => held,
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(stopping.subscribed).toHaveLength(1);
+  off();
+  release();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(stopping.subscribed).toHaveLength(1);
+  expect(stopping.subscribed[0]?.signal?.aborted).toBe(true);
+  cleanup();
+});
+
+test("2026-12-17-004 AC-5: a child process the OpenCode plugin starts for a hook is killed at its bound, and the hook answers as one that could not run", async () => {
+  // A bundle that never answers and never ends, which says its pid before it hangs.
+  const root = tempDir("crew-root-hang-");
+  mkdirSync(join(root, "dist"), { recursive: true });
+  const pidFile = join(root, "pid");
+  writeFileSync(
+    join(root, "dist", "crew.mjs"),
+    [
+      'import { writeFileSync } from "node:fs";',
+      `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+      "setInterval(() => {}, 1000);",
+    ].join("\n"),
+  );
+  const mod = await loadPlugin(root);
+  const hooks: Record<string, (event: unknown) => Promise<unknown> | unknown> = {};
+  const cleanup = await mod.default.setup(
+    {
+      location: { directory: root },
+      tool: {
+        hook: async (name: string, callback: (event: unknown) => unknown) => {
+          hooks[name] = callback;
+        },
+      },
+      event: { subscribe: () => (async function* () {})() },
+    },
+    undefined,
+    root,
+    { bound: 1500, pause: () => new Promise<void>(() => {}) },
+  );
+  const started = Date.now();
+  const hung = new Promise<string>((r) => setTimeout(() => r("still running"), 4000));
+  const call = (async () =>
+    hooks["execute.before"]?.({ tool: "shell", sessionID: "s", input: { command: "ls" } }))();
+  expect(await Promise.race([call, hung])).toBeUndefined();
+  expect(Date.now() - started).toBeGreaterThanOrEqual(1400);
+  expect(Date.now() - started).toBeLessThan(10000);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
+  expect(alive()).toBe(false);
+  cleanup();
+  // The bound the plugin runs with when none is given is 60 seconds.
+  expect(opencodePlugin(root)).toContain("const BOUND_MS = 60000;");
+});
+
+test("2026-12-17-004 AC-7: OpenCode's line for the roles' answers says who files them on OpenCode 2 and on 1.x, the same words in the table, the reference and the README", () => {
+  const line =
+    "the roles' answers filed: requested (OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there)";
+  expect(guaranteeLines(RUNTIMES.opencode)).toContain(line);
+  const repo = fileURLToPath(new URL("../../../", import.meta.url));
+  const section = (path: string) => {
+    const text = readFileSync(join(repo, path), "utf8");
+    const from = text.indexOf("### OpenCode\n");
+    expect(from, path).toBeGreaterThan(-1);
+    const rest = text.slice(from + "### OpenCode\n".length);
+    const end = rest.search(/\n#{2,3} /);
+    return (end === -1 ? rest : rest.slice(0, end)).split("\n");
+  };
+  for (const path of ["README.md", "plugins/core/skills/crew/references/runtimes.md"])
+    expect(section(path), path).toContain(`- ${line}`);
 });

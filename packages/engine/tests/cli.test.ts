@@ -8997,7 +8997,7 @@ test("SP6-T4 AC-3: crew runtime list; install merges the hook configuration, cop
     "cursor · Cursor · hooks: session-start, prompt, pre-tool-use, post-tool-use, stop, subagent-stop · config: .cursor/hooks.json | ~/.cursor/hooks.json · skills: .agents/skills · agents: .cursor/agents",
   );
   expect(listed.out).toContain(
-    "opencode · OpenCode · hooks: session-start, pre-tool-use, post-tool-use · config: .opencode/plugins/wizardingcode-crew.js | ~/.config/opencode/plugins/wizardingcode-crew.js · skills: .agents/skills · agents: .opencode/agents",
+    "opencode · OpenCode · hooks: session-start, pre-tool-use, post-tool-use, subagent-stop · config: .opencode/plugins/wizardingcode-crew.js | ~/.config/opencode/plugins/wizardingcode-crew.js · skills: .agents/skills · agents: .opencode/agents",
   );
   // claude is the plugin.
   expect((await c.run("runtime", "install", "claude")).err.trim()).toBe(
@@ -15255,4 +15255,75 @@ test("item 2026-12-14-006 AC-8: a strategy check with no fault prints each disti
   expect(cut.code, cut.err).toBe(0);
   expect(cut.out).toContain(`  [R${marks[0]}] ${long.slice(0, 160)}\n`);
   expect(cut.out).not.toContain(long.slice(0, 161));
+});
+
+test("2026-12-17-004 AC-6: a role's answer on the OpenCode plugin's payload is filed as the hook's with the child session's id, and crew answer file stays open on an item that ran under opencode", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const env = testEnv();
+  const c = io(root, env);
+  const id = (
+    await c.json(
+      "start",
+      "Fix the cart total",
+      "--answers",
+      JSON.stringify({ ...JSON.parse(answers), work_type: "chore", scope: 0 }),
+      "--criterion",
+      "x",
+    )
+  ).data.id as string;
+  const hook = async (stdin: unknown, event: string) => {
+    const r = await io(root, env, JSON.stringify(stdin)).run(
+      "hook",
+      event,
+      "--runtime",
+      "opencode",
+    );
+    expect(r.code, event).toBe(0);
+    return JSON.parse(r.out) as Record<string, unknown>;
+  };
+  // The item learns its runtime from the parent session's start, as the plugin sends it.
+  await hook({ session_id: "ses_parent", cwd: root }, "session-start");
+  expect(loadWork(repoPaths(root, env), id).work?.runtimes).toEqual(["opencode"]);
+  const findings =
+    "# security findings\nreviewer: review-security\nread: 1 files, 1 hunks\n\n## Findings\n- none\n\n## Outside the change\n- none\n\n## Not answerable\n- none";
+  const ended = (active: boolean, text = findings) => ({
+    session_id: "ses_parent",
+    cwd: root,
+    agent_id: "ses_child",
+    agent_type: "crew-review-security",
+    last_assistant_message: text,
+    stop_hook_active: active,
+  });
+  expect(await hook(ended(false), "subagent-stop")).toEqual({});
+  const file = join(root, ".crew", "work", id, "review", "security.findings.md");
+  expect(existsSync(file)).toBe(true);
+  expect(readFileSync(file, "utf8")).toBe(`${findings}\n`);
+  const roles = () => loadEvidence(repoPaths(root, env), id).evidence.roles ?? [];
+  expect(roles()).toEqual([
+    expect.objectContaining({
+      agent: "review-security",
+      agentId: "ses_child",
+      file: "review/security.findings.md",
+    }),
+  ]);
+  // The hook's own filing: no mark of the session's.
+  expect(roles()[0]).not.toHaveProperty("filedBy");
+  // The child's next end with the same text is the same answer, filed once.
+  expect(await hook(ended(true), "subagent-stop")).toEqual({});
+  expect(roles()).toHaveLength(1);
+  // The row stays requested, so the session's filing is still accepted on this item.
+  const own = join(root, "risk.md");
+  writeFileSync(own, `${findings.replace(/security/g, "risk")}\n`);
+  const filed = await c.run("answer", "file", id, "--role", "review-risk", "--file", own);
+  expect(filed.code, filed.err).toBe(0);
+  expect(filed.out).toContain(
+    "review-risk's answer filed as review/risk.findings.md (by the session)",
+  );
+  expect(roles().map((r) => [r.agent, r.filedBy])).toEqual([
+    ["review-security", undefined],
+    ["review-risk", "session"],
+  ]);
 });

@@ -155,7 +155,7 @@ What each runtime enforces, from its official page (read on 2026-10-20; a reques
 - the denial of engine files: requested (the write, edit and apply_patch argument names are not on an official page; path and filePath are tried)
 - the denial of forbidden commands: enforced
 - the hold at Stop: requested (no stop hook: the record says the turn's end was not held)
-- the roles' answers filed: requested (no subagent event)
+- the roles' answers filed: requested (OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there)
 - the roles read-only: enforced
 
 ## Benchmark

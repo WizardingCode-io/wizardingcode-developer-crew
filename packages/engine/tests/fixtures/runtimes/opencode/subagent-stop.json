@@ -1,0 +1,8 @@
+{
+  "session_id": "ses_01",
+  "cwd": "/repo",
+  "agent_id": "ses_02",
+  "agent_type": "crew-review-security",
+  "last_assistant_message": "# security findings for w1\nreviewer: review-security\nread: 1 files, 1 hunks\n\n## Findings\n- none\n\n## Outside the change\n- none\n\n## Not answerable\n- none\n",
+  "stop_hook_active": false
+}

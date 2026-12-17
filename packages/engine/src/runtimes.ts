@@ -574,6 +574,14 @@ const opencodeSamples: Partial<Record<EngineEvent, unknown>> = {
     tool_name: "bash",
     tool_input: { command: "ls" },
   },
+  "subagent-stop": {
+    session_id: "ses_01",
+    cwd: "/repo",
+    agent_id: "ses_02",
+    agent_type: "crew-review-security",
+    last_assistant_message: ANSWER,
+    stop_hook_active: false,
+  },
 };
 
 // The readers.
@@ -733,6 +741,17 @@ function readCopilot(event: EngineEvent, raw: unknown, cwd: string): HookPayload
 function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayload {
   if (!isRecord(raw)) return { cwd };
   const base = { session_id: str(raw.session_id), cwd: cwdOf(raw, cwd) };
+  // The plugin is the engine's own text and sends the engine's names: the end of a role's child
+  // session, with the parent's id as the session and the child's as the agent (item 2026-12-17-004).
+  if (event === "subagent-stop")
+    return compact({
+      ...base,
+      agent_id: str(raw.agent_id),
+      agent_type: roleType(raw.agent_type),
+      last_assistant_message: str(raw.last_assistant_message),
+      stop_hook_active:
+        typeof raw.stop_hook_active === "boolean" ? raw.stop_hook_active : undefined,
+    });
   if (event !== "pre-tool-use" && event !== "post-tool-use") return compact(base);
   const name = str(raw.tool_name);
   const mapped = name ? (RUNTIMES.opencode.tools[name] ?? name) : undefined;
@@ -1133,7 +1152,9 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
       "pre-tool-use": "tool.execute.before",
       "post-tool-use": "tool.execute.after",
       stop: null,
-      "subagent-stop": null,
+      // OpenCode 2 alone: the end of a child session whose agent is a crew role (seen on 2.6.1,
+      // 2026-12-17); the V1 entry of the plugin has no such event.
+      "subagent-stop": "session.execution.succeeded",
     },
     // `shell` is OpenCode 2's name for the tool 1.x calls `bash` (seen on 2.6.1, 2026-12-17).
     tools: { bash: "Bash", shell: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
@@ -1161,7 +1182,12 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
       ),
       enforced("the denial of forbidden commands"),
       requested("the hold at Stop", "no stop hook: the record says the turn's end was not held"),
-      requested("the roles' answers filed", "no subagent event"),
+      // Requested while one row stands for both plugin entries: crew answer file stays open
+      // wherever the hook filed nothing (OpenCode 1.x, an older plugin file, a stream that failed).
+      requested(
+        "the roles' answers filed",
+        "OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there",
+      ),
       enforced("the roles read-only"),
     ],
     trust: null,
