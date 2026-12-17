@@ -1,8 +1,8 @@
 {
   "name": "wizardingcode-pack-frontend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "team",
-  "core": ">=1.0.0",
+  "core": ">=1.0.1",
   "verifiedAgainst": {
     "wcag": "2.2",
     "motion": "14.7.1",
