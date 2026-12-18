@@ -1,7 +1,7 @@
 {
   "session_id": "ses_01",
   "cwd": "/repo",
-  "tool_name": "bash",
+  "tool_name": "shell",
   "tool_input": {
     "command": "ls"
   }

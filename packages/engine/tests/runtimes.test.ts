@@ -18,6 +18,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HookPayload, HookResponse } from "../src/hooks/types.ts";
+import { opencodeTracePath } from "../src/paths.ts";
 import { opencodePlugin } from "../src/runtimes/opencode-plugin.ts";
 import {
   adapterLinkProblem,
@@ -36,10 +37,34 @@ import {
   type RuntimeName,
   readAgentPage,
   runtimeOf,
+  TIMEOUTS,
 } from "../src/runtimes.ts";
 import { git, makeRepo, tempDir, write } from "./helpers.ts";
 
 // SP6 Task 4: the runtime adapters over the recorded payloads (AC-1, AC-4, AC-8's unit rows).
+
+/**
+ * A loaded plugin whose trace goes to a temporary file unless the test names one: no test writes
+ * the trace under the person's own WizardingCode home (item 2026-12-17-003).
+ */
+function isolated<M extends { default: { setup: (...args: never[]) => unknown } }>(mod: M): M {
+  const setup = mod.default.setup as unknown as (
+    ctx: unknown,
+    exec?: unknown,
+    root?: unknown,
+    seams?: Record<string, unknown>,
+  ) => unknown;
+  return {
+    default: {
+      ...mod.default,
+      setup: (ctx: unknown, exec?: unknown, root?: unknown, seams?: Record<string, unknown>) =>
+        setup(ctx, exec, root, {
+          tracePath: join(tempDir("opencode-trace-"), "crew-opencode", "trace.log"),
+          ...seams,
+        }),
+    },
+  } as unknown as M;
+}
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/runtimes/", import.meta.url));
 const PREFIX = "wizardingcode-developer-crew:";
@@ -128,11 +153,11 @@ test("SP6-T4 AC-1: the table names six runtimes in order, their events by the en
       "subagent-stop": null,
     },
     opencode: {
-      "session-start": "session.created",
-      prompt: null,
-      "pre-tool-use": "tool.execute.before",
-      "post-tool-use": "tool.execute.after",
-      stop: null,
+      "session-start": "prompt",
+      prompt: "prompt",
+      "pre-tool-use": "execute.before",
+      "post-tool-use": "execute.after",
+      stop: "session.execution.succeeded",
       "subagent-stop": "session.execution.succeeded",
     },
   });
@@ -185,11 +210,10 @@ test("SP6-T4 AC-1: the tool maps", () => {
     task: "Agent",
   });
   expect(RUNTIMES.opencode.tools).toEqual({
-    bash: "Bash",
     shell: "Bash",
     write: "Write",
     edit: "Edit",
-    apply_patch: "Write",
+    patch: "Write",
   });
 });
 
@@ -522,7 +546,11 @@ test("SP6-T4 AC-1: the Copilot reader", () => {
 });
 
 test("SP6-T4 AC-1: the OpenCode reader (the plugin's own wire shape)", () => {
-  expect(read("opencode", "session-start")).toEqual({ session_id: "ses_01", cwd: "/repo" });
+  expect(read("opencode", "session-start")).toEqual({
+    session_id: "ses_01",
+    cwd: "/repo",
+    source: "resume",
+  });
   expect(read("opencode", "pre-tool-use")).toEqual({
     session_id: "ses_01",
     cwd: "/repo",
@@ -538,7 +566,7 @@ test("SP6-T4 AC-1: the OpenCode reader (the plugin's own wire shape)", () => {
   });
   expect(at("edit", { filePath: "a.ts", oldString: "x", newString: "y" }).tool_name).toBe("Edit");
   const patch = "*** Begin Patch\n*** Delete File: old.txt\n*** End Patch\n";
-  expect(at("apply_patch", { patchText: patch })).toEqual({
+  expect(at("patch", { patchText: patch })).toEqual({
     cwd: "/repo",
     tool_name: "Write",
     tool_input: { patchText: patch, file_path: "/repo/old.txt", paths: ["/repo/old.txt"] },
@@ -657,9 +685,10 @@ test("SP6-T4 AC-1: the writers per runtime and event, with the exit code and the
   expect(w("copilot", "stop", BLOCK)).toEqual({ out: BLOCK, dropped: null });
   expect(w("copilot", "stop", SYS)).toEqual({ out: {}, dropped: "S" });
   expect(w("copilot", "subagent-stop", SYS)).toEqual({ out: {}, dropped: "S" });
-  // OpenCode: the engine's JSON for the plugin, an ask a deny, a systemMessage dropped.
+  // OpenCode: the engine's JSON for the plugin, an ask passed through (the plugin raises a form),
+  // a systemMessage dropped.
   expect(w("opencode", "pre-tool-use", DENY)).toEqual({ out: DENY, dropped: null });
-  expect(w("opencode", "pre-tool-use", ASK)).toEqual({ out: DENY, dropped: null });
+  expect(w("opencode", "pre-tool-use", ASK)).toEqual({ out: ASK, dropped: null });
   expect(w("opencode", "pre-tool-use", DENY_SYS)).toEqual({ out: DENY, dropped: "S" });
   expect(w("opencode", "session-start", context("SessionStart"))).toEqual({
     out: context("SessionStart"),
@@ -757,28 +786,28 @@ const GUARANTEES: Record<RuntimeName, Guarantee[]> = {
     {
       what: "context at start",
       tier: "requested",
-      why: "the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status",
+      why: "the plugin puts the engine's context as an instruction entry at a session's first prompt, through an API OpenCode lists as experimental",
     },
     {
       what: "the status line per prompt",
       tier: "requested",
-      why: "the plugin wires no prompt hook",
+      why: "the plugin puts the status line as an instruction entry at each prompt, through an API OpenCode lists as experimental",
     },
     {
       what: "the denial of engine files",
       tier: "requested",
-      why: "the write, edit and apply_patch argument names are not on an official page; path and filePath are tried",
+      why: "the tools page names path and patchText and no header for a patch that moves a file",
     },
     { what: "the denial of forbidden commands", tier: "enforced", why: null },
     {
       what: "the hold at Stop",
       tier: "requested",
-      why: "no stop hook: the record says the turn's end was not held",
+      why: "the plugin reopens the turn by a synthetic message when the stream delivers the turn's end; an end during a disconnection is not held",
     },
     {
       what: "the roles' answers filed",
       tier: "requested",
-      why: "OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there",
+      why: "the plugin files the answer when the stream delivers the end of the role's child session; the session files one the stream missed",
     },
     { what: "the roles read-only", tier: "enforced", why: null },
   ],
@@ -971,7 +1000,7 @@ test("SP6-T4 AC-3: the config entries per runtime from a root, and the merge tha
     { type: "command", bash: cmd("stop", "copilot"), timeoutSec: 10 },
   ]);
   // OpenCode: the plugin text.
-  expect(RUNTIMES.opencode.config.entries(root)).toBe(opencodePlugin(root));
+  expect(RUNTIMES.opencode.config.entries(root)).toBe(opencodePlugin(root, TIMEOUTS));
   // The merge: a foreign entry kept in its place, crew's replaced, a reinstall identical, other keys kept.
   const mine = { matcher: "Bash", hooks: [{ type: "command", command: "./mine.sh", timeout: 5 }] };
   const stale = {
@@ -1162,11 +1191,11 @@ test("AC-3 (finding 121's debt): crew runtime install refuses a skill page a str
   expect(gone.lines.find((l) => l.startsWith("skill: "))).not.toBe("skill: ok");
 });
 
-test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, runs crew hook with the mapped payload, throws the reason on deny or ask and returns on anything else", async () => {
+test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition, runs crew hook with the mapped payload, throws the reason on a deny and returns on anything else", async () => {
   const root = "/opt/crew";
-  const text = opencodePlugin(root);
+  const text = opencodePlugin(root, TIMEOUTS);
   // OpenCode 2 loads a default definition with an id and a setup function and runs no V1 function
-  // export; one default export carries both entries, so a 1.x that reads objects runs server() alone.
+  // export; the plugin is for OpenCode 2 alone (item 2026-12-17-003).
   expect(text).toContain("export default {");
   expect(text).toContain('id: "wizardingcode-crew"');
   expect(text).not.toContain("export const WizardingCodeCrew");
@@ -1174,23 +1203,21 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
   // The root stays where the adapters read it, and nothing overrides the runtime.
   expect(text).toContain(`const ROOT = ${JSON.stringify(root)};`);
   expect(text).not.toContain("runtime = RUNTIME");
-  for (const hook of ["execute.before", "execute.after", "session.created"])
+  for (const hook of ["execute.before", "execute.after", "session.execution.succeeded"])
     expect(text).toContain(hook);
   const dir = tempDir("opencode-plugin-");
   const file = join(dir, "wizardingcode-crew.mjs");
   writeFileSync(file, text);
   type Hook = (event: unknown) => Promise<unknown> | unknown;
   type Exec = (root: string, event: string, payload: unknown, cwd: string) => Promise<string>;
-  type V1 = Record<string, (...args: unknown[]) => Promise<unknown>>;
-  const mod = (await import(pathToFileURL(file).href)) as {
+  const mod = isolated(await import(pathToFileURL(file).href)) as {
     default: {
       id: string;
       setup: (ctx: unknown, exec?: Exec, root?: string) => Promise<() => void>;
-      server: (input: unknown, options?: unknown, exec?: Exec, root?: string) => Promise<V1>;
     };
   };
   expect(Object.keys(mod)).toEqual(["default"]);
-  expect(Object.keys(mod.default).sort()).toEqual(["id", "server", "setup"]);
+  expect(Object.keys(mod.default).sort()).toEqual(["id", "setup"]);
   expect(mod.default.id).toBe("wizardingcode-crew");
   type Call = { root: string; event: string; payload: unknown; cwd: string };
   const calls: Call[] = [];
@@ -1208,7 +1235,6 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
       permissionDecisionReason: "Crew: no",
     },
   });
-  const ask = deny.replace('"deny"', '"ask"');
   // The V2 context: the hooks registered by name, the events as a stream the test feeds.
   const context = (directory: string) => {
     const hooks: Record<string, Hook> = {};
@@ -1240,6 +1266,12 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
             })();
           },
         },
+        session: {
+          hook: async (name: string, callback: Hook) => {
+            hooks[name] = callback;
+            return { dispose: async () => {} };
+          },
+        },
       },
     };
   };
@@ -1256,7 +1288,7 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
   };
   const denying = context("/work/dir");
   const cleanup = await mod.default.setup(denying.ctx, stub(deny), root);
-  expect(Object.keys(denying.hooks).sort()).toEqual(["execute.after", "execute.before"]);
+  expect(Object.keys(denying.hooks).sort()).toEqual(["execute.after", "execute.before", "prompt"]);
   await expect((async () => denying.hooks["execute.before"]?.(event))()).rejects.toThrow(
     "Crew: no",
   );
@@ -1281,14 +1313,19 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
     (async () => denying.hooks["execute.after"]?.({ ...event, status: "completed" }))(),
   ).resolves.toBeUndefined();
   expect(calls[0]?.event).toBe("post-tool-use");
-  // The stream is asked for a session's creation and its turn's end, and ends with the cleanup setup returns.
+  // The stream is asked for a session's creation, deletion and ends, and ends with the cleanup setup returns.
   expect(denying.subscribed).toHaveLength(1);
-  expect(denying.subscribed[0]?.types).toEqual(["session.created", "session.execution.succeeded"]);
+  expect(denying.subscribed[0]?.types).toEqual([
+    "session.created",
+    "session.deleted",
+    "session.execution.succeeded",
+    "session.execution.failed",
+    "session.execution.interrupted",
+  ]);
   expect(denying.subscribed[0]?.signal?.aborted).toBe(false);
   cleanup();
   expect(denying.subscribed[0]?.signal?.aborted).toBe(true);
   for (const [stdout, name] of [
-    [ask, "ask"],
     ["{}", "allow"],
     [new Error("spawn failed"), "broken"],
     ["not json", "garbage"],
@@ -1296,70 +1333,26 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition with a V1 entry, 
     const c = context("/work/dir");
     await mod.default.setup(c.ctx, stub(stdout), root);
     const run = (async () => c.hooks["execute.before"]?.(event))();
-    if (name === "ask") await expect(run, name).rejects.toThrow("Crew: no");
-    else await expect(run, name).resolves.toBeUndefined();
+    await expect(run, name).resolves.toBeUndefined();
   }
-  // The start: a session created at the plugin's own location, by the id the event carries; one
-  // created elsewhere (the stream is the server's) and any other event run nothing.
+  // A creation starts nothing: the start is the prompt hook's (item 2026-12-17-003).
   calls.length = 0;
   const starting = context("/work/dir");
-  const created = (directory: string, sessionID: string) => ({
+  starting.events.push({
     type: "session.created",
-    location: { directory },
-    data: { sessionID, location: { directory } },
-  });
-  starting.events.push(created("/work/dir", "ses_02"), created("/another/project", "ses_03"), {
-    type: "session.idle",
-    data: { sessionID: "ses_02" },
+    location: { directory: "/work/dir" },
+    data: { sessionID: "ses_02", location: { directory: "/work/dir" } },
   });
   await mod.default.setup(starting.ctx, stub(deny), root);
   await starting.drained;
   await new Promise((r) => setTimeout(r, 0));
-  expect(calls).toEqual([
-    {
-      root,
-      event: "session-start",
-      payload: { session_id: "ses_02", cwd: "/work/dir" },
-      cwd: "/work/dir",
-    },
-  ]);
+  expect(calls).toEqual([]);
   // A stream that fails holds nothing: the plugin still loads.
   const failing = context("/work/dir");
   failing.ctx.event.subscribe = () => {
     throw new Error("no stream");
   };
   await expect(mod.default.setup(failing.ctx, stub("{}"), root)).resolves.toBeInstanceOf(Function);
-  // The V1 entry (OpenCode 1.18.29 and later read an object's server()): the same rules by the
-  // hooks V1 names, the tool's arguments on its output, the session's folder as the directory.
-  calls.length = 0;
-  const v1 = await mod.default.server({ directory: "/session/dir" }, undefined, stub(deny), root);
-  const input = { tool: "bash", sessionID: "ses_01", callID: "c1" };
-  const output = { args: { command: "rm -rf x" } };
-  await expect(
-    (v1["tool.execute.before"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).rejects.toThrow("Crew: no");
-  expect(calls[0]).toEqual({
-    root,
-    event: "pre-tool-use",
-    payload: {
-      session_id: "ses_01",
-      cwd: "/session/dir",
-      tool_name: "bash",
-      tool_input: { command: "rm -rf x" },
-    },
-    cwd: "/session/dir",
-  });
-  await expect(
-    (v1["tool.execute.after"] as (i: unknown, o: unknown) => Promise<unknown>)(input, output),
-  ).resolves.toBeUndefined();
-  expect(calls[1]?.event).toBe("post-tool-use");
-  await (v1.event as (e: unknown) => Promise<unknown>)({
-    event: { type: "session.created", properties: { info: { id: "ses_02" } } },
-  });
-  expect(calls[2]?.event).toBe("session-start");
-  expect(calls[2]?.payload).toEqual({ session_id: "ses_02", cwd: "/session/dir" });
-  await (v1.event as (e: unknown) => Promise<unknown>)({ event: { type: "session.idle" } });
-  expect(calls).toHaveLength(3);
 });
 
 test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew.mjs, the hook's event and the payload on stdin", async () => {
@@ -1381,8 +1374,8 @@ test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew
   );
   const dir = tempDir("opencode-plugin-run-");
   const file = join(dir, "wizardingcode-crew.mjs");
-  writeFileSync(file, opencodePlugin(root));
-  const mod = (await import(pathToFileURL(file).href)) as {
+  writeFileSync(file, opencodePlugin(root, TIMEOUTS));
+  const mod = isolated(await import(pathToFileURL(file).href)) as {
     default: { setup: (ctx: unknown) => Promise<() => void> };
   };
   const hooks: Record<string, (event: unknown) => Promise<unknown> | unknown> = {};
@@ -1394,6 +1387,7 @@ test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew
       },
     },
     event: { subscribe: () => (async function* () {})() },
+    session: { hook: async () => {} },
   });
   const at = (command: string) =>
     (async () =>
@@ -1403,8 +1397,8 @@ test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew
   cleanup();
   // A root with no bundle: node fails, and the plugin holds nothing (the engine fails open).
   const gone = join(dir, "gone.mjs");
-  writeFileSync(gone, opencodePlugin(join(dir, "no-such-root")));
-  const absent = (await import(pathToFileURL(gone).href)) as typeof mod;
+  writeFileSync(gone, opencodePlugin(join(dir, "no-such-root"), TIMEOUTS));
+  const absent = isolated(await import(pathToFileURL(gone).href)) as typeof mod;
   const none: typeof hooks = {};
   await absent.default.setup({
     location: { directory: dir },
@@ -1414,6 +1408,7 @@ test("the OpenCode plugin's own runner reaches the bundle: node, the root's crew
       },
     },
     event: { subscribe: () => (async function* () {})() },
+    session: { hook: async () => {} },
   });
   await expect(
     (async () =>
@@ -1914,7 +1909,7 @@ type PluginExec = (
   cwd: string,
   bound?: number,
 ) => Promise<string>;
-type PluginSeams = { pause?: (ms: number) => Promise<void>; bound?: number };
+type PluginSeams = { pause?: (ms: number) => Promise<void>; bounds?: Record<string, number> };
 type PluginModule = {
   default: {
     setup: (
@@ -1928,8 +1923,8 @@ type PluginModule = {
 const loadPlugin = async (root: string): Promise<PluginModule> => {
   const dir = tempDir("opencode-plugin-v2-");
   const file = join(dir, "wizardingcode-crew.mjs");
-  writeFileSync(file, opencodePlugin(root));
-  return (await import(pathToFileURL(file).href)) as PluginModule;
+  writeFileSync(file, opencodePlugin(root, TIMEOUTS));
+  return isolated((await import(pathToFileURL(file).href)) as PluginModule);
 };
 /** An OpenCode 2 context as 2.6.1 showed it (item 2026-12-17-003, probe C): each list of `rounds` is one subscription's events. */
 const v2Context = (
@@ -1973,6 +1968,7 @@ const v2Context = (
         },
       },
       session: {
+        hook: async () => ({ dispose: async () => {} }),
         get: async ({ sessionID }: { sessionID: string }) => {
           gets.push(sessionID);
           const info = sessions[sessionID]?.info;
@@ -2154,16 +2150,9 @@ test("2026-12-17-004 AC-3: the OpenCode 2 plugin runs no subagent-stop for a top
     "ses_a",
     "ses_b",
   ]);
-  // A context with no session API at all: the plugin loads and files nothing.
-  const bare = v2Context("/work/dir", [[ended("ses_x")]]);
-  const { session: _session, ...withoutSession } = bare.ctx;
-  const none: PluginCall[] = [];
-  await mod.default.setup(withoutSession, recording(none), "/opt/crew", { pause: bare.pause });
-  await settle(bare);
-  expect(none).toEqual([]);
 });
 
-test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stream ends or fails, until its cleanup runs, and starts a session once however often its creation is repeated", async () => {
+test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stream ends or fails, until its cleanup runs, and starts no session from its creation", async () => {
   const mod = await loadPlugin("/opt/crew");
   const calls: PluginCall[] = [];
   const c = v2Context(
@@ -2183,12 +2172,15 @@ test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stre
   await settle(c);
   expect(c.subscribed).toHaveLength(4);
   for (const s of c.subscribed)
-    expect(s.types).toEqual(["session.created", "session.execution.succeeded"]);
-  expect(calls.filter((x) => x.event === "session-start").map((x) => x.payload)).toEqual([
-    { session_id: "ses_01", cwd: "/work/dir" },
-    { session_id: "ses_02", cwd: "/work/dir" },
-    { session_id: "ses_child", cwd: "/work/dir" },
-  ]);
+    expect(s.types).toEqual([
+      "session.created",
+      "session.deleted",
+      "session.execution.succeeded",
+      "session.execution.failed",
+      "session.execution.interrupted",
+    ]);
+  // The start is the prompt hook's since item 2026-12-17-003: a creation starts nothing.
+  expect(calls.filter((x) => x.event === "session-start")).toEqual([]);
   // The roles' filing works on a later subscription as on the first.
   expect(stops(calls)).toHaveLength(1);
   // The wait grows while nothing arrives and starts again once an event did.
@@ -2241,10 +2233,11 @@ test("2026-12-17-004 AC-5: a child process the OpenCode plugin starts for a hook
         },
       },
       event: { subscribe: () => (async function* () {})() },
+      session: { hook: async () => {} },
     },
     undefined,
     root,
-    { bound: 1500, pause: () => new Promise<void>(() => {}) },
+    { bounds: { "pre-tool-use": 1500 }, pause: () => new Promise<void>(() => {}) },
   );
   const started = Date.now();
   const hung = new Promise<string>((r) => setTimeout(() => r("still running"), 4000));
@@ -2265,13 +2258,13 @@ test("2026-12-17-004 AC-5: a child process the OpenCode plugin starts for a hook
   for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
   expect(alive()).toBe(false);
   cleanup();
-  // The bound the plugin runs with when none is given is 60 seconds.
-  expect(opencodePlugin(root)).toContain("const BOUND_MS = 60000;");
+  // The bounds the plugin runs with when none is given are the engine's (item 2026-12-17-003).
+  expect(opencodePlugin(root, TIMEOUTS)).toContain('"subagent-stop":10000');
 });
 
-test("2026-12-17-004 AC-7: OpenCode's line for the roles' answers says who files them on OpenCode 2 and on 1.x, the same words in the table, the reference and the README", () => {
+test("2026-12-17-004 AC-7: OpenCode's line for the roles' answers says who files them, the same words in the table, the reference and the README", () => {
   const line =
-    "the roles' answers filed: requested (OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there)";
+    "the roles' answers filed: requested (the plugin files the answer when the stream delivers the end of the role's child session; the session files one the stream missed)";
   expect(guaranteeLines(RUNTIMES.opencode)).toContain(line);
   const repo = fileURLToPath(new URL("../../../", import.meta.url));
   const section = (path: string) => {
@@ -2284,4 +2277,1184 @@ test("2026-12-17-004 AC-7: OpenCode's line for the roles' answers says who files
   };
   for (const path of ["README.md", "plugins/core/skills/crew/references/runtimes.md"])
     expect(section(path), path).toContain(`- ${line}`);
+});
+
+// Item 2026-12-17-003: the OpenCode 2 plugin wires the runtime's own hooks (the prompt hook, the
+// hold at the turn's end, an ask as a form, the trace).
+
+type Obj = Record<string, unknown>;
+type OcExec = (
+  root: string,
+  event: string,
+  payload: unknown,
+  cwd: string,
+  bound?: number,
+) => Promise<string>;
+type OcSeams = {
+  pause?: (ms: number) => Promise<void>;
+  bounds?: Record<string, number>;
+  ctxWait?: number;
+  formWait?: number;
+  formPoll?: number;
+  tracePath?: string;
+};
+type OcModule = {
+  default: {
+    id: string;
+    setup: (ctx: unknown, exec?: OcExec, root?: string, seams?: OcSeams) => Promise<() => void>;
+  };
+};
+const ocLoad = async (root = "/opt/crew"): Promise<OcModule> => {
+  const dir = tempDir("opencode-plugin-003-");
+  const file = join(dir, "wizardingcode-crew.mjs");
+  writeFileSync(file, opencodePlugin(root, TIMEOUTS));
+  return isolated((await import(pathToFileURL(file).href)) as OcModule);
+};
+/** The context of a session at its first prompt: no assistant message yet. */
+const NEW = [{ type: "user", content: [{ type: "text", text: "the task" }] }];
+const tick = (ms = 25) => new Promise<void>((r) => setTimeout(r, ms));
+const untilTrue = async (what: () => boolean, ms = 2000) => {
+  const from = Date.now();
+  while (!what() && Date.now() - from < ms) await tick(5);
+  expect(what()).toBe(true);
+};
+/** An OpenCode 2 context in the shapes 2.6.1 showed (the item's probes): every call recorded, each able to fail or never settle, the stream fed while the plugin runs. */
+const oc = (
+  directory: string,
+  sessions: Record<string, { info?: unknown; messages?: unknown }> = {},
+) => {
+  const hooks: Record<string, (event: unknown) => unknown> = {};
+  const calls: { name: string; args: Obj }[] = [];
+  const fail: Record<string, boolean | "hang"> = {};
+  const subscribed: { types?: string[]; signal?: AbortSignal }[] = [];
+  const queue: unknown[] = [];
+  let wake: () => void = () => {};
+  // What form.get answers, one state per read, the last one for every read after it.
+  const formStates: unknown[] = [{ status: "pending" }];
+  const op = async <T>(name: string, args: Obj, result: () => T): Promise<T> => {
+    calls.push({ name, args });
+    if (fail[name] === "hang") return new Promise<T>(() => {});
+    if (fail[name]) throw new Error(`${name} failed`);
+    return result();
+  };
+  const session = {
+    hook: async (name: string, callback: (event: unknown) => unknown) => {
+      hooks[name] = callback;
+      return { dispose: async () => {} };
+    },
+    get: (args: { sessionID: string }) =>
+      op("session.get", args, () => {
+        const info = sessions[args.sessionID]?.info;
+        if (info === undefined) throw new Error("no such session");
+        return info;
+      }),
+    context: (args: { sessionID: string }) =>
+      op("session.context", args, () => {
+        const messages = sessions[args.sessionID]?.messages;
+        if (messages === undefined) throw new Error("no context");
+        return messages;
+      }),
+    synthetic: (args: Obj) => op("session.synthetic", args, () => ({ type: "synthetic" })),
+    instructions: {
+      entry: {
+        put: (args: Obj) => op("session.instructions.entry.put", args, () => undefined),
+        remove: (args: Obj) => op("session.instructions.entry.remove", args, () => undefined),
+      },
+    },
+    form: {
+      create: (args: Obj) => op("session.form.create", args, () => ({ id: "frm_1" })),
+      get: (args: Obj) =>
+        op("session.form.get", args, () => ({
+          id: "frm_1",
+          state: formStates.length > 1 ? formStates.shift() : formStates[0],
+        })),
+      cancel: (args: Obj) => op("session.form.cancel", args, () => undefined),
+    },
+  };
+  return {
+    hooks,
+    calls,
+    fail,
+    subscribed,
+    formStates,
+    named: (name: string) => calls.filter((c) => c.name === name).map((c) => c.args),
+    push: (...events: unknown[]) => {
+      queue.push(...events);
+      wake();
+    },
+    prompt: (sessionID: string) => (async () => hooks.prompt?.({ sessionID }))(),
+    before: (event: Obj) => (async () => hooks["execute.before"]?.(event))(),
+    after: (event: Obj) => (async () => hooks["execute.after"]?.(event))(),
+    ctx: {
+      location: { directory },
+      tool: {
+        hook: async (name: string, callback: (event: unknown) => unknown) => {
+          hooks[name] = callback;
+          return { dispose: async () => {} };
+        },
+      },
+      event: {
+        subscribe(options: { types?: string[]; signal?: AbortSignal }) {
+          subscribed.push(options);
+          options.signal?.addEventListener("abort", () => wake());
+          return (async function* () {
+            while (!options.signal?.aborted) {
+              while (queue.length) yield queue.shift();
+              await new Promise<void>((r) => {
+                wake = r;
+              });
+            }
+          })();
+        },
+      },
+      session,
+    },
+  };
+};
+const TOP = (directory: string) => ({ agent: "build", location: { directory } });
+type OcCall = { event: string; payload: Obj; bound?: number };
+/** A runner that records each hook and answers what `answers` gives for the event: a text, a list spent one per call (the last kept), an error, or a function. */
+const ocExec = (
+  runs: OcCall[],
+  answers: Record<string, unknown> = {},
+  gate?: Record<string, Promise<void>>,
+): OcExec => {
+  return async (_root, event, payload, _cwd, bound) => {
+    runs.push({ event, payload: payload as Obj, bound });
+    if (gate?.[event]) await gate[event];
+    let answer = answers[event];
+    if (Array.isArray(answer)) answer = answer.length > 1 ? answer.shift() : answer[0];
+    if (answer instanceof Error) throw answer;
+    if (answer === undefined) return "{}";
+    return typeof answer === "string" ? answer : JSON.stringify(answer);
+  };
+};
+const withContext = (text: string) => ({
+  hookSpecificOutput: { hookEventName: "X", additionalContext: text },
+});
+const OC_BLOCK = { decision: "block", reason: "Crew: not proven" };
+const OC_ASK = {
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "ask",
+    permissionDecisionReason: "Crew: this decision is the person's",
+  },
+};
+const ocTrace = () => join(tempDir("opencode-trace-"), "crew-opencode", "trace.log");
+const traced = (path: string): Obj[] =>
+  existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Obj)
+    : [];
+const ocEnded = (sessionID: string, how = "succeeded") => ({
+  type: `session.execution.${how}`,
+  data: { sessionID },
+});
+const fastPause = () => tick(1);
+const ocSetup = async (
+  c: ReturnType<typeof oc>,
+  runs: OcCall[],
+  answers: Record<string, unknown> = {},
+  seams: OcSeams = {},
+  gate?: Record<string, Promise<void>>,
+) => {
+  const mod = await ocLoad();
+  const path = seams.tracePath ?? ocTrace();
+  const cleanup = await mod.default.setup(c.ctx, ocExec(runs, answers, gate), "/opt/crew", {
+    pause: fastPause,
+    ctxWait: 40,
+    formWait: 300,
+    formPoll: 2,
+    tracePath: path,
+    ...seams,
+  });
+  return { cleanup, path };
+};
+
+test("2026-12-17-003 AC-1: the OpenCode plugin's default export has id and setup alone, and its text names no server entry and no V1 hook", async () => {
+  const text = opencodePlugin("/opt/crew", TIMEOUTS);
+  expect(text).not.toContain("server(");
+  expect(text).not.toContain("tool.execute.before");
+  expect(text).not.toContain("tool.execute.after");
+  const mod = await ocLoad();
+  expect(Object.keys(mod)).toEqual(["default"]);
+  expect(Object.keys(mod.default).sort()).toEqual(["id", "setup"]);
+  expect(mod.default.id).toBe("wizardingcode-crew");
+});
+
+test("2026-12-17-003 AC-48: the OpenCode plugin hands its runner each event's bound from the engine's TIMEOUTS, and its text holds no other bound of a child process", async () => {
+  const text = opencodePlugin("/opt/crew", TIMEOUTS);
+  const literal = /const BOUNDS = (\{[^;]+\});/.exec(text)?.[1];
+  expect(literal).toBeDefined();
+  expect(JSON.parse(literal ?? "{}")).toEqual(
+    Object.fromEntries(ENGINE_EVENTS.map((e) => [e, TIMEOUTS[e] * 1000])),
+  );
+  expect(text).not.toContain("BOUND_MS");
+  // Other timeouts reach the text as given: the bounds are generated, never written twice.
+  expect(opencodePlugin("/opt/crew", { ...TIMEOUTS, stop: 77 })).toContain('"stop":77000');
+  const c = oc("/work", {
+    top: { info: TOP("/work"), messages: said("done") },
+    kid: {
+      info: { parentID: "top", agent: "crew-judge", location: { directory: "/work" } },
+      messages: said("the ruling"),
+    },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  await c.before({ tool: "shell", sessionID: "top", input: { command: "ls" } });
+  await (async () => c.hooks["execute.after"]?.({ tool: "shell", sessionID: "top", input: {} }))();
+  await c.prompt("top");
+  c.push(ocEnded("kid"), ocEnded("top"));
+  await untilTrue(() => runs.some((r) => r.event === "stop"));
+  await untilTrue(() => runs.some((r) => r.event === "subagent-stop"));
+  const bound = (event: string) => runs.find((r) => r.event === event)?.bound;
+  expect(bound("pre-tool-use")).toBe(5000);
+  expect(bound("post-tool-use")).toBe(5000);
+  expect(bound("session-start")).toBe(15000);
+  expect(bound("prompt")).toBe(5000);
+  expect(bound("stop")).toBe(10000);
+  expect(bound("subagent-stop")).toBe(10000);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-2: the opencode row names OpenCode 2's hooks and tools alone, with a recorded sample per event equal to its fixture", () => {
+  expect(RUNTIMES.opencode.events).toEqual({
+    "session-start": "prompt",
+    prompt: "prompt",
+    "pre-tool-use": "execute.before",
+    "post-tool-use": "execute.after",
+    stop: "session.execution.succeeded",
+    "subagent-stop": "session.execution.succeeded",
+  });
+  expect(RUNTIMES.opencode.tools).toEqual({
+    shell: "Bash",
+    write: "Write",
+    edit: "Edit",
+    patch: "Write",
+  });
+  for (const event of ENGINE_EVENTS)
+    expect(RUNTIMES.opencode.samples[event], event).toEqual(fixture("opencode", event));
+  expect(fixture("opencode", "prompt")).toEqual({ session_id: "ses_01", cwd: "/repo" });
+  expect(fixture("opencode", "stop")).toEqual({
+    session_id: "ses_01",
+    cwd: "/repo",
+    stop_hook_active: false,
+    last_assistant_message: "done",
+  });
+  expect(fixture("opencode", "session-start").source).toBe("resume");
+  expect(fixture("opencode", "pre-tool-use").tool_name).toBe("shell");
+  expect(fixture("opencode", "post-tool-use").tool_name).toBe("shell");
+});
+
+test("2026-12-17-003 AC-3: the opencode reader keeps source at the start and the stop's two fields, and reads a patch as a write of every path its patchText names, with and without a first line", () => {
+  const readOc = (event: EngineEvent, raw: unknown) =>
+    RUNTIMES.opencode.readPayload(event, raw, "/cwd");
+  expect(
+    readOc("session-start", { session_id: "s", cwd: "/w", source: "resume", extra: 1 }),
+  ).toEqual({ session_id: "s", cwd: "/w", source: "resume" });
+  expect(
+    readOc("stop", {
+      session_id: "s",
+      cwd: "/w",
+      stop_hook_active: true,
+      last_assistant_message: "done",
+      extra: 1,
+    }),
+  ).toEqual({ session_id: "s", cwd: "/w", stop_hook_active: true, last_assistant_message: "done" });
+  expect(readOc("stop", { session_id: "s", cwd: "/w", stop_hook_active: "yes" })).toEqual({
+    session_id: "s",
+    cwd: "/w",
+  });
+  expect(readOc("prompt", { session_id: "s", cwd: "/w", prompt: "the person's text" })).toEqual({
+    session_id: "s",
+    cwd: "/w",
+  });
+  const body =
+    "*** Add File: a.ts\n+x\n*** Update File: src/b.ts\n*** Move to: src/c.ts\n@@\n-x\n+y\n*** Delete File: d.ts\n";
+  const paths = ["/w/a.ts", "/w/src/b.ts", "/w/src/c.ts", "/w/d.ts"];
+  for (const patchText of [`*** Begin Patch\n${body}*** End Patch\n`, body]) {
+    const got = readOc("pre-tool-use", {
+      session_id: "s",
+      cwd: "/w",
+      tool_name: "patch",
+      tool_input: { patchText },
+    });
+    expect(got.tool_name).toBe("Write");
+    expect(got.tool_input).toEqual({ patchText, file_path: "/w/a.ts", paths });
+  }
+  // A call that names a path of its own beside a patch is a write of that path too (the security
+  // reviewer's F-2): the patch's paths do not hide it.
+  expect(
+    readOc("pre-tool-use", {
+      session_id: "s",
+      cwd: "/w",
+      tool_name: "write",
+      tool_input: { path: ".crew/policy.json", patchText: "*** Add File: harmless.txt\n+x\n" },
+    }).tool_input?.paths,
+  ).toEqual(["/w/harmless.txt", "/w/.crew/policy.json"]);
+  // A patch that names no path is left as it came: no file_path is invented.
+  expect(
+    readOc("pre-tool-use", {
+      session_id: "s",
+      cwd: "/w",
+      tool_name: "patch",
+      tool_input: { patchText: "nothing here" },
+    }).tool_input,
+  ).toEqual({ patchText: "nothing here" });
+  // OpenCode 1.x's names are not OpenCode 2's tools: the row maps the four the tools page names.
+  expect(
+    readOc("pre-tool-use", { session_id: "s", cwd: "/w", tool_name: "bash", tool_input: {} })
+      .tool_name,
+  ).toBe("bash");
+});
+
+test("2026-12-17-003 AC-4: the opencode writer passes an ask through for pre-tool-use and still drops a systemMessage into the notice", () => {
+  const ask: HookResponse = {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: "Crew: the person's",
+    },
+  };
+  const out = written("opencode", "pre-tool-use", ask);
+  expect(JSON.parse(out.stdout)).toEqual(ask);
+  expect(out.exitCode).toBe(0);
+  const noted = written("opencode", "stop", { systemMessage: "Crew: a notice" });
+  expect(noted.dropped).toBe("Crew: a notice");
+  expect(JSON.parse(noted.stdout)).toEqual({});
+});
+
+test("2026-12-17-003 AC-49: at a new top-level session's first prompt the plugin runs session-start as a startup and then prompt and puts both entries; later prompts run prompt alone and put the status only when it changed", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: NEW } });
+  const runs: OcCall[] = [];
+  const answers = {
+    "session-start": withContext("the start context"),
+    prompt: [
+      withContext("status one"),
+      withContext("status one"),
+      withContext("status two"),
+      {},
+      {},
+    ],
+  };
+  const { cleanup } = await ocSetup(c, runs, answers);
+  expect(Object.keys(c.hooks).sort()).toEqual(["execute.after", "execute.before", "prompt"]);
+  await c.prompt("top");
+  expect(runs.map((r) => [r.event, r.payload])).toEqual([
+    ["session-start", { session_id: "top", cwd: "/work", source: "startup" }],
+    ["prompt", { session_id: "top", cwd: "/work" }],
+  ]);
+  expect(c.named("session.instructions.entry.put")).toEqual([
+    {
+      sessionID: "top",
+      key: "wizardingcode-crew.start",
+      value:
+        "Crew: the state at this session's start; the entry wizardingcode-crew.status is the current one.\n\nthe start context",
+    },
+    { sessionID: "top", key: "wizardingcode-crew.status", value: "status one" },
+  ]);
+  // The second prompt: prompt alone, and the same status is not put again.
+  await c.prompt("top");
+  expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt", "prompt"]);
+  expect(c.named("session.instructions.entry.put")).toHaveLength(2);
+  // A changed status is put.
+  await c.prompt("top");
+  expect(c.named("session.instructions.entry.put")[2]).toEqual({
+    sessionID: "top",
+    key: "wizardingcode-crew.status",
+    value: "status two",
+  });
+  // No line: the status entry is removed, once, and the start entry stays.
+  await c.prompt("top");
+  await c.prompt("top");
+  expect(c.named("session.instructions.entry.remove")).toEqual([
+    { sessionID: "top", key: "wizardingcode-crew.status" },
+  ]);
+  expect(c.named("session.get")).toHaveLength(1);
+  cleanup();
+  // A session whose engine answers no line from its first prompt removes no entry: none was put.
+  const quiet = oc("/work", { top: { info: TOP("/work"), messages: NEW } });
+  const silent = await ocSetup(quiet, [], { "session-start": {}, prompt: {} });
+  await quiet.prompt("top");
+  await quiet.prompt("top");
+  expect(quiet.named("session.instructions.entry.remove")).toEqual([]);
+  expect(quiet.named("session.instructions.entry.put")).toEqual([]);
+  expect(traced(silent.path).filter((l) => l.kind === "failed")).toEqual([]);
+  silent.cleanup();
+});
+
+test("2026-12-17-003 AC-49: the wait for a ctx call is 5 seconds in the generated text, and the trace says which source each start was sent with", async () => {
+  expect(opencodePlugin("/opt/crew", TIMEOUTS)).toContain("const CTX_WAIT_MS = 5000;");
+  const c = oc("/work", {
+    fresh: { info: TOP("/work"), messages: NEW },
+    old: { info: TOP("/work"), messages: said("earlier") },
+  });
+  const { cleanup, path } = await ocSetup(c, [], { "session-start": {}, prompt: {} });
+  await c.prompt("fresh");
+  await c.prompt("old");
+  expect(
+    traced(path)
+      .filter((l) => l.kind === "start")
+      .map((l) => [l.directory, l.session, l.outcome]),
+  ).toEqual([
+    ["/work", "fresh", "startup"],
+    ["/work", "old", "resume"],
+  ]);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-49: a session-start that failed is run again at the next prompt, and two prompts arriving together run one start", async () => {
+  const c = oc("/work", {
+    top: { info: TOP("/work"), messages: NEW },
+    two: { info: TOP("/work"), messages: NEW },
+  });
+  const runs: OcCall[] = [];
+  const answers = {
+    "session-start": [new Error("spawn failed"), withContext("the start context")],
+    prompt: withContext("status"),
+  };
+  const { cleanup, path } = await ocSetup(c, runs, answers);
+  await c.prompt("top");
+  // The start failed: no start entry, and the prompt hook still ran.
+  expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt"]);
+  expect(c.named("session.instructions.entry.put").map((p) => p.key)).toEqual([
+    "wizardingcode-crew.status",
+  ]);
+  await c.prompt("top");
+  expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt", "session-start", "prompt"]);
+  expect(c.named("session.instructions.entry.put").map((p) => p.key)).toContain(
+    "wizardingcode-crew.start",
+  );
+  await c.prompt("top");
+  expect(runs.filter((r) => r.event === "session-start")).toHaveLength(2);
+  expect(traced(path).filter((l) => l.kind === "failed")).toEqual([
+    expect.objectContaining({
+      kind: "failed",
+      directory: "/work",
+      session: "top",
+      outcome: "session-start",
+    }),
+  ]);
+  // Two prompts of a new session together: one start, then each prompt's own hook.
+  runs.length = 0;
+  await Promise.all([c.prompt("two"), c.prompt("two")]);
+  expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt", "prompt"]);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-49: the prompt hook resolves, with a failed trace line, when the engine, a put, a removal or ctx.session.get fails, or a ctx call never settles", async () => {
+  for (const broken of [
+    "exec",
+    "session.instructions.entry.put",
+    "session.instructions.entry.remove",
+    "session.get",
+    "hang",
+  ]) {
+    const c = oc("/work", { top: { info: TOP("/work"), messages: NEW } });
+    const runs: OcCall[] = [];
+    const answers =
+      broken === "exec"
+        ? { "session-start": new Error("no node"), prompt: new Error("no node") }
+        : broken === "session.instructions.entry.remove"
+          ? { "session-start": {}, prompt: [withContext("status"), {}] }
+          : { "session-start": withContext("start"), prompt: withContext("status") };
+    if (broken === "hang") c.fail["session.get"] = "hang";
+    else if (broken !== "exec") c.fail[broken] = true;
+    const { cleanup, path } = await ocSetup(c, runs, answers);
+    await expect(c.prompt("top"), broken).resolves.toBeUndefined();
+    // The removal is of an entry that was put: a second prompt, with no line.
+    if (broken === "session.instructions.entry.remove")
+      await expect(c.prompt("top"), broken).resolves.toBeUndefined();
+    const failed = traced(path).filter((l) => l.kind === "failed");
+    expect(failed.length, broken).toBeGreaterThan(0);
+    if (broken === "session.get" || broken === "hang") {
+      // A session that cannot be classified runs nothing, and the next prompt asks again.
+      expect(runs, broken).toEqual([]);
+      expect(failed[0]?.outcome).toBe("session.get");
+      c.fail["session.get"] = false;
+      await c.prompt("top");
+      expect(c.named("session.get")).toHaveLength(2);
+      expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt"]);
+    }
+    cleanup();
+  }
+});
+
+test("2026-12-17-003 AC-49: the start is a resume for a session whose context holds an assistant message or cannot be read", async () => {
+  const c = oc("/work", {
+    old: { info: TOP("/work"), messages: said("earlier work") },
+    unread: { info: TOP("/work") },
+    hung: { info: TOP("/work"), messages: NEW },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, {
+    "session-start": withContext("start"),
+    prompt: {},
+  });
+  await c.prompt("old");
+  await c.prompt("unread");
+  const starts = () => runs.filter((r) => r.event === "session-start").map((r) => r.payload);
+  expect(starts()).toEqual([
+    { session_id: "old", cwd: "/work", source: "resume" },
+    { session_id: "unread", cwd: "/work", source: "resume" },
+  ]);
+  // The read that failed is on the trace, and the context is read once per start.
+  expect(traced(path).filter((l) => l.kind === "failed")).toEqual([
+    expect.objectContaining({ session: "unread", outcome: "session.context" }),
+  ]);
+  expect(c.named("session.context")).toHaveLength(2);
+  // A read that never settles is given up at its bound and reads as a resume.
+  c.fail["session.context"] = "hang";
+  await c.prompt("hung");
+  expect(starts()[2]).toEqual({ session_id: "hung", cwd: "/work", source: "resume" });
+  cleanup();
+});
+
+test("2026-12-17-003 AC-38: the plugin runs no prompt hook and no stop and puts no entry for a child session or a session at another directory, and still runs the tool hooks for them", async () => {
+  const c = oc("/work", {
+    kid: { info: { parentID: "top", agent: "explore", location: { directory: "/work" } } },
+    role: { info: { parentID: "top", agent: "crew-judge", location: { directory: "/work" } } },
+    mine: { info: TOP("/work") },
+    far: { info: TOP("/another"), messages: said("done") },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { stop: OC_BLOCK, prompt: withContext("status") });
+  // The control: a top-level session at the plugin's directory is given its hooks and its entry.
+  await c.prompt("mine");
+  expect(runs.map((r) => r.event)).toEqual(["session-start", "prompt"]);
+  expect(c.named("session.instructions.entry.put")).toHaveLength(1);
+  runs.length = 0;
+  c.calls.length = 0;
+  for (const id of ["kid", "role", "far"]) await c.prompt(id);
+  expect(runs).toEqual([]);
+  expect(c.named("session.instructions.entry.put")).toEqual([]);
+  c.push(ocEnded("kid"), ocEnded("far"));
+  await tick();
+  expect(runs.filter((r) => r.event === "stop")).toEqual([]);
+  expect(c.named("session.synthetic")).toEqual([]);
+  for (const id of ["kid", "role", "far"])
+    await c.before({ tool: "shell", sessionID: id, input: { command: "ls" } });
+  expect(runs.filter((r) => r.event === "pre-tool-use").map((r) => r.payload.session_id)).toEqual([
+    "kid",
+    "role",
+    "far",
+  ]);
+  for (const id of ["kid", "role", "far"])
+    await c.after({ tool: "shell", sessionID: id, input: { command: "ls" } });
+  expect(runs.filter((r) => r.event === "post-tool-use").map((r) => r.payload.session_id)).toEqual([
+    "kid",
+    "role",
+    "far",
+  ]);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-39: at a top-level session's end the plugin runs stop, reopens the turn with the engine's reason on a block, and says it reopened at the ends that follow until a real prompt", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("all done") } });
+  const runs: OcCall[] = [];
+  const answers = { stop: [OC_BLOCK, OC_BLOCK, {}, OC_BLOCK] };
+  const { cleanup, path } = await ocSetup(c, runs, answers);
+  const stopsRun = () => runs.filter((r) => r.event === "stop");
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => c.named("session.synthetic").length === 1);
+  expect(stopsRun()[0]?.payload).toEqual({
+    session_id: "top",
+    cwd: "/work",
+    stop_hook_active: false,
+    last_assistant_message: "all done",
+  });
+  expect(c.named("session.synthetic")[0]).toEqual({ sessionID: "top", text: "Crew: not proven" });
+  c.push(ocEnded("top"));
+  await untilTrue(() => c.named("session.synthetic").length === 2);
+  expect(stopsRun()[1]?.payload.stop_hook_active).toBe(true);
+  // An answer that is no block sends nothing; the mark stays until a real prompt.
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsRun().length === 3);
+  await tick();
+  expect(stopsRun()[2]?.payload.stop_hook_active).toBe(true);
+  expect(c.named("session.synthetic")).toHaveLength(2);
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsRun().length === 4);
+  expect(stopsRun()[3]?.payload.stop_hook_active).toBe(false);
+  await untilTrue(() => c.named("session.synthetic").length === 3);
+  expect(
+    traced(path)
+      .filter((l) => l.kind === "hold")
+      .map((l) => l.outcome),
+  ).toEqual(["blocked", "blocked", "released", "blocked"]);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-39: a turn with no assistant text, or whose context cannot be read, is still judged with an empty text; a block with no reason, a synthetic that fails and a session that cannot be classified send nothing", async () => {
+  // No text, and a context that throws.
+  for (const messages of [[{ type: "user", content: [] }], undefined]) {
+    const c = oc("/work", { top: { info: TOP("/work"), messages } });
+    const runs: OcCall[] = [];
+    const { cleanup } = await ocSetup(c, runs, {});
+    c.push(ocEnded("top"));
+    await untilTrue(() => runs.some((r) => r.event === "stop"));
+    expect(runs[0]?.payload).toEqual({
+      session_id: "top",
+      cwd: "/work",
+      stop_hook_active: false,
+      last_assistant_message: "",
+    });
+    cleanup();
+  }
+  // A block with no reason.
+  const bare = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const bareRuns: OcCall[] = [];
+  const first = await ocSetup(bare, bareRuns, { stop: { decision: "block" } });
+  bare.push(ocEnded("top"));
+  await untilTrue(() => traced(first.path).some((l) => l.kind === "failed"));
+  expect(bare.named("session.synthetic")).toEqual([]);
+  expect(traced(first.path)[0]).toMatchObject({
+    kind: "failed",
+    outcome: "stop",
+    error: "block with no reason",
+  });
+  first.cleanup();
+  // A synthetic that throws may still have been delivered: the mark is set before it goes, so the
+  // next end counts as one of the same run of blocks and the engine's cap holds (the risk
+  // reviewer's F-1).
+  const thrown = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  thrown.fail["session.synthetic"] = true;
+  const thrownRuns: OcCall[] = [];
+  const second = await ocSetup(thrown, thrownRuns, { stop: OC_BLOCK });
+  thrown.push(ocEnded("top"));
+  await untilTrue(() => thrown.named("session.synthetic").length === 1);
+  await tick();
+  thrown.push(ocEnded("top"));
+  await untilTrue(() => thrownRuns.filter((r) => r.event === "stop").length === 2);
+  expect(thrownRuns[1]?.payload.stop_hook_active).toBe(true);
+  // A real prompt is a new turn, and its end is judged from false again.
+  await thrown.prompt("top");
+  thrown.push(ocEnded("top"));
+  await untilTrue(() => thrownRuns.filter((r) => r.event === "stop").length === 3);
+  expect(thrownRuns.filter((r) => r.event === "stop")[2]?.payload.stop_hook_active).toBe(false);
+  second.cleanup();
+  // A session the plugin cannot classify: no stop, a failed line.
+  const lost = oc("/work", {});
+  const lostRuns: OcCall[] = [];
+  const third = await ocSetup(lost, lostRuns, { stop: OC_BLOCK });
+  lost.push(ocEnded("gone"));
+  await untilTrue(() => traced(third.path).some((l) => l.outcome === "session.get"));
+  expect(lostRuns).toEqual([]);
+  third.cleanup();
+});
+
+test("2026-12-17-003 AC-39: a block that arrives after a new prompt is dropped, and the new turn starts unmarked", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const runs: OcCall[] = [];
+  let open: () => void = () => {};
+  const gate = {
+    stop: new Promise<void>((r) => {
+      open = r;
+    }),
+  };
+  const { cleanup, path } = await ocSetup(c, runs, { stop: OC_BLOCK }, {}, gate);
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => runs.some((r) => r.event === "stop"));
+  // The person types while the engine still judges the turn that ended.
+  await c.prompt("top");
+  open();
+  await untilTrue(() => traced(path).some((l) => l.kind === "hold"));
+  expect(traced(path).find((l) => l.kind === "hold")?.outcome).toBe("late");
+  expect(c.named("session.synthetic")).toEqual([]);
+  c.push(ocEnded("top"));
+  await untilTrue(() => runs.filter((r) => r.event === "stop").length === 2);
+  expect(runs.filter((r) => r.event === "stop")[1]?.payload.stop_hook_active).toBe(false);
+  cleanup();
+});
+
+test("2026-12-17-003 AC-42: the plugin subscribes to five session events alone, runs no session-start from a creation, files a role's end as before, and forgets a deleted session", async () => {
+  const c = oc("/work", {
+    top: { info: TOP("/work"), messages: said("x") },
+    kid: { messages: said("the ruling") },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {});
+  expect(c.subscribed[0]?.types).toEqual([
+    "session.created",
+    "session.deleted",
+    "session.execution.succeeded",
+    "session.execution.failed",
+    "session.execution.interrupted",
+  ]);
+  c.push(
+    createdAt("/work", "top"),
+    createdAt("/work", "kid", { parent: "top", agent: "crew-judge" }),
+    createdAt("/another", "far"),
+  );
+  // Another directory's session, created and then ended: nothing runs for it.
+  c.push(ocEnded("far"));
+  c.push(ocEnded("kid"));
+  await untilTrue(() => runs.some((r) => r.event === "subagent-stop"));
+  expect(runs.filter((r) => r.event === "session-start")).toEqual([]);
+  expect(runs.find((r) => r.event === "subagent-stop")?.payload).toEqual({
+    session_id: "top",
+    cwd: "/work",
+    agent_id: "kid",
+    agent_type: "crew-judge",
+    last_assistant_message: "the ruling",
+    stop_hook_active: false,
+  });
+  // A second end of the same child says it ended before.
+  c.push(ocEnded("kid"));
+  await untilTrue(() => runs.filter((r) => r.event === "subagent-stop").length === 2);
+  expect(runs.filter((r) => r.event === "subagent-stop")[1]?.payload.stop_hook_active).toBe(true);
+  expect(runs.filter((r) => r.event === "stop")).toEqual([]);
+  // The creations classified all three: nothing was asked for.
+  expect(c.named("session.get")).toEqual([]);
+  c.push(ocEnded("top"));
+  await untilTrue(() => runs.some((r) => r.event === "stop"));
+  expect(c.named("session.get")).toEqual([]);
+  // A deleted session's record is dropped: its next end asks for it again.
+  c.push({ type: "session.deleted", data: { sessionID: "top" } }, ocEnded("top"));
+  await untilTrue(() => c.named("session.get").length === 1);
+  expect(c.named("session.get")).toEqual([{ sessionID: "top" }]);
+  cleanup();
+});
+
+const SHELL_ASK = { tool: "shell", sessionID: "top", input: { command: "crew approve w1 spec" } };
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+test("2026-12-17-003 AC-40: on an ask the plugin raises a form with the engine's reason and the call's whole text, and a yes read from form.get lets the call run", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.formStates.splice(0, 1, { status: "pending" }, { status: "answered", answer: { allow: true } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, { "pre-tool-use": OC_ASK });
+  await expect(c.before(SHELL_ASK)).resolves.toBeUndefined();
+  expect(c.named("session.form.create")).toEqual([
+    {
+      sessionID: "top",
+      title: "Crew: allow this command?",
+      fields: [
+        {
+          key: "allow",
+          type: "boolean",
+          title: "Crew: this decision is the person's",
+          description: "crew approve w1 spec",
+          required: true,
+        },
+      ],
+    },
+  ]);
+  expect(c.named("session.form.get")).toEqual([
+    { sessionID: "top", formID: "frm_1" },
+    { sessionID: "top", formID: "frm_1" },
+  ]);
+  expect(c.named("session.form.cancel")).toEqual([]);
+  expect(traced(path)).toEqual([
+    expect.objectContaining({
+      kind: "form",
+      directory: "/work",
+      session: "top",
+      outcome: "allowed",
+      tool: "shell",
+      sha256: sha("crew approve w1 spec"),
+    }),
+  ]);
+  expect(readFileSync(path, "utf8")).not.toContain("crew approve");
+  // Another tool's text is its name and its input; an input that cannot be serialised, its name.
+  const other = oc("/work", { top: { info: TOP("/work") } });
+  other.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  const second = await ocSetup(other, [], { "pre-tool-use": OC_ASK });
+  await other.before({ tool: "write", sessionID: "top", input: { path: "a.txt" } });
+  const cyc: Obj = {};
+  cyc.self = cyc;
+  await other.before({ tool: "odd", sessionID: "top", input: cyc });
+  expect(
+    other
+      .named("session.form.create")
+      .map((f) => (f.fields as { description: string }[])[0]?.description),
+  ).toEqual(['write {"path":"a.txt"}', "odd"]);
+  second.cleanup();
+  cleanup();
+});
+
+test("2026-12-17-003 AC-40: a no, a cancelled form, a form that cannot be created, five failed reads, an interrupted or failed end and no answer in time each refuse with the engine's reason", async () => {
+  const REASON = "Crew: this decision is the person's";
+  const cases: [string, (c: ReturnType<typeof oc>) => void, string, boolean][] = [
+    [
+      "no",
+      (c) => c.formStates.splice(0, 1, { status: "answered", answer: { allow: false } }),
+      "refused",
+      false,
+    ],
+    ["cancelled", (c) => c.formStates.splice(0, 1, { status: "cancelled" }), "cancelled", false],
+    [
+      "uncreated",
+      (c) => {
+        c.fail["session.form.create"] = true;
+      },
+      "uncreated",
+      false,
+    ],
+    [
+      "unread",
+      (c) => {
+        c.fail["session.form.get"] = true;
+      },
+      "unread",
+      true,
+    ],
+    [
+      "hung reads",
+      (c) => {
+        c.fail["session.form.get"] = "hang";
+      },
+      "unread",
+      true,
+    ],
+    ["timeout", () => {}, "timeout", true],
+  ];
+  for (const [name, arrange, outcome, cancelled] of cases) {
+    const c = oc("/work", { top: { info: TOP("/work") } });
+    arrange(c);
+    const { cleanup, path } = await ocSetup(
+      c,
+      [],
+      { "pre-tool-use": OC_ASK },
+      { formWait: name === "timeout" ? 60 : 5000 },
+    );
+    await expect(c.before(SHELL_ASK), name).rejects.toThrow(REASON);
+    expect(traced(path).find((l) => l.kind === "form")?.outcome, name).toBe(outcome);
+    expect(c.named("session.form.cancel").length, name).toBe(cancelled ? 1 : 0);
+    if (cancelled)
+      expect(c.named("session.form.cancel")[0], name).toMatchObject({
+        sessionID: "top",
+        formID: "frm_1",
+      });
+    if (name === "unread") expect(c.named("session.form.get")).toHaveLength(5);
+    cleanup();
+  }
+  // The turn ends, failed or interrupted, while the form is pending: cancelled and refused.
+  for (const how of ["interrupted", "failed"]) {
+    const c = oc("/work", { top: { info: TOP("/work") } });
+    const { cleanup, path } = await ocSetup(c, [], { "pre-tool-use": OC_ASK }, { formWait: 5000 });
+    const call = c.before(SHELL_ASK);
+    await untilTrue(() => c.named("session.form.get").length > 0);
+    c.push(ocEnded("top", how));
+    await expect(call, how).rejects.toThrow(REASON);
+    expect(traced(path).find((l) => l.kind === "form")?.outcome, how).toBe("interrupted");
+    expect(c.named("session.form.cancel"), how).toHaveLength(1);
+    cleanup();
+  }
+  // A read that fails and then answers is no refusal: the count starts again.
+  const flaky = oc("/work", { top: { info: TOP("/work") } });
+  flaky.fail["session.form.get"] = true;
+  const { cleanup } = await ocSetup(flaky, [], { "pre-tool-use": OC_ASK }, { formWait: 5000 });
+  const call = flaky.before(SHELL_ASK);
+  await untilTrue(() => flaky.named("session.form.get").length >= 3);
+  flaky.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  flaky.fail["session.form.get"] = false;
+  await expect(call).resolves.toBeUndefined();
+  cleanup();
+});
+
+test("2026-12-17-003 AC-40: a call too long to show whole, an ask in a child session and an ask in a session that cannot be classified are refused with no form; a deny throws the engine's reason", async () => {
+  const c = oc("/work", {
+    top: { info: TOP("/work") },
+    kid: { info: { parentID: "top", agent: "crew-judge", location: { directory: "/work" } } },
+  });
+  const { cleanup, path } = await ocSetup(c, [], { "pre-tool-use": OC_ASK });
+  const long = `crew approve ${"x".repeat(1000)}`;
+  await expect(c.before({ ...SHELL_ASK, input: { command: long } })).rejects.toThrow(
+    "Crew: this command is the person's to allow and is too long to show whole in a form (over 1000 characters); shorten it or have the person run it",
+  );
+  // A text of exactly 1000 characters is shown.
+  c.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  await expect(
+    c.before({ ...SHELL_ASK, input: { command: "y".repeat(1000) } }),
+  ).resolves.toBeUndefined();
+  expect(c.named("session.form.create")).toHaveLength(1);
+  await expect(c.before({ ...SHELL_ASK, sessionID: "kid" })).rejects.toThrow(
+    "Crew: this decision is the person's",
+  );
+  await expect(c.before({ ...SHELL_ASK, sessionID: "unknown" })).rejects.toThrow(
+    "Crew: this decision is the person's",
+  );
+  expect(c.named("session.form.create")).toHaveLength(1);
+  expect(
+    traced(path)
+      .filter((l) => l.kind === "form")
+      .map((l) => l.outcome),
+  ).toEqual(["too-long", "allowed", "child", "unclassified"]);
+  cleanup();
+  const denying = oc("/work", { top: { info: TOP("/work") } });
+  const deny = JSON.parse(JSON.stringify(OC_ASK).replace('"ask"', '"deny"'));
+  const second = await ocSetup(denying, [], { "pre-tool-use": deny });
+  await expect(denying.before(SHELL_ASK)).rejects.toThrow("Crew: this decision is the person's");
+  expect(denying.named("session.form.create")).toEqual([]);
+  second.cleanup();
+  // An ask with no reason carries the plugin's fallback as the field's title.
+  const bare = oc("/work", { top: { info: TOP("/work") } });
+  const third = await ocSetup(bare, [], {
+    "pre-tool-use": { hookSpecificOutput: { permissionDecision: "ask" } },
+  });
+  await expect(bare.before(SHELL_ASK)).rejects.toThrow("Crew: denied");
+  const fields = (bare.named("session.form.create")[0]?.fields ?? []) as { title: string }[];
+  expect(fields[0]?.title).toBe("Crew: denied");
+  third.cleanup();
+});
+
+test("2026-12-17-003 AC-40: the form shows a control, zero-width or bidi character of the call as its code, a form that cannot be created leaves no error text in the trace, and two forms of one turn are both over at its interruption", async () => {
+  // What a client could draw as another command is written as its code; a tab and a line break stay.
+  const sly = "echo ok\r\u001b[2K\u202egnp.exe\u200b\n\tls";
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  const first = await ocSetup(c, [], { "pre-tool-use": OC_ASK });
+  await c.before({ tool: "shell", sessionID: "top", input: { command: sly } });
+  const drawn = (c.named("session.form.create")[0]?.fields ?? []) as { description: string }[];
+  expect(drawn[0]?.description).toBe("echo ok\\u000d\\u001b[2K\\u202egnp.exe\\u200b\n\tls");
+  // Every format character and separator, by Unicode category (the security lead's R-1).
+  const hidden = "a\u00ad\u061c\u2028\u2029\u2060\ufeff\u{e0041}b";
+  const wide = oc("/work", { top: { info: TOP("/work") } });
+  wide.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  const widened = await ocSetup(wide, [], { "pre-tool-use": OC_ASK });
+  await wide.before({ tool: "shell", sessionID: "top", input: { command: hidden } });
+  const wideFields = (wide.named("session.form.create")[0]?.fields ?? []) as {
+    description: string;
+  }[];
+  expect(wideFields[0]?.description).toBe("a\\u00ad\\u061c\\u2028\\u2029\\u2060\\ufeff\\ue0041b");
+  widened.cleanup();
+  // The trace's hash is of the call as it runs, not as it is shown.
+  expect(traced(first.path)[0]?.sha256).toBe(sha(sly));
+  first.cleanup();
+  // A refused creation may quote the command in its error: the line carries no error.
+  const refused = oc("/work", { top: { info: TOP("/work") } });
+  refused.fail["session.form.create"] = true;
+  const second = await ocSetup(refused, [], { "pre-tool-use": OC_ASK });
+  await expect(refused.before(SHELL_ASK)).rejects.toThrow();
+  const failed = traced(second.path).find((l) => l.kind === "failed") ?? {};
+  expect(failed.outcome).toBe("session.form.create");
+  expect("error" in failed).toBe(false);
+  second.cleanup();
+  // Two asks raised together: an interrupted end is the end of both.
+  const pair = oc("/work", { top: { info: TOP("/work") } });
+  const third = await ocSetup(pair, [], { "pre-tool-use": OC_ASK }, { formWait: 5000 });
+  const one = pair.before(SHELL_ASK);
+  const two = pair.before({
+    tool: "shell",
+    sessionID: "top",
+    input: { command: "crew skip w1 x" },
+  });
+  const settled = Promise.allSettled([one, two]);
+  await untilTrue(() => pair.named("session.form.create").length === 2);
+  pair.push(ocEnded("top", "interrupted"));
+  expect((await settled).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  expect(
+    traced(third.path)
+      .filter((l) => l.kind === "form")
+      .map((l) => l.outcome),
+  ).toEqual(["interrupted", "interrupted"]);
+  third.cleanup();
+});
+
+test("2026-12-17-003 AC-43: the plugin's trace is a file of mode 0600 in a folder of mode 0700 under the WizardingCode home, never written through a link, started again past one megabyte, with a line per resubscription", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, { stop: {} });
+  c.push(ocEnded("top"));
+  await untilTrue(() => traced(path).length === 1);
+  const line = traced(path)[0] ?? {};
+  expect(Object.keys(line)).toEqual(["time", "kind", "directory", "session", "outcome"]);
+  expect(line).toMatchObject({
+    kind: "hold",
+    directory: "/work",
+    session: "top",
+    outcome: "released",
+  });
+  expect(new Date(String(line.time)).toISOString()).toBe(String(line.time));
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
+  // Past one megabyte the file is started again, and the one before it is kept once beside it.
+  writeFileSync(path, "x".repeat(1048577));
+  c.push(ocEnded("top"));
+  await untilTrue(() => statSync(path).size < 1000);
+  expect(traced(path)).toHaveLength(1);
+  expect(statSync(`${path}.1`).size).toBe(1048577);
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+  cleanup();
+  // A link at the path is not written through.
+  const linked = ocTrace();
+  const target = join(tempDir("opencode-trace-target-"), "elsewhere.log");
+  writeFileSync(target, "");
+  mkdirSync(join(linked, ".."), { recursive: true });
+  symlinkSync(target, linked);
+  const c2 = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const runs2: OcCall[] = [];
+  const second = await ocSetup(c2, runs2, { stop: {} }, { tracePath: linked });
+  c2.push(ocEnded("top"));
+  await untilTrue(() => runs2.some((r) => r.event === "stop"));
+  await tick();
+  expect(readFileSync(target, "utf8")).toBe("");
+  second.cleanup();
+  // The path the plugin computes by itself is the engine's.
+  const home = tempDir("wizardingcode-home-");
+  expect(opencodeTracePath({ WIZARDINGCODE_HOME: home })).toBe(
+    join(home, "crew-opencode", "trace.log"),
+  );
+  const text = opencodePlugin("/opt/crew", TIMEOUTS);
+  expect(text).toContain(
+    'join(process.env.WIZARDINGCODE_HOME ?? join(homedir(), ".wizardingcode"), "crew-opencode", "trace.log")',
+  );
+  // A stream that ends is subscribed again, and the trace says after what wait.
+  const mod = await ocLoad();
+  const resub = ocTrace();
+  const quiet = v2Context("/work", [[], [], []]);
+  await mod.default.setup(quiet.ctx, ocExec([]), "/opt/crew", {
+    pause: quiet.pause,
+    tracePath: resub,
+  });
+  await settle(quiet);
+  expect(traced(resub).map((l) => [l.kind, l.directory, l.outcome, "session" in l])).toEqual([
+    ["resubscribed", "/work", 1000, false],
+    ["resubscribed", "/work", 2000, false],
+    ["resubscribed", "/work", 4000, false],
+  ]);
+});
+
+test("2026-12-17-003 AC-43: crew runtime check opencode prints the trace's path and the last failure line of the checked project", () => {
+  const root = fileURLToPath(new URL("../../../plugins/core/", import.meta.url));
+  const dirs = { project: realpathSync(tempDir("crew-project-")), home: tempDir("crew-home-") };
+  expect("files" in installRuntime(RUNTIMES.opencode, "project", dirs, root)).toBe(true);
+  const home = tempDir("wizardingcode-home-");
+  const env = { WIZARDINGCODE_HOME: home };
+  const path = opencodeTracePath(env);
+  const check = () => checkRuntime(RUNTIMES.opencode, "project", dirs, root, env);
+  const none = check();
+  expect(none.lines).toContain(`trace: ${path}`);
+  expect(none.lines).toContain("trace's last failure: none");
+  const at = none.lines.indexOf(`trace: ${path}`);
+  expect(none.lines[at - 1]).toMatch(/^subagent-stop: /);
+  expect(none.lines[at + 2]).toMatch(/^skill: /);
+  mkdirSync(join(path, ".."), { recursive: true });
+  const sub = join(dirs.project, "packages", "a");
+  const line = (fields: Obj) => JSON.stringify({ time: "2026-12-17T00:00:00.000Z", ...fields });
+  const mine = line({ kind: "failed", directory: sub, session: "s", outcome: "stop", error: "e" });
+  writeFileSync(
+    path,
+    [
+      line({
+        kind: "failed",
+        directory: dirs.project,
+        session: "s",
+        outcome: "prompt",
+        error: "old",
+      }),
+      mine,
+      line({ kind: "hold", directory: dirs.project, session: "s", outcome: "blocked" }),
+      line({
+        kind: "failed",
+        directory: "/another/project",
+        session: "s",
+        outcome: "stop",
+        error: "x",
+      }),
+      "not json",
+      "",
+    ].join("\n"),
+  );
+  const found = check();
+  expect(found.lines).toContain(`trace's last failure: ${mine}`);
+  // A past failure is information: the check's verdict does not change with it.
+  expect(found.ok).toBe(none.ok);
+  expect(found.problems).toEqual(none.problems);
+  // A directory that reaches the project through a link counts as the project's.
+  const link = join(tempDir("crew-link-"), "project");
+  symlinkSync(dirs.project, link);
+  const linked = line({
+    kind: "failed",
+    directory: link,
+    session: "s",
+    outcome: "prompt",
+    error: "l",
+  });
+  writeFileSync(path, `${mine}\n${linked}\n`);
+  expect(check().lines).toContain(`trace's last failure: ${linked}`);
+});
+
+test("2026-12-17-003 AC-46: crew runtime check opencode says the plugin is for OpenCode 2 and was never run on 1.x, and no other runtime's check says it", () => {
+  const root = fileURLToPath(new URL("../../../plugins/core/", import.meta.url));
+  const dirs = { project: realpathSync(tempDir("crew-project-")), home: tempDir("crew-home-") };
+  const sentence =
+    "this plugin is for OpenCode 2: it has no entry for OpenCode 1.x and was never run there";
+  installRuntime(RUNTIMES.opencode, "project", dirs, root);
+  installRuntime(RUNTIMES.codex, "project", dirs, root);
+  const env = { WIZARDINGCODE_HOME: tempDir("wizardingcode-home-") };
+  const opencode = checkRuntime(RUNTIMES.opencode, "project", dirs, root, env);
+  expect(opencode.lines[0]).toBe(sentence);
+  expect(opencode.problems).not.toContain(sentence);
+  expect(checkRuntime(RUNTIMES.codex, "project", dirs, root, env).lines).not.toContain(sentence);
+});
+
+const OPENCODE_LINES = [
+  "context at start: requested (the plugin puts the engine's context as an instruction entry at a session's first prompt, through an API OpenCode lists as experimental)",
+  "the status line per prompt: requested (the plugin puts the status line as an instruction entry at each prompt, through an API OpenCode lists as experimental)",
+  "the denial of engine files: requested (the tools page names path and patchText and no header for a patch that moves a file)",
+  "the denial of forbidden commands: enforced",
+  "the hold at Stop: requested (the plugin reopens the turn by a synthetic message when the stream delivers the turn's end; an end during a disconnection is not held)",
+  "the roles' answers filed: requested (the plugin files the answer when the stream delivers the end of the role's child session; the session files one the stream missed)",
+  "the roles read-only: enforced",
+];
+
+test("2026-12-17-003 AC-45: OpenCode's guarantee lines are the same in the table, the reference and the README, both documents say OpenCode 2 alone and what a form is, and ADR 0011 carries the item's note", () => {
+  expect(guaranteeLines(RUNTIMES.opencode)).toEqual(OPENCODE_LINES);
+  const repo = fileURLToPath(new URL("../../../", import.meta.url));
+  const doc = (path: string) => readFileSync(join(repo, path), "utf8");
+  const section = (text: string) => {
+    const from = text.indexOf("### OpenCode\n");
+    const rest = text.slice(from + "### OpenCode\n".length);
+    const end = rest.search(/\n#{2,3} /);
+    return (end === -1 ? rest : rest.slice(0, end)).split("\n").filter(Boolean);
+  };
+  const reference = doc("plugins/core/skills/crew/references/runtimes.md");
+  const readme = doc("README.md");
+  for (const text of [reference, readme])
+    expect(section(text)).toEqual(OPENCODE_LINES.map((l) => `- ${l}`));
+  for (const [name, text] of [
+    ["reference", reference],
+    ["README", readme],
+  ] as const) {
+    expect(text, name).toContain("OpenCode 2 alone");
+    expect(text, name).toContain("a form the person answers");
+    expect(text, name).toContain("a form's reply does not prove a person");
+    expect(text, name).not.toContain("OpenCode 1.18.29");
+    expect(text, name).not.toContain("apply_patch: deny }`, OpenCode 1");
+  }
+  expect(reference).toContain("On OpenCode 2 an `ask` is a form the person answers in the client");
+  expect(reference).not.toContain("killed after 60 seconds");
+  expect(reference).not.toContain("`server()`");
+  expect(reference).toContain("`~/.wizardingcode/crew-opencode/trace.log`");
+  const adr = doc("docs/adr/0011-runtime-adapters.md");
+  const note = adr.slice(adr.indexOf("## Note of 2026-12-17 (item 2026-12-17-003)"));
+  expect(adr).toContain("## Note of 2026-12-17 (item 2026-12-17-003)");
+  for (const phrase of [
+    "OpenCode 2 alone",
+    "a form the person answers",
+    "A person-only decision cannot be approved through the agent outside Claude Code",
+    "no rule guards the form's reply",
+  ])
+    expect(note, phrase).toContain(phrase);
+});
+
+test("2026-12-17-003: no test of this file writes the plugin's trace under the person's own WizardingCode home", async () => {
+  const mod = await ocLoad();
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const own = opencodeTracePath();
+  const before = existsSync(own) ? statSync(own).size : -1;
+  const cleanup = await mod.default.setup(c.ctx, ocExec([], { stop: {} }), "/opt/crew", {
+    pause: fastPause,
+  });
+  c.push(ocEnded("top"));
+  await tick(60);
+  cleanup();
+  expect(existsSync(own) ? statSync(own).size : -1).toBe(before);
 });

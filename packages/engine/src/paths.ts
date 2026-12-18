@@ -49,6 +49,15 @@ export function findRoot(cwd: string): string | null {
   return exists(join(start, ".crew")) ? start : null;
 }
 
+/**
+ * The OpenCode plugin's trace (item 2026-12-17-003): beside the engine's own folder and not inside
+ * it, since the plugin writes it and not the crew command. The plugin's generated text computes
+ * the same path by itself, because the home is read when the plugin runs.
+ */
+export function opencodeTracePath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(dirname(userDirOf(env)), "crew-opencode", "trace.log");
+}
+
 /** Where the user's own state lives; it does not depend on any project. */
 export function userDirOf(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.WIZARDINGCODE_HOME ?? join(homedir(), ".wizardingcode"), "crew");

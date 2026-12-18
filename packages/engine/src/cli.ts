@@ -370,6 +370,7 @@ import {
   type Installed,
   installRuntime,
   listLines,
+  OPENCODE_2_ALONE,
   pluginRoot,
   RUNTIME_NAMES,
   RUNTIMES,
@@ -2820,7 +2821,7 @@ function projectsUpdate(env: Env, parsed: Parsed, args: string[], io: CliIo): Ou
       const named = rootOf(text, runtime, "");
       if (named === null || named === "" || !isAbsolute(named)) continue;
       if (canonical(named) !== engineRoot) continue;
-      const checked = checkRuntime(runtime, "user", userDirs, engineRoot);
+      const checked = checkRuntime(runtime, "user", userDirs, engineRoot, io.env);
       user.push({ runtime: runtimeName, status: checked.ok ? "up to date" : "stale" });
     } catch (error) {
       user.push({
@@ -8048,6 +8049,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           ...done.removed.map((p) => `removed ${shown(p)}`),
           ...done.left.map((p) => `left ${shown(p)}`),
           ...(done.trust ? [`trust: ${done.trust}`] : []),
+          ...(runtime.name === "opencode" ? [OPENCODE_2_ALONE] : []),
           ...(marked?.markFailed ? [markFailedText(marked.markFailed)] : []),
           ...(reminder ? [notCommittedLine(reminder, own)] : []),
         ];
@@ -8113,7 +8115,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
             : {}),
         });
       }
-      const checked = checkRuntime(runtime, scope ?? null, dirs, root);
+      const checked = checkRuntime(runtime, scope ?? null, dirs, root, io.env);
       return {
         code: checked.ok ? 0 : 1,
         text: checked.lines.join("\n"),

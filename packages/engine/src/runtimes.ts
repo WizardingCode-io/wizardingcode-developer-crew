@@ -17,6 +17,7 @@ import { gitStatusEntries, trackedPaths } from "./fingerprint.ts";
 import { FRONT_MATTER, frontMatterProblems, parseQuoted } from "./front-matter.ts";
 import { sha256 as hashOf, writeText } from "./fs.ts";
 import type { HookPayload, HookResponse } from "./hooks/types.ts";
+import { canonical, opencodeTracePath } from "./paths.ts";
 import { quotedText } from "./quote.ts";
 import { opencodePlugin } from "./runtimes/opencode-plugin.ts";
 import { ROLE_NAMES } from "./team.ts";
@@ -110,7 +111,7 @@ const WRITE_TOOL_NAMES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", 
 const PATCH_START = "*** Begin Patch";
 const PATCH_HEADER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
 /** The seconds each event's hook may take, as `plugins/core/hooks/hooks.json` gives them. */
-const TIMEOUTS: Record<EngineEvent, number> = {
+export const TIMEOUTS: Record<EngineEvent, number> = {
   "session-start": 15,
   prompt: 5,
   "pre-tool-use": 5,
@@ -123,6 +124,9 @@ type Rec = Record<string, unknown>;
 const isRecord = (value: unknown): value is Rec =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+/** `stop_hook_active` where the runtime's payload carries it as a boolean, as the plugin and the hooks that send the engine's name do. */
+const stopActive = (raw: Rec): boolean | undefined =>
+  typeof raw.stop_hook_active === "boolean" ? raw.stop_hook_active : undefined;
 /** An object without its undefined fields, as the runtime readers build their payloads. */
 function compact(fields: Record<string, unknown>): HookPayload {
   const out: Rec = {};
@@ -561,17 +565,24 @@ const copilotSamples: Partial<Record<EngineEvent, unknown>> = {
   },
 };
 const opencodeSamples: Partial<Record<EngineEvent, unknown>> = {
-  "session-start": { session_id: "ses_01", cwd: "/repo" },
+  "session-start": { session_id: "ses_01", cwd: "/repo", source: "resume" },
+  prompt: { session_id: "ses_01", cwd: "/repo" },
+  stop: {
+    session_id: "ses_01",
+    cwd: "/repo",
+    stop_hook_active: false,
+    last_assistant_message: "done",
+  },
   "pre-tool-use": {
     session_id: "ses_01",
     cwd: "/repo",
-    tool_name: "bash",
+    tool_name: "shell",
     tool_input: { command: "npm test", description: "Run the tests" },
   },
   "post-tool-use": {
     session_id: "ses_01",
     cwd: "/repo",
-    tool_name: "bash",
+    tool_name: "shell",
     tool_input: { command: "ls" },
   },
   "subagent-stop": {
@@ -669,8 +680,7 @@ function readGemini(event: EngineEvent, raw: unknown, cwd: string): HookPayload 
     case "stop":
       return compact({
         ...base,
-        stop_hook_active:
-          typeof raw.stop_hook_active === "boolean" ? raw.stop_hook_active : undefined,
+        stop_hook_active: stopActive(raw),
         last_assistant_message: str(raw.prompt_response),
       });
     default:
@@ -723,8 +733,7 @@ function readCopilot(event: EngineEvent, raw: unknown, cwd: string): HookPayload
     case "stop":
       return compact({
         ...base,
-        stop_hook_active:
-          typeof raw.stop_hook_active === "boolean" ? raw.stop_hook_active : undefined,
+        stop_hook_active: stopActive(raw),
       });
     case "subagent-stop":
       return compact({
@@ -749,15 +758,38 @@ function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayloa
       agent_id: str(raw.agent_id),
       agent_type: roleType(raw.agent_type),
       last_assistant_message: str(raw.last_assistant_message),
-      stop_hook_active:
-        typeof raw.stop_hook_active === "boolean" ? raw.stop_hook_active : undefined,
+      stop_hook_active: stopActive(raw),
+    });
+  // The plugin sends the source at a session's first prompt (item 2026-12-17-003): a startup for
+  // a session with no assistant message yet, a resume otherwise, so a server restart resets no
+  // baseline of a session at work.
+  if (event === "session-start") return compact({ ...base, source: str(raw.source) });
+  if (event === "stop")
+    return compact({
+      ...base,
+      stop_hook_active: stopActive(raw),
+      last_assistant_message: str(raw.last_assistant_message),
     });
   if (event !== "pre-tool-use" && event !== "post-tool-use") return compact(base);
   const name = str(raw.tool_name);
   const mapped = name ? (RUNTIMES.opencode.tools[name] ?? name) : undefined;
   let input = isRecord(raw.tool_input) ? raw.tool_input : undefined;
-  if (input && (mapped === "Write" || mapped === "Edit"))
-    input = withFilePath(withPatchPaths(input, base.cwd), base.cwd);
+  if (input && (mapped === "Write" || mapped === "Edit")) {
+    // OpenCode's patch carries its text in patchText, whatever its first line (its tools page
+    // names the sections and no first line).
+    const patch = str(input.patchText);
+    const paths = patch === undefined ? [] : patchPaths(patch, base.cwd);
+    // A call that names a path of its own beside a patch is a write of that path too.
+    const filed = withFilePath(input, base.cwd);
+    const own = str(filed.file_path);
+    input = paths.length
+      ? {
+          ...filed,
+          file_path: paths[0],
+          paths: own === undefined || paths.includes(own) ? paths : [...paths, own],
+        }
+      : filed;
+  }
   return compact({ ...base, tool_name: mapped, tool_input: input });
 }
 
@@ -823,7 +855,8 @@ function writeCopilot(event: EngineEvent, r: HookResponse): Written {
 }
 function writeOpencode(_event: EngineEvent, r: HookResponse): Written {
   const sys = sysOf(r) ?? null;
-  return out(withoutSys(askAsDeny(r)), sys);
+  // An ask goes through: the plugin raises it as a form the person answers (item 2026-12-17-003).
+  return out(withoutSys(r), sys);
 }
 
 // The configurations.
@@ -1147,23 +1180,22 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
     name: "opencode",
     label: "OpenCode",
     events: {
-      "session-start": "session.created",
-      prompt: null,
-      "pre-tool-use": "tool.execute.before",
-      "post-tool-use": "tool.execute.after",
-      stop: null,
-      // OpenCode 2 alone: the end of a child session whose agent is a crew role (seen on 2.6.1,
-      // 2026-12-17); the V1 entry of the plugin has no such event.
+      // OpenCode 2's hooks (seen on 2.6.1, 2026-12-17): the session's prompt hook carries the
+      // start and the status, and the stream's end of a session is the turn's end and a role's.
+      "session-start": "prompt",
+      prompt: "prompt",
+      "pre-tool-use": "execute.before",
+      "post-tool-use": "execute.after",
+      stop: "session.execution.succeeded",
       "subagent-stop": "session.execution.succeeded",
     },
-    // `shell` is OpenCode 2's name for the tool 1.x calls `bash` (seen on 2.6.1, 2026-12-17).
-    tools: { bash: "Bash", shell: "Bash", write: "Write", edit: "Edit", apply_patch: "Write" },
+    tools: { shell: "Bash", write: "Write", edit: "Edit", patch: "Write" },
     readPayload: readOpencode,
     writeResponse: writeOpencode,
     config: {
       project: ".opencode/plugins/wizardingcode-crew.js",
       user: "~/.config/opencode/plugins/wizardingcode-crew.js",
-      entries: (root) => opencodePlugin(root),
+      entries: (root) => opencodePlugin(root, TIMEOUTS),
       merge: (_existing, entries) => entries,
       strip: null,
     },
@@ -1173,20 +1205,25 @@ export const RUNTIMES: Record<RuntimeName, Runtime> = {
     guarantees: [
       requested(
         "context at start",
-        "the plugin injects no context, OpenCode 2's context hook being unwired: the skill's first step runs crew status",
+        "the plugin puts the engine's context as an instruction entry at a session's first prompt, through an API OpenCode lists as experimental",
       ),
-      requested("the status line per prompt", "the plugin wires no prompt hook"),
+      requested(
+        "the status line per prompt",
+        "the plugin puts the status line as an instruction entry at each prompt, through an API OpenCode lists as experimental",
+      ),
       requested(
         "the denial of engine files",
-        "the write, edit and apply_patch argument names are not on an official page; path and filePath are tried",
+        "the tools page names path and patchText and no header for a patch that moves a file",
       ),
       enforced("the denial of forbidden commands"),
-      requested("the hold at Stop", "no stop hook: the record says the turn's end was not held"),
-      // Requested while one row stands for both plugin entries: crew answer file stays open
-      // wherever the hook filed nothing (OpenCode 1.x, an older plugin file, a stream that failed).
+      requested(
+        "the hold at Stop",
+        "the plugin reopens the turn by a synthetic message when the stream delivers the turn's end; an end during a disconnection is not held",
+      ),
+      // Requested: crew answer file stays available for an answer the stream missed.
       requested(
         "the roles' answers filed",
-        "OpenCode 2's plugin files the answer when the role's child session ends; OpenCode 1.x has no subagent event, and the session files it there",
+        "the plugin files the answer when the stream delivers the end of the role's child session; the session files one the stream missed",
       ),
       enforced("the roles read-only"),
     ],
@@ -1695,6 +1732,44 @@ function eventResult(runtime: Runtime, event: EngineEvent): string {
     return `${event}: ${runtimeEvent} failed (${(error as Error).message})`;
   }
 }
+/** What the install and the check say of the OpenCode plugin (item 2026-12-17-003, D-4). */
+export const OPENCODE_2_ALONE =
+  "this plugin is for OpenCode 2: it has no entry for OpenCode 1.x and was never run there";
+/** Twice the size at which the plugin starts a new trace file. */
+const TRACE_READ_MAX = 2 * 1048576;
+/** The last `failed` line of the plugin's trace whose directory is the project or under it (any directory with no project); null with none or no readable file. */
+function lastTraceFailure(path: string, project: string | null): string | null {
+  let text: string;
+  try {
+    // A session's shell can write this path: only a regular file of the trace's own size is read.
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size > TRACE_READ_MAX) return null;
+    text = readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+  const root = project === null ? null : canonical(project);
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry) || entry.kind !== "failed") continue;
+    if (root !== null) {
+      const at = str(entry.directory);
+      if (at === undefined) continue;
+      const real = canonical(at);
+      if (real !== root && !real.startsWith(root + sep)) continue;
+    }
+    // A line is the error cut at 200 characters and its fields: 400 holds it whole.
+    return quotedText(line, 400);
+  }
+  return null;
+}
 /** One part of a check as data: ok, stale with how many files (or events) differ, or missing with how many were expected. */
 export type PartState = { state: "ok" | "stale" | "missing"; differ: number };
 /** The parts of a check: the configuration, the skill copy, the agents (null for a runtime with none) and the hook events run on their samples. */
@@ -1748,6 +1823,7 @@ export function checkRuntime(
   scope: Scope | null,
   dirs: InstallDirs,
   fallbackRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): {
   lines: string[];
   ok: boolean;
@@ -1756,7 +1832,8 @@ export function checkRuntime(
   /** The refusal an install would give for the configuration file (not JSON), when it would. */
   configRefused?: string;
 } {
-  const lines: string[] = [];
+  // Said first and never a problem: what the plugin is for (item 2026-12-17-003, D-4).
+  const lines: string[] = runtime.name === "opencode" ? [OPENCODE_2_ALONE] : [];
   const problems: string[] = [];
   let configRefused: string | undefined;
   const candidates: [Scope, string][] =
@@ -1825,6 +1902,15 @@ export function checkRuntime(
     lines.push(line);
   }
   const events: PartState = { state: failedEvents ? "stale" : "ok", differ: failedEvents };
+  // The plugin's trace (item 2026-12-17-003): where it is and its last failure for this project.
+  // Information, never a problem: a past failure does not make the installation stale.
+  if (runtime.name === "opencode") {
+    const trace = opencodeTracePath(env);
+    lines.push(
+      `trace: ${shown(trace)}`,
+      `trace's last failure: ${lastTraceFailure(trace, foundScope === "project" ? dirs.project : null) ?? "none"}`,
+    );
+  }
   let skill: PartState = { state: "ok", differ: 0 };
   let agents: PartState | null = { state: "ok", differ: 0 };
   if (runtime.name === "claude") {

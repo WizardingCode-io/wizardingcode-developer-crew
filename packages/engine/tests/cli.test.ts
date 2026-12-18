@@ -8997,7 +8997,7 @@ test("SP6-T4 AC-3: crew runtime list; install merges the hook configuration, cop
     "cursor · Cursor · hooks: session-start, prompt, pre-tool-use, post-tool-use, stop, subagent-stop · config: .cursor/hooks.json | ~/.cursor/hooks.json · skills: .agents/skills · agents: .cursor/agents",
   );
   expect(listed.out).toContain(
-    "opencode · OpenCode · hooks: session-start, pre-tool-use, post-tool-use, subagent-stop · config: .opencode/plugins/wizardingcode-crew.js | ~/.config/opencode/plugins/wizardingcode-crew.js · skills: .agents/skills · agents: .opencode/agents",
+    "opencode · OpenCode · hooks: session-start, prompt, pre-tool-use, post-tool-use, stop, subagent-stop · config: .opencode/plugins/wizardingcode-crew.js | ~/.config/opencode/plugins/wizardingcode-crew.js · skills: .agents/skills · agents: .opencode/agents",
   );
   // claude is the plugin.
   expect((await c.run("runtime", "install", "claude")).err.trim()).toBe(
@@ -9547,7 +9547,7 @@ test("SP6-T4 AC-8: the end-to-end rows per runtime and enforced guarantee throug
       {
         session_id: "ses_1",
         cwd: root,
-        tool_name: "apply_patch",
+        tool_name: "patch",
         tool_input: { patchText: patch(`Update File: ${owned}`) },
       },
       "pre-tool-use",
@@ -9562,7 +9562,12 @@ test("SP6-T4 AC-8: the end-to-end rows per runtime and enforced guarantee throug
   });
   expect(
     await hook(
-      { session_id: "ses_1", cwd: root, tool_name: "bash", tool_input: { command: `rm ${owned}` } },
+      {
+        session_id: "ses_1",
+        cwd: root,
+        tool_name: "shell",
+        tool_input: { command: `rm ${owned}` },
+      },
       "pre-tool-use",
       "opencode",
     ),
@@ -15297,6 +15302,14 @@ test("2026-12-17-004 AC-6: a role's answer on the OpenCode plugin's payload is f
     last_assistant_message: text,
     stop_hook_active: active,
   });
+  // The payload has the fields of the recorded one, which is the plugin's own (finding 274).
+  const recorded = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("./fixtures/runtimes/opencode/subagent-stop.json", import.meta.url)),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  expect(Object.keys(ended(false)).sort()).toEqual(Object.keys(recorded).sort());
   expect(await hook(ended(false), "subagent-stop")).toEqual({});
   const file = join(root, ".crew", "work", id, "review", "security.findings.md");
   expect(existsSync(file)).toBe(true);
@@ -15326,4 +15339,98 @@ test("2026-12-17-004 AC-6: a role's answer on the OpenCode plugin's payload is f
     ["review-security", undefined],
     ["review-risk", "session"],
   ]);
+});
+
+test("2026-12-17-003 AC-44: through crew hook --runtime opencode the stop's count follows stop_hook_active, a startup takes a baseline and a resumed start keeps a known session's baseline and count, and a person-only command answers ask", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const env = testEnv();
+  const c = io(root, env);
+  const id = (
+    await c.json(
+      "start",
+      "Fix the cart total",
+      "--answers",
+      JSON.stringify({ ...JSON.parse(answers), work_type: "chore", scope: 0 }),
+      "--criterion",
+      "x",
+    )
+  ).data.id as string;
+  const hook = async (stdin: unknown, event: string) => {
+    const r = await io(root, env, JSON.stringify(stdin)).run(
+      "hook",
+      event,
+      "--runtime",
+      "opencode",
+    );
+    expect(r.code, event).toBe(0);
+    return JSON.parse(r.out) as Record<string, unknown>;
+  };
+  const session = { session_id: "oc1", cwd: root };
+  // A new session is started by a startup, as the plugin sends at its first prompt: a baseline.
+  await hook({ ...session, source: "startup" }, "session-start");
+  const before = loadState(repoPaths(root, env)).sessions.oc1;
+  expect(typeof before?.baseline).toBe("string");
+  write(root, "src/a.ts", "changed");
+  const stop = (active: boolean) =>
+    hook({ ...session, stop_hook_active: active, last_assistant_message: "done" }, "stop");
+  // What held before this item and must stay: the block, and no fourth block in a row.
+  expect(await stop(false)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toEqual({});
+  // A known session resumed (a server restart): its baseline and its count stay.
+  await hook({ ...session, source: "resume" }, "session-start");
+  const after = loadState(repoPaths(root, env)).sessions.oc1;
+  expect(after?.baseline).toEqual(before?.baseline);
+  expect(after?.stopBlocks).toBe(3);
+  // The first end after a real prompt says so, and the count starts again.
+  expect(await stop(false)).toMatchObject({ decision: "block" });
+  // Inside a role wait the turn ends, as before.
+  expect((await c.run("await", id, "role")).code).toBe(0);
+  expect(await stop(false)).toEqual({});
+  // A person-only command is an ask the plugin turns into a form.
+  expect(
+    (
+      await hook(
+        {
+          ...session,
+          tool_name: "shell",
+          tool_input: { command: "crew policy set attendedDecisions prompt" },
+        },
+        "pre-tool-use",
+      )
+    ).hookSpecificOutput,
+  ).toMatchObject({ permissionDecision: "ask" });
+});
+
+test("2026-12-17-003 AC-46: crew runtime install opencode and crew runtime check opencode say the plugin is for OpenCode 2 and was never run on 1.x, and another runtime's install does not", async () => {
+  const root = makeRepo();
+  const c = io(root, testEnv());
+  const sentence =
+    "this plugin is for OpenCode 2: it has no entry for OpenCode 1.x and was never run there";
+  const installed = await c.run("runtime", "install", "opencode");
+  expect(installed.code, installed.err).toBe(0);
+  expect(installed.out.split("\n")).toContain(sentence);
+  expect((await c.run("runtime", "check", "opencode")).out.split("\n")[0]).toBe(sentence);
+  expect((await c.run("runtime", "install", "codex")).out).not.toContain(sentence);
+});
+
+test("2026-12-17-003 AC-43: crew runtime check opencode prints the trace's path under the command's own WizardingCode home and the last failure line of the checked project", async () => {
+  const root = makeRepo();
+  const env = testEnv();
+  const c = io(root, env);
+  expect((await c.run("runtime", "install", "opencode")).code).toBe(0);
+  const trace = join(String(env.WIZARDINGCODE_HOME), "crew-opencode", "trace.log");
+  const none = (await c.run("runtime", "check", "opencode")).out.split("\n");
+  expect(none).toContain(`trace: ${trace}`);
+  expect(none).toContain("trace's last failure: none");
+  mkdirSync(dirname(trace), { recursive: true });
+  const line = (directory: string, outcome: string) =>
+    JSON.stringify({ time: "2026-12-17T00:00:00.000Z", kind: "failed", directory, outcome });
+  writeFileSync(trace, `${line(root, "stop")}\n${line("/another/project", "prompt")}\n`);
+  const out = (await c.run("runtime", "check", "opencode")).out.split("\n");
+  expect(out).toContain(`trace's last failure: ${line(root, "stop")}`);
 });

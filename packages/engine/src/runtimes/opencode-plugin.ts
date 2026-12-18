@@ -1,41 +1,85 @@
 /**
  * The JavaScript module `crew runtime install opencode` writes under `.opencode/plugins/` (SP6 Task 4
- * AC-4; ADR 0011). OpenCode 2 loads a plugin as a default definition with an `id` and a `setup(ctx)`
- * and runs no V1 function export (its migration page, read on 2026-12-17; a file exporting functions
- * alone is refused with "Plugin must export a default definition with an id and an effect or setup
- * function", seen on 2.6.1). The one default export carries both entries the page names: `setup`
- * registers `execute.before` and `execute.after` on `ctx.tool` and reads `session.created` and
- * `session.execution.succeeded` from `ctx.event.subscribe`, and `server` returns the V1 hooks for an OpenCode 1.18.29 or later, which
- * reads an object entry point's `server()` alone. Neither API has a stdout contract and V2 injects no
- * shell, so the plugin runs the engine's hook as a child `node` with the payload on stdin and throws
- * the engine's reason on a deny or an ask; anything else, a hook that cannot run included, holds
- * nothing (the engine fails open). The module has no named export: a V1 loader calls each one as a
- * plugin. The last parameters of `setup` and `server` are the test's seams (a stubbed runner, a root,
- * and for `setup` the pause between two subscriptions and the child's bound).
+ * AC-4; ADR 0011 and its note of 2026-12-17). It is for OpenCode 2 alone: one default export with an
+ * `id` and a `setup(ctx)`, and no entry for OpenCode 1.x, where it was never run (item
+ * 2026-12-17-003, D-4). OpenCode 2 has no stdout contract and injects no shell, so the plugin runs
+ * each of the engine's hooks as a child `node` with the payload on stdin, killed at the event's
+ * bound, which the generator writes from the engine's own table. It holds no rule of its own: it
+ * carries the engine's answers to the runtime's hooks.
  *
- * On OpenCode 2 the plugin also files a role's answer (item 2026-12-17-004; seen on 2.6.1 in item
- * 2026-12-17-003's probe C): a child session's `session.created` carries `parentID` and its agent's
- * name, its end is `session.execution.succeeded` with the session's id alone, and the last assistant
- * message with text in `ctx.session.context` is its answer. The end of a child whose agent is
- * `crew-<role>` runs `crew hook subagent-stop` with the parent's id as the session and the child's
- * as the agent. A child ends once per round of work, so every end after the first is marked
- * `stop_hook_active` and the engine files an equal answer once. The stream is subscribed again when
- * it ends, and each end is handled apart from the stream's loop: one slow hook delays no other
- * session. A child process is killed at its bound, so a hook that hangs holds nothing either.
+ * - The tool hooks (`execute.before`, `execute.after` on `ctx.tool`) run for every session. A deny
+ *   throws the engine's reason. An ask is a form the person answers in the client, read by
+ *   `form.get`; anything but an answered yes throws the reason.
+ * - The session's `prompt` hook, awaited by OpenCode, runs `session-start` at a top-level
+ *   session's first prompt (a startup for a session with no assistant message yet, so the engine
+ *   takes its baseline; a resume otherwise, so a session the engine knows keeps the one it has)
+ *   and `prompt` at each, and puts their context as two instruction entries.
+ * - The stream (`ctx.event.subscribe`, subscribed again when it ends) gives a session's end. A
+ *   top-level session's end runs `stop`, and a block reopens the turn with a synthetic message that
+ *   carries the reason. The end of a child whose agent is `crew-<role>` runs `subagent-stop` with
+ *   the parent's id as the session and the child's as the agent (item 2026-12-17-004); a child ends
+ *   once per round of work, so every end after the first is marked `stop_hook_active`.
+ *
+ * Every call on `ctx.session` is given up after five seconds, a hook that cannot run holds nothing
+ * (the engine fails open), and each hold, form and failure is one line of a trace under the
+ * WizardingCode home. The shapes of OpenCode's calls were seen on 2.6.1 (the item's probes). The
+ * last parameters of `setup` are the tests' alone: a stubbed runner, a root, and the seams.
  */
-export function opencodePlugin(root: string): string {
-  return `// WizardingCode Developer Crew: the OpenCode plugin the crew engine wrote (crew runtime install opencode).
-// It runs the engine's hooks as a child node process; a denied tool call throws the engine's reason.
+export function opencodePlugin(root: string, timeouts: Record<string, number>): string {
+  const bounds = Object.fromEntries(
+    Object.entries(timeouts).map(([event, seconds]) => [event, seconds * 1000]),
+  );
+  return `// WizardingCode Developer Crew: the OpenCode 2 plugin the crew engine wrote (crew runtime install opencode).
+// It runs the engine's hooks as a child node process and carries their answers to OpenCode's hooks.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 const ROOT = ${JSON.stringify(root)};
 const RUNTIME = "opencode";
-const BOUND_MS = 60000;
-const EVENTS = ["session.created", "session.execution.succeeded"];
-const ROLE = /^crew-/;
+// The milliseconds a hook's child process may take, per engine event.
+const BOUNDS = ${JSON.stringify(bounds)};
+const EVENTS = [
+  "session.created",
+  "session.deleted",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+];
+const ROLE_PREFIX = "crew-";
+const START_KEY = "wizardingcode-crew.start";
+const STATUS_KEY = "wizardingcode-crew.status";
+const MAX_CALL = 1000;
+const CTX_WAIT_MS = 5000;
+const FORM_WAIT_MS = 10 * 60 * 1000;
+const FORM_POLL_MS = 2000;
+const FORM_READS = 5;
+const TRACE_MAX = 1048576;
+const ERROR_MAX = 200;
+const RESUBSCRIBE_MS = 1000;
+const RESUBSCRIBE_MAX_MS = 30000;
+const DENIED = "Crew: denied";
+const FORM_TITLE = "Crew: allow this command?";
+const START_LINE = "Crew: the state at this session's start; the entry wizardingcode-crew.status is the current one.";
+const TOO_LONG =
+  "Crew: this command is the person's to allow and is too long to show whole in a form (over " +
+  MAX_CALL +
+  " characters); shorten it or have the person run it";
+// An error as the trace keeps it: one cut for every line.
+const errorText = (error) => String(error).slice(0, ERROR_MAX);
+// The call as a form shows it: a control (but the tab and the line feed), a format character
+// (zero-width, bidi, the soft hyphen, the tags) and a line or paragraph separator are written as
+// their code, so a client cannot hide, reorder or overwrite part of the command a yes runs.
+const drawn = (text) =>
+  text.replace(
+    /(?![\\t\\n])[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu,
+    (c) => "\\\\u" + c.codePointAt(0).toString(16).padStart(4, "0"),
+  );
 
 // A child past its bound is killed and its hook is one that could not run.
-const execNode = (root, event, payload, cwd, bound = BOUND_MS) =>
+const execNode = (root, event, payload, cwd, bound) =>
   new Promise((resolve, reject) => {
     const child = spawn("node", [root + "/dist/crew.mjs", "hook", event, "--runtime", RUNTIME], {
       cwd,
@@ -65,8 +109,47 @@ const isObject = (value) => Boolean(value) && typeof value === "object";
 
 const sleep = (ms) =>
   new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    if (isObject(timer) && typeof timer.unref === "function") timer.unref();
+    setTimeout(resolve, ms);
+  });
+
+// The trace: information for the person, never a proof. The home is read when the plugin runs.
+const tracePath = () =>
+  join(process.env.WIZARDINGCODE_HOME ?? join(homedir(), ".wizardingcode"), "crew-opencode", "trace.log");
+const trace = (path, fields) => {
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    // A file past its size is kept once beside the new one, so the last failures stay readable.
+    try {
+      if (lstatSync(path).size > TRACE_MAX) renameSync(path, path + ".1");
+    } catch {
+      // no file yet
+    }
+    const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
+    const fd = openSync(path, flags, 0o600);
+    try {
+      writeSync(fd, JSON.stringify({ time: new Date().toISOString(), ...fields }) + "\\n");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // a trace that cannot be written holds nothing
+  }
+};
+
+// A call given up after its wait: one that never settles costs the wait and nothing more.
+const within = (promise, ms, name) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(name + ": no answer in time")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
   });
 
 // The text of a message's text parts, and the last assistant message of a session that has any.
@@ -86,24 +169,40 @@ const lastAnswer = (messages) => {
   return "";
 };
 
-function runner(directory, exec, root, bound) {
-  return async (event, payload, mayThrow) => {
+// The call as the person reads it in a form: the shell command, or the tool's name and its input.
+const callText = (event) => {
+  const tool = typeof event.tool === "string" ? event.tool : "";
+  if (tool === "shell" && isObject(event.input) && typeof event.input.command === "string") return event.input.command;
+  try {
+    return tool + " " + JSON.stringify(event.input);
+  } catch {
+    return tool;
+  }
+};
+
+const contextOf = (answer) => {
+  const output = isObject(answer) ? answer.hookSpecificOutput : undefined;
+  return isObject(output) && typeof output.additionalContext === "string" ? output.additionalContext : "";
+};
+
+// One hook through the engine: its parsed answer, or null where it could not run or said nothing readable.
+function runner(directory, exec, root, bounds, note) {
+  return async (event, payload) => {
+    const failed = (error) => {
+      note({ kind: "failed", session: payload.session_id, outcome: event, error: errorText(error) });
+      return null;
+    };
     let text;
     try {
-      text = await exec(root, event, payload, directory, bound);
-    } catch {
-      return; // the engine fails open: a hook that cannot run holds nothing
+      text = await exec(root, event, payload, directory, bounds[event]);
+    } catch (error) {
+      return failed(error); // the engine fails open: a hook that cannot run holds nothing
     }
-    let answer;
     try {
-      answer = JSON.parse(text);
+      const answer = JSON.parse(text);
+      return isObject(answer) ? answer : failed("the hook printed no object");
     } catch {
-      return;
-    }
-    const output = isObject(answer) ? answer.hookSpecificOutput : undefined;
-    const decision = isObject(output) ? output.permissionDecision : undefined;
-    if (mayThrow && (decision === "deny" || decision === "ask")) {
-      throw new Error(typeof output.permissionDecisionReason === "string" ? output.permissionDecisionReason : "Crew: denied");
+      return failed("the hook printed no JSON");
     }
   };
 }
@@ -117,71 +216,293 @@ const call = (directory, sessionID, tool, input) => ({
 
 export default {
   id: "wizardingcode-crew",
-  // OpenCode 2: one mutable event per hook, the tool's arguments on event.input.
+  // The parameters after ctx are the tests' alone.
   async setup(ctx, exec = execNode, root = ROOT, seams = {}) {
     const directory = ctx.location.directory;
-    const run = runner(directory, exec, root, seams.bound);
+    const path = typeof seams.tracePath === "string" ? seams.tracePath : tracePath();
+    const note = ({ kind, session, ...rest }) =>
+      trace(path, { kind, directory, ...(typeof session === "string" ? { session } : {}), ...rest });
+    const run = runner(directory, exec, root, isObject(seams.bounds) ? seams.bounds : BOUNDS, note);
     const pause = typeof seams.pause === "function" ? seams.pause : sleep;
+    const ctxWait = typeof seams.ctxWait === "number" ? seams.ctxWait : CTX_WAIT_MS;
+    const formWait = typeof seams.formWait === "number" ? seams.formWait : FORM_WAIT_MS;
+    const formPoll = typeof seams.formPoll === "number" ? seams.formPoll : FORM_POLL_MS;
+    // One call on ctx.session: given up after its wait, and a failure is a line of the trace.
+    const asked = async (name, session, make) => {
+      try {
+        return await within(Promise.resolve().then(make), ctxWait, name);
+      } catch (error) {
+        // A refused form may quote the command in its error, and a command is never written here.
+        note({ kind: "failed", session, outcome: name, ...(name === "session.form.create" ? {} : { error: errorText(error) }) });
+        throw error;
+      }
+    };
+
+    // A session's record, by its kind: "top" (no parent, this directory), "role" (a crew role's
+    // child here) or "other" (any other child, any session of another directory).
+    const sessions = new Map();
+    const recordOf = (parent, agent, at) => {
+      const child = typeof parent === "string";
+      if (at !== directory) return { kind: "other", child };
+      if (!child) return { kind: "top", started: false, starting: null, reopened: false, turn: 0, status: "", forms: new Set() };
+      return typeof agent === "string" && agent.startsWith(ROLE_PREFIX)
+        ? { kind: "role", child, parent, agent, ended: false }
+        : { kind: "other", child };
+    };
+    // A session the stream never showed created is asked for, at each call until get answers.
+    // Two callers that ask together share one answer and one record.
+    const asking = new Map();
+    const known = (id) => {
+      const have = sessions.get(id);
+      if (have) return Promise.resolve(have);
+      const pending = asking.get(id);
+      if (pending) return pending;
+      const ask = asked("session.get", id, () => ctx.session.get({ sessionID: id }))
+        .then((info) => {
+          if (!isObject(info)) throw new Error("session.get answered no session");
+          const record =
+            sessions.get(id) ||
+            recordOf(info.parentID, info.agent, isObject(info.location) ? info.location.directory : undefined);
+          sessions.set(id, record);
+          return record;
+        })
+        .finally(() => asking.delete(id));
+      asking.set(id, ask);
+      return ask;
+    };
+
+    // An ask: the form the person answers. True for an answered yes alone.
+    const allowed = async (event) => {
+      const id = event.sessionID;
+      const text = callText(event);
+      const settle = (outcome) =>
+        note({ kind: "form", session: id, outcome, tool: event.tool, sha256: createHash("sha256").update(text).digest("hex") });
+      let record;
+      try {
+        record = await known(id);
+      } catch {
+        settle("unclassified");
+        return false;
+      }
+      // A child's form has no person to answer it.
+      if (record.kind !== "top") {
+        settle(record.child ? "child" : "unclassified");
+        return false;
+      }
+      if (text.length > MAX_CALL) {
+        settle("too-long");
+        throw new Error(TOO_LONG);
+      }
+      let form;
+      try {
+        form = await asked("session.form.create", id, () =>
+          ctx.session.form.create({
+            sessionID: id,
+            title: FORM_TITLE,
+            fields: [{ key: "allow", type: "boolean", title: event.reason, description: drawn(text), required: true }],
+          }),
+        );
+      } catch {
+        form = null;
+      }
+      if (!isObject(form) || typeof form.id !== "string") {
+        settle("uncreated");
+        return false;
+      }
+      const pending = { id: form.id, over: false };
+      // Two asks of one turn are two forms: each is over when the turn is.
+      record.forms.add(pending);
+      const cancel = (message) =>
+        asked("session.form.cancel", id, () => ctx.session.form.cancel({ sessionID: id, formID: form.id, message })).catch(() => {});
+      try {
+        const deadline = Date.now() + formWait;
+        let misses = 0;
+        for (;;) {
+          // The turn ended, failed or interrupted: nobody can allow a call of a turn that is over.
+          if (pending.over) {
+            await cancel("the turn ended");
+            settle("interrupted");
+            return false;
+          }
+          let state;
+          try {
+            const got = await asked("session.form.get", id, () => ctx.session.form.get({ sessionID: id, formID: form.id }));
+            state = isObject(got) ? got.state : undefined;
+            misses = 0;
+          } catch {
+            misses += 1;
+            if (misses >= FORM_READS) {
+              await cancel("the form could not be read");
+              settle("unread");
+              return false;
+            }
+          }
+          if (isObject(state) && state.status === "answered") {
+            const yes = isObject(state.answer) && state.answer.allow === true;
+            settle(yes ? "allowed" : "refused");
+            return yes;
+          }
+          if (isObject(state) && state.status === "cancelled") {
+            settle("cancelled");
+            return false;
+          }
+          if (Date.now() >= deadline) {
+            await cancel("nobody answered");
+            settle("timeout");
+            return false;
+          }
+          await pause(formPoll);
+        }
+      } finally {
+        record.forms.delete(pending);
+      }
+    };
+
     const of = (event) => (isObject(event) ? call(directory, event.sessionID, event.tool, event.input) : call(directory));
-    await ctx.tool.hook("execute.before", (event) => run("pre-tool-use", of(event), true));
-    await ctx.tool.hook("execute.after", (event) => run("post-tool-use", of(event), false));
-    const started = new Set();
-    // A session id's role: { parent, agent, ends } for a crew role's child here, null for any other.
-    const children = new Map();
-    const tails = new Map();
-    const roleOf = (parent, agent) =>
-      typeof parent === "string" && typeof agent === "string" && ROLE.test(agent) ? { parent, agent, ends: 0 } : null;
-    const created = (event) => {
-      const data = isObject(event.data) ? event.data : {};
-      // The stream is the server's: a session created at another location is another instance's.
-      const location = isObject(data.location) ? data.location : event.location;
-      if (isObject(location) && typeof location.directory === "string" && location.directory !== directory) return;
-      const id = data.sessionID;
-      if (typeof id === "string" && !children.has(id)) children.set(id, roleOf(data.parentID, data.agent));
-      if (started.has(id)) return;
-      started.add(id);
-      void run("session-start", { session_id: id, cwd: directory }, false);
+    await ctx.tool.hook("execute.before", async (event) => {
+      const answer = await run("pre-tool-use", of(event));
+      const output = isObject(answer) ? answer.hookSpecificOutput : undefined;
+      const decision = isObject(output) ? output.permissionDecision : undefined;
+      if (decision !== "deny" && decision !== "ask") return;
+      const reason = typeof output.permissionDecisionReason === "string" ? output.permissionDecisionReason : DENIED;
+      if (decision === "deny" || !isObject(event)) throw new Error(reason);
+      if (!(await allowed({ ...event, reason }))) throw new Error(reason);
+    });
+    await ctx.tool.hook("execute.after", async (event) => {
+      await run("post-tool-use", of(event));
+    });
+
+    const contextFor = (id) => asked("session.context", id, () => ctx.session.context({ sessionID: id }));
+    // The engine's context for a top-level session: the start once it answered, the status when it changed.
+    const put = (id, key, value) =>
+      asked("session.instructions.entry.put", id, () => ctx.session.instructions.entry.put({ sessionID: id, key, value }));
+    const start = async (id, record) => {
+      // A session that has answered before is one the plugin meets again (a server restart, a
+      // plugin installed later): a resume. A context that cannot be read is taken as one too,
+      // since a startup would reset the baseline of a session already at work.
+      let source = "resume";
+      try {
+        const messages = await contextFor(id);
+        if (Array.isArray(messages) && !messages.some((m) => isObject(m) && m.type === "assistant")) source = "startup";
+      } catch {
+        // traced by asked()
+      }
+      const answer = await run("session-start", { session_id: id, cwd: directory, source });
+      if (!answer) return; // run again at the next prompt
+      record.started = true;
+      // What the engine was told this session is: the line that shows a start read wrongly.
+      note({ kind: "start", session: id, outcome: source });
+      const text = contextOf(answer);
+      if (text) await put(id, START_KEY, START_LINE + "\\n\\n" + text).catch(() => {});
+    };
+    await ctx.session.hook("prompt", async (event) => {
+      try {
+        const id = isObject(event) ? event.sessionID : undefined;
+        if (typeof id !== "string") return;
+        const record = await known(id);
+        if (record.kind !== "top") return;
+        // A real prompt: a new turn, which no hold has reopened.
+        record.reopened = false;
+        record.turn += 1;
+        if (!record.started) {
+          // Two prompts of a new session run one start: the second waits for the first's.
+          if (!record.starting)
+            record.starting = start(id, record).finally(() => {
+              record.starting = null;
+            });
+          await record.starting;
+        }
+        const answer = await run("prompt", { session_id: id, cwd: directory });
+        if (!answer) return;
+        const text = contextOf(answer);
+        if (text === record.status) return;
+        if (text) await put(id, STATUS_KEY, text);
+        else await asked("session.instructions.entry.remove", id, () => ctx.session.instructions.entry.remove({ sessionID: id, key: STATUS_KEY }));
+        record.status = text;
+      } catch {
+        // the prompt is never lost to the crew
+      }
+    });
+
+    // A top-level session's end: the engine judges it, and a block reopens the turn.
+    const hold = async (id, record) => {
+      const turn = record.turn;
+      let last = "";
+      try {
+        last = lastAnswer(await contextFor(id));
+      } catch {
+        // a turn whose text cannot be read is still judged
+      }
+      const answer = await run("stop", {
+        session_id: id,
+        cwd: directory,
+        stop_hook_active: record.reopened,
+        last_assistant_message: last,
+      });
+      if (!answer) return;
+      if (answer.decision !== "block") return note({ kind: "hold", session: id, outcome: "released" });
+      if (typeof answer.reason !== "string" || !answer.reason)
+        return note({ kind: "failed", session: id, outcome: "stop", error: "block with no reason" });
+      // A prompt that arrived while the engine judged is a new turn: the late reason is dropped.
+      if (record.turn !== turn) return note({ kind: "hold", session: id, outcome: "late" });
+      // Marked before the message goes: one that is delivered and answers late or fails still
+      // counts as a reopening, so the engine's cap of blocks in a row holds.
+      record.reopened = true;
+      await asked("session.synthetic", id, () => ctx.session.synthetic({ sessionID: id, text: answer.reason }));
+      note({ kind: "hold", session: id, outcome: "blocked" });
+    };
+    // A crew role's end: its last text is the answer the engine files.
+    const file = async (id, record) => {
+      const answer = lastAnswer(await contextFor(id));
+      if (!answer) return;
+      const again = record.ended;
+      record.ended = true;
+      await run("subagent-stop", {
+        session_id: record.parent,
+        cwd: directory,
+        agent_id: id,
+        agent_type: record.agent,
+        last_assistant_message: answer,
+        stop_hook_active: again,
+      });
     };
     const ended = async (id) => {
-      let child = children.get(id);
-      if (child === undefined) {
-        // A session created before this plugin loaded: asked for once.
-        const info = await ctx.session.get({ sessionID: id });
-        const here = isObject(info) && isObject(info.location) && info.location.directory === directory;
-        child = here ? roleOf(info.parentID, info.agent) : null;
-        children.set(id, child);
-      }
-      if (!child) return;
-      const answer = lastAnswer(await ctx.session.context({ sessionID: id }));
-      if (!answer) return;
-      const again = child.ends > 0;
-      child.ends += 1;
-      await run(
-        "subagent-stop",
-        {
-          session_id: child.parent,
-          cwd: directory,
-          agent_id: id,
-          agent_type: child.agent,
-          last_assistant_message: answer,
-          stop_hook_active: again,
-        },
-        false,
-      );
+      const record = await known(id);
+      if (record.kind === "top") await hold(id, record);
+      if (record.kind === "role") await file(id, record);
     };
+    const created = (event) => {
+      const data = isObject(event.data) ? event.data : {};
+      const id = data.sessionID;
+      if (typeof id !== "string" || sessions.has(id)) return;
+      // The stream is the server's: a session created at another location is another instance's.
+      const location = isObject(data.location) ? data.location : event.location;
+      const at = isObject(location) && typeof location.directory === "string" ? location.directory : directory;
+      sessions.set(id, recordOf(data.parentID, data.agent, at));
+    };
+
+    const tails = new Map();
     const controller = new AbortController();
     void (async () => {
-      let wait = 1000;
+      let wait = RESUBSCRIBE_MS;
       while (!controller.signal.aborted) {
         try {
           for await (const event of ctx.event.subscribe({ types: EVENTS, signal: controller.signal })) {
-            wait = 1000;
+            wait = RESUBSCRIBE_MS;
             if (!isObject(event)) continue;
             if (event.type === "session.created") created(event);
-            if (event.type !== "session.execution.succeeded") continue;
             const id = isObject(event.data) ? event.data.sessionID : undefined;
             if (typeof id !== "string") continue;
-            // One child's ends in order, apart from the loop; a call that fails holds nothing.
+            if (event.type === "session.deleted") {
+              sessions.delete(id);
+              tails.delete(id);
+            }
+            if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+              const record = sessions.get(id);
+              if (record && record.forms) for (const pending of record.forms) pending.over = true;
+            }
+            if (event.type !== "session.execution.succeeded") continue;
+            // One session's ends in order, apart from the loop; a call that fails holds nothing.
             const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id)).catch(() => {});
             tails.set(id, tail);
           }
@@ -189,26 +510,12 @@ export default {
           // a stream that ends or fails is subscribed again
         }
         if (controller.signal.aborted) return;
+        note({ kind: "resubscribed", outcome: wait });
         await pause(wait);
-        wait = Math.min(wait * 2, 30000);
+        wait = Math.min(wait * 2, RESUBSCRIBE_MAX_MS);
       }
     })();
     return () => controller.abort();
-  },
-  // OpenCode 1.18.29 and later: the hooks by V1's names, the tool's arguments on output.args.
-  async server(input, _options, exec = execNode, root = ROOT) {
-    const directory = isObject(input) ? input.directory : undefined;
-    const run = runner(directory, exec, root);
-    const of = (i, o) => call(directory, isObject(i) ? i.sessionID : undefined, isObject(i) ? i.tool : undefined, isObject(o) ? o.args : undefined);
-    return {
-      "tool.execute.before": async (i, o) => run("pre-tool-use", of(i, o), true),
-      "tool.execute.after": async (i, o) => run("post-tool-use", of(i, o), false),
-      event: async ({ event }) => {
-        if (!event || event.type !== "session.created") return;
-        const info = isObject(event.properties) ? event.properties.info : undefined;
-        await run("session-start", { session_id: isObject(info) ? info.id : undefined, cwd: directory }, false);
-      },
-    };
   },
 };
 `;

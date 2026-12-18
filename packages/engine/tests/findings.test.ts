@@ -123,8 +123,8 @@ function waitingFindings(text: string): number[] {
 // 257 (two routes joined by "or" read as one sequence) closed by 2026-12-05-006.
 // 2026-12-11-004: 77, 114, 210 and 213 wait, each for what its last clause names, and 214 is closed by finding 227's rule.
 // 2026-12-11-005: 222, 249 and 268 wait, each for its next occurrence (the user's yes of 2026-12-11), so no finding reads open.
-const WAITING = [77, 114, 210, 213, 222, 249, 268, 274];
-const OPEN: number[] = []; // 274 (the advisories the judge left on the OpenCode 2 plugin's filing) waits for item 2026-12-17-003 since 2026-12-17-004, 271 (a lead's answer in a fence closed before its end) filed open by 2026-12-13-005 and closed by 2026-12-13-006, 222, 249 and 268 wait since 2026-12-11-005, 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
+const WAITING = [77, 114, 210, 213, 222, 249, 268];
+const OPEN: number[] = []; // 274 (the advisories the judge left on the OpenCode 2 plugin's filing) waited for item 2026-12-17-003 since 2026-12-17-004 and is closed by it, 271 (a lead's answer in a fence closed before its end) filed open by 2026-12-13-005 and closed by 2026-12-13-006, 222, 249 and 268 wait since 2026-12-11-005, 268 filed open by 2026-12-11-003, 267 closed by 2026-12-10-003, 262 closed by 2026-12-09-006, 261 closed by 2026-12-09-005, 263 closed by 2026-12-09-004, 260 closed by 2026-12-09-002, 253 closed by 2026-12-06-002, 247 by 2026-12-06-003, 252 by 2026-12-06-004, 254 by 2026-12-06-005, 246 by 2026-12-06-007, 250 and 251 by 2026-12-07-001, 248 by 2026-12-07-002, 215 by 2026-12-07-003
 
 test("2026-11-13-005 AC-52: finding 206 reads closed with its four points, its limit and what keeps no bound; the ADR's note and the loop's README say what changed", () => {
   const text = readFileSync(FINDINGS, "utf8");
