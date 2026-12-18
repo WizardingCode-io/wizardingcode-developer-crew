@@ -1,7 +1,7 @@
 {
   "name": "wizardingcode-pack-rust",
   "displayName": "WizardingCode Pack: Rust",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Knowledge and verification for Rust 1.100.x, served by the crew engine of wizardingcode-developer-crew: six knowledge files for the expert (the language and Cargo, Laravel for Rust 0.3.x, Axum 0.8.x, Actix Web 4.x, Rocket 0.5.x, Tokio 1.x), four checklists for the gap round, and a detector rule that tells a Laravel for Rust application and proposes its lint command. Data only: no code, no skill, no agent, no hook.",
   "author": { "name": "WizardingCode", "url": "https://wizardingcode.io" },
   "homepage": "https://github.com/WizardingCode-io/wizardingcode-developer-crew",
