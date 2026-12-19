@@ -1,8 +1,8 @@
 {
   "name": "wizardingcode-pack-next",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "kind": "stack",
-  "core": ">=1.0.4",
+  "core": ">=1.0.5",
   "verifiedAgainst": {
     "next": "16.x",
     "vitest": "5.0.5",

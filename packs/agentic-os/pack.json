@@ -1,8 +1,8 @@
 {
   "name": "wizardingcode-pack-agentic-os",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "kind": "team",
-  "core": ">=1.0.4",
+  "core": ">=1.0.5",
   "verifiedAgainst": {
     "owasp-llm-top-10": "2025",
     "claude-code": "2026-10-24"
