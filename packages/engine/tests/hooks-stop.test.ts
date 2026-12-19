@@ -1,5 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, rmdirSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { loadEvidence, renderReport } from "../src/evidence.ts";
 import * as fingerprint from "../src/fingerprint.ts";
@@ -22,6 +30,8 @@ import {
   createWork,
   loadWork,
   noItemTurnEnds,
+  noteRuntime,
+  noteUnprovenEnd,
   saveWork,
 } from "../src/work.ts";
 import {
@@ -890,3 +900,111 @@ test("finding 225 AC-5: SessionStart records the baseline's commit only for a no
   expect(walked?.baseline).toMatch(/^walk:/);
   expect(walked?.baselineCommit).toBeUndefined();
 });
+
+// Item 2026-12-18-002: the item's record of a turn that ended unproven at the cap of blocks.
+const atTheCap = () => {
+  const { root, ctx, env } = session();
+  const work = createWork(ctx.paths, "fix");
+  addCriterion(work, "x");
+  saveWork(ctx.paths, work);
+  write(root, "src/a.ts", "changed");
+  const stop = (active?: boolean) =>
+    onStop(ctx, active === undefined ? {} : { stop_hook_active: active }) as {
+      decision?: string;
+      systemMessage?: string;
+    };
+  const capped = () => {
+    expect(stop(false).decision).toBe("block");
+    expect(stop(true).decision).toBe("block");
+    expect(stop(true).decision).toBe("block");
+    return stop(true);
+  };
+  return { root, ctx, env, id: work.id, capped };
+};
+const capText = `Crew: not proven after ${MAX_STOP_BLOCKS} attempts.`;
+
+test("2026-12-18-002 AC-19: the fourth Stop of a changed unproven item answers the cap's message and the item holds one record of the end, with no pause", () => {
+  const { ctx, id, capped } = atTheCap();
+  const released = capped();
+  expect(released.decision).toBeUndefined();
+  expect(released.systemMessage ?? "").toContain(capText);
+  const work = loadWork(ctx.paths, id).work;
+  expect(work?.unprovenEnds).toEqual([{ at: expect.any(String), reason: "gates have not run" }]);
+  expect(Number.isNaN(Date.parse(work?.unprovenEnds?.[0]?.at ?? ""))).toBe(false);
+  expect(work?.pauses ?? []).toEqual([]);
+});
+
+test("2026-12-18-002 AC-19: a hand-edited item gains no record at the cap", () => {
+  const { ctx, root, id, capped } = atTheCap();
+  const file = join(root, ".crew", "work", id, "work.json");
+  writeFileSync(file, readFileSync(file, "utf8").replace('"x"', '"x, edited by hand"'));
+  expect(capped().systemMessage ?? "").toContain(capText);
+  const raw = JSON.parse(readFileSync(file, "utf8")) as WorkItem;
+  expect(raw.unprovenEnds).toBeUndefined();
+  expect(loadWork(ctx.paths, id).tampered).toBe(true);
+});
+
+test("2026-12-18-002 AC-19: an item that holds fifty records keeps the last fifty", () => {
+  const { ctx, id, capped } = atTheCap();
+  const work = loadWork(ctx.paths, id).work as WorkItem;
+  work.unprovenEnds = Array.from({ length: 50 }, (_, i) => ({
+    at: `2026-12-18T00:00:${String(i).padStart(2, "0")}.000Z`,
+    reason: `old ${i}`,
+  }));
+  saveWork(ctx.paths, work);
+  capped();
+  const ends = loadWork(ctx.paths, id).work?.unprovenEnds ?? [];
+  expect(ends).toHaveLength(50);
+  expect(ends[0]?.reason).toBe("old 1");
+  expect(ends[49]?.reason).toBe("gates have not run");
+});
+
+test("2026-12-18-002 AC-19: the cap with no active item writes no file", () => {
+  const { root, ctx } = session();
+  write(root, "src/a.ts", "changed");
+  const stop = (active?: boolean) =>
+    onStop(ctx, active === undefined ? {} : { stop_hook_active: active }) as {
+      decision?: string;
+      systemMessage?: string;
+    };
+  expect(stop(false).decision).toBe("block");
+  stop(true);
+  stop(true);
+  expect(stop(true).systemMessage ?? "").toContain(capText);
+  expect(existsSync(join(root, ".crew", "work"))).toBe(false);
+});
+
+test("2026-12-18-002 AC-19: the record is appended to the item as it is on disk, so a field another writer saved after the Stop's read stays", () => {
+  const { root, ctx } = session();
+  const work = createWork(ctx.paths, "fix");
+  addCriterion(work, "x");
+  saveWork(ctx.paths, work);
+  const stale = loadWork(ctx.paths, work.id).work as WorkItem;
+  expect(noteRuntime(ctx.paths, work.id, "opencode")).toBe(true);
+  noteUnprovenEnd(ctx.paths, stale.id, { at: "2026-12-18T00:00:00.000Z", reason: "r" });
+  const after = loadWork(ctx.paths, work.id).work;
+  expect(after?.runtimes).toEqual(["opencode"]);
+  expect(after?.unprovenEnds).toEqual([{ at: "2026-12-18T00:00:00.000Z", reason: "r" }]);
+  expect(existsSync(join(root, ".crew", "work", work.id, "work.json"))).toBe(true);
+});
+
+test("2026-12-18-002 AC-19: with the work folder's lock held, the fourth Stop still answers the cap's message and the item holds no record", () => {
+  const { ctx, root, id } = atTheCap();
+  const lock = join(root, ".crew", "work", id, ".lock");
+  // The three blocks first, then the lock, so only the cap's append meets it.
+  const stop = (active?: boolean) =>
+    onStop(ctx, active === undefined ? {} : { stop_hook_active: active }) as {
+      decision?: string;
+      systemMessage?: string;
+    };
+  expect(stop(false).decision).toBe("block");
+  expect(stop(true).decision).toBe("block");
+  expect(stop(true).decision).toBe("block");
+  mkdirSync(lock);
+  try {
+    expect(stop(true).systemMessage ?? "").toContain(capText);
+  } finally {
+    rmdirSync(lock);
+  }
+  expect(loadWork(ctx.paths, id).work?.unprovenEnds).toBeUndefined();
+}, 30_000);

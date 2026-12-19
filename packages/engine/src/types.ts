@@ -653,6 +653,13 @@ export interface Pause {
   kind?: Awaiting;
 }
 
+/** A turn the Stop rule let end unproven at its cap of blocks (item 2026-12-18-002): not a wait, nobody was asked. */
+export interface UnprovenEnd {
+  at: string;
+  /** The first reason the work was not proven. */
+  reason: string;
+}
+
 /**
  * The item started while other items of the checkout were open and watched files had uncommitted
  * changes: a second session on one checkout (finding 9). The proof still covers the whole tree.
@@ -855,6 +862,8 @@ export interface WorkItem {
   removedCriteria?: RemovedCriterion[];
   /** Turns that ended waiting for the user while the work was not proven. Absent before 0.1.4. */
   pauses?: Pause[];
+  /** The turns let end unproven at the cap of blocks, the last fifty (item 2026-12-18-002). */
+  unprovenEnds?: UnprovenEnd[];
   /**
    * The item closed on the user's word (finding 124): no longer active, open or changed by any
    * command; every file and record stays readable.

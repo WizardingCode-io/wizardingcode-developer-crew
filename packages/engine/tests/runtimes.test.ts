@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HookPayload, HookResponse } from "../src/hooks/types.ts";
 import { opencodeTracePath } from "../src/paths.ts";
-import { opencodePlugin } from "../src/runtimes/opencode-plugin.ts";
+import { opencodePlugin, TRACE_MAX } from "../src/runtimes/opencode-plugin.ts";
 import {
   adapterLinkProblem,
   checkRuntime,
@@ -1318,6 +1318,8 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition, runs crew hook w
   expect(denying.subscribed[0]?.types).toEqual([
     "session.created",
     "session.deleted",
+    "session.execution.started",
+    "session.step.started",
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
@@ -2175,6 +2177,8 @@ test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stre
     expect(s.types).toEqual([
       "session.created",
       "session.deleted",
+      "session.execution.started",
+      "session.step.started",
       "session.execution.succeeded",
       "session.execution.failed",
       "session.execution.interrupted",
@@ -2329,6 +2333,8 @@ const oc = (
   const subscribed: { types?: string[]; signal?: AbortSignal }[] = [];
   const queue: unknown[] = [];
   let wake: () => void = () => {};
+  // The stream's generation: a subscription ends when it changes (item 2026-12-18-002).
+  let epoch = 0;
   // What form.get answers, one state per read, the last one for every read after it.
   const formStates: unknown[] = [{ status: "pending" }];
   const op = async <T>(name: string, args: Obj, result: () => T): Promise<T> => {
@@ -2382,6 +2388,11 @@ const oc = (
       queue.push(...events);
       wake();
     },
+    /** The stream ends: the plugin's subscription returns, and it subscribes again. */
+    endStream: () => {
+      epoch += 1;
+      wake();
+    },
     prompt: (sessionID: string) => (async () => hooks.prompt?.({ sessionID }))(),
     before: (event: Obj) => (async () => hooks["execute.before"]?.(event))(),
     after: (event: Obj) => (async () => hooks["execute.after"]?.(event))(),
@@ -2397,9 +2408,11 @@ const oc = (
         subscribe(options: { types?: string[]; signal?: AbortSignal }) {
           subscribed.push(options);
           options.signal?.addEventListener("abort", () => wake());
+          const mine = epoch;
           return (async function* () {
-            while (!options.signal?.aborted) {
-              while (queue.length) yield queue.shift();
+            while (!options.signal?.aborted && mine === epoch) {
+              while (queue.length && mine === epoch) yield queue.shift();
+              if (mine !== epoch) return;
               await new Promise<void>((r) => {
                 wake = r;
               });
@@ -2897,10 +2910,10 @@ test("2026-12-17-003 AC-39: a turn with no assistant text, or whose context cann
     const { cleanup } = await ocSetup(c, runs, {});
     c.push(ocEnded("top"));
     await untilTrue(() => runs.some((r) => r.event === "stop"));
+    // No prompt of this session was seen: no mark is sent (item 2026-12-18-002, AC-17).
     expect(runs[0]?.payload).toEqual({
       session_id: "top",
       cwd: "/work",
-      stop_hook_active: false,
       last_assistant_message: "",
     });
     cleanup();
@@ -2982,6 +2995,8 @@ test("2026-12-17-003 AC-42: the plugin subscribes to five session events alone, 
   expect(c.subscribed[0]?.types).toEqual([
     "session.created",
     "session.deleted",
+    "session.execution.started",
+    "session.step.started",
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
@@ -3146,14 +3161,29 @@ test("2026-12-17-003 AC-40: a no, a cancelled form, a form that cannot be create
     expect(c.named("session.form.cancel"), how).toHaveLength(1);
     cleanup();
   }
-  // A read that fails and then answers is no refusal: the count starts again.
+  // A read that fails and then answers is no refusal: the count starts again. The form answers in
+  // the plugin's own pause after the third failed read, so no timing decides it (a race when the
+  // test watched the reads from outside, item 2026-12-18-002).
   const flaky = oc("/work", { top: { info: TOP("/work") } });
   flaky.fail["session.form.get"] = true;
-  const { cleanup } = await ocSetup(flaky, [], { "pre-tool-use": OC_ASK }, { formWait: 5000 });
+  let pauses = 0;
+  const { cleanup } = await ocSetup(
+    flaky,
+    [],
+    { "pre-tool-use": OC_ASK },
+    {
+      formWait: 5000,
+      pause: async () => {
+        pauses += 1;
+        if (pauses === 3) {
+          flaky.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+          flaky.fail["session.form.get"] = false;
+        }
+        await tick(1);
+      },
+    },
+  );
   const call = flaky.before(SHELL_ASK);
-  await untilTrue(() => flaky.named("session.form.get").length >= 3);
-  flaky.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
-  flaky.fail["session.form.get"] = false;
   await expect(call).resolves.toBeUndefined();
   cleanup();
 });
@@ -3405,7 +3435,7 @@ const OPENCODE_LINES = [
   "the roles read-only: enforced",
 ];
 
-test("2026-12-17-003 AC-45: OpenCode's guarantee lines are the same in the table, the reference and the README, both documents say OpenCode 2 alone and what a form is, and ADR 0011 carries the item's note", () => {
+test("2026-12-17-003 AC-50: OpenCode's guarantee lines are the same in the table, the reference and the README, both documents say OpenCode 2 alone and what a form is, and ADR 0011 carries the item's note", () => {
   expect(guaranteeLines(RUNTIMES.opencode)).toEqual(OPENCODE_LINES);
   const repo = fileURLToPath(new URL("../../../", import.meta.url));
   const doc = (path: string) => readFileSync(join(repo, path), "utf8");
@@ -3457,4 +3487,446 @@ test("2026-12-17-003: no test of this file writes the plugin's trace under the p
   await tick(60);
   cleanup();
   expect(existsSync(own) ? statSync(own).size : -1).toBe(before);
+});
+
+// Item 2026-12-18-002: repairs of the hold at a turn's end.
+const COMPACTED = [
+  { type: "compaction", status: "completed", reason: "manual", summary: "the work so far" },
+  { type: "idle", outcome: "succeeded" },
+];
+const ocStarted = (sessionID: string) => ({
+  type: "session.execution.started",
+  data: { sessionID },
+});
+const ocStep = (sessionID: string) => ({ type: "session.step.started", data: { sessionID } });
+const startsOf = (runs: OcCall[]) =>
+  runs.filter((r) => r.event === "session-start").map((r) => r.payload.source);
+const stopsOf = (runs: OcCall[]) => runs.filter((r) => r.event === "stop").map((r) => r.payload);
+const holdsOf = (path: string) =>
+  traced(path)
+    .filter((l) => l.kind === "hold")
+    .map((l) => l.outcome);
+
+test("2026-12-18-002 AC-16: a session whose context holds a compaction message and no assistant message is started as a resume", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: COMPACTED } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, { "session-start": withContext("start") });
+  await c.prompt("top");
+  expect(startsOf(runs)).toEqual(["resume"]);
+  expect(traced(path).filter((l) => l.kind === "start")).toEqual([
+    expect.objectContaining({ session: "top", outcome: "resume" }),
+  ]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-16: a session whose context is a list with no assistant and no compaction message is started as a startup, once", async () => {
+  const c = oc("/work", {
+    fresh: { info: TOP("/work"), messages: [] },
+    asked: { info: TOP("/work"), messages: NEW },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { "session-start": withContext("start") });
+  await c.prompt("fresh");
+  await c.prompt("asked");
+  await c.prompt("asked");
+  expect(startsOf(runs)).toEqual(["startup", "startup"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-16: a context that answers no list is started as a resume", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: { messages: [] } } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { "session-start": withContext("start") });
+  await c.prompt("top");
+  expect(startsOf(runs)).toEqual(["resume"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-16: a context that cannot be read is started as a resume", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { "session-start": withContext("start") });
+  await c.prompt("top");
+  expect(startsOf(runs)).toEqual(["resume"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-4: a start that answered nothing runs again at the next prompt with the source it first decided, and reads no context again", async () => {
+  const sessions: Record<string, { info?: unknown; messages?: unknown }> = {
+    top: { info: TOP("/work"), messages: NEW },
+  };
+  const c = oc("/work", sessions);
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {
+    "session-start": [new Error("spawn failed"), withContext("start")],
+  });
+  await c.prompt("top");
+  // The first turn answered: the context now holds an assistant message.
+  (sessions.top as { messages: unknown }).messages = said("the first answer");
+  await c.prompt("top");
+  expect(startsOf(runs)).toEqual(["startup", "startup"]);
+  expect(c.named("session.context")).toHaveLength(1);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-17: an end of a session the instance saw no prompt of is sent with no stop_hook_active", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {});
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 1);
+  expect(stopsOf(runs)[0]).toEqual({
+    session_id: "top",
+    cwd: "/work",
+    last_assistant_message: "done",
+  });
+  cleanup();
+});
+
+test("2026-12-18-002 AC-17: the first end after a real prompt is sent with stop_hook_active false", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {});
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 1);
+  expect(stopsOf(runs)[0]?.stop_hook_active).toBe(false);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-17: an end that follows the instance's own block is sent with stop_hook_active true, a prompt or none before it", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { stop: [OC_BLOCK, {}] });
+  c.push(ocEnded("top"));
+  await untilTrue(() => c.named("session.synthetic").length === 1);
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 2);
+  expect("stop_hook_active" in (stopsOf(runs)[0] ?? {})).toBe(false);
+  expect(stopsOf(runs)[1]?.stop_hook_active).toBe(true);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-17: a new instance sends no stop_hook_active for a session an earlier instance blocked", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const first = await ocSetup(c, runs, { stop: OC_BLOCK });
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => c.named("session.synthetic").length === 1);
+  first.cleanup();
+  const later: OcCall[] = [];
+  const second = await ocSetup(c, later, {});
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(later).length === 1);
+  expect("stop_hook_active" in (stopsOf(later)[0] ?? {})).toBe(false);
+  second.cleanup();
+});
+
+test("2026-12-18-002 AC-18: a busy period whose start was seen and that had no model step runs no stop, sends nothing and leaves one hold line no-step", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: COMPACTED } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, { stop: OC_BLOCK });
+  c.push(ocStarted("top"), ocEnded("top"));
+  await untilTrue(() => holdsOf(path).length === 1);
+  expect(holdsOf(path)).toEqual(["no-step"]);
+  expect(traced(path)[0]).toMatchObject({ kind: "hold", directory: "/work", session: "top" });
+  // A later end with a step is judged after it, so nothing of the skipped end is still queued.
+  c.push(ocStarted("top"), ocStep("top"), ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 1);
+  expect(c.named("session.synthetic")).toHaveLength(1);
+  expect(holdsOf(path)).toEqual(["no-step", "blocked"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-18: an end whose start the plugin did not see runs stop, a step before it or none", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, {});
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 1);
+  c.push(ocStep("top"), ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 2);
+  expect(holdsOf(path)).toEqual(["released", "released"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-18: a period that failed or was interrupted leaves nothing to the next: a start, an interruption, then a period with no step is a no-step", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, {});
+  c.push(ocStarted("top"), ocStep("top"), ocEnded("top", "interrupted"));
+  c.push(ocStarted("top"), ocEnded("top"));
+  await untilTrue(() => holdsOf(path).length === 1);
+  expect(holdsOf(path)).toEqual(["no-step"]);
+  expect(stopsOf(runs)).toEqual([]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-18: a period that spans a resubscription is judged, since a step may have been missed", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs, {});
+  c.push(ocStarted("top"));
+  // The start is taken from the stream before it ends.
+  await tick(20);
+  c.endStream();
+  await untilTrue(() => c.subscribed.length === 2);
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 1);
+  expect(holdsOf(path)).toEqual(["released"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-18: a crew role's end is filed whatever its busy period held", async () => {
+  const c = oc("/work", {
+    kid: {
+      info: { parentID: "top", agent: "crew-judge", location: { directory: "/work" } },
+      messages: said("the ruling"),
+    },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {});
+  c.push(ocStarted("kid"), ocEnded("kid"));
+  await untilTrue(() => runs.some((r) => r.event === "subagent-stop"));
+  expect(runs.filter((r) => r.event === "subagent-stop")[0]?.payload).toMatchObject({
+    session_id: "top",
+    agent_id: "kid",
+    last_assistant_message: "the ruling",
+  });
+  cleanup();
+});
+
+test("2026-12-18-002 AC-6: the 1000 characters are counted on the call's text as the form shows it", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  const { cleanup, path } = await ocSetup(c, [], { "pre-tool-use": OC_ASK });
+  // 994 characters, four of them zero-width: drawn, each of the four is six characters, 1014 in all.
+  const hidden = `${"a".repeat(990)}${"\u200b".repeat(4)}`;
+  expect(hidden).toHaveLength(994);
+  await expect(
+    c.before({ tool: "shell", sessionID: "top", input: { command: hidden } }),
+  ).rejects.toThrow("too long to show whole");
+  expect(c.named("session.form.create")).toEqual([]);
+  await c.before({ tool: "shell", sessionID: "top", input: { command: "a".repeat(1000) } });
+  expect(c.named("session.form.create")).toHaveLength(1);
+  expect(
+    traced(path)
+      .filter((l) => l.kind === "form")
+      .map((l) => l.outcome),
+  ).toEqual(["too-long", "allowed"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-6: the field's title is the engine's reason with a control or format character written as its code", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.formStates.splice(0, 1, { status: "answered", answer: { allow: true } });
+  const ask = JSON.parse(JSON.stringify(OC_ASK)) as typeof OC_ASK;
+  ask.hookSpecificOutput.permissionDecisionReason = "Crew: allow \u202eyas\u200b?";
+  const { cleanup } = await ocSetup(c, [], { "pre-tool-use": ask });
+  await c.before(SHELL_ASK);
+  const fields = (c.named("session.form.create")[0]?.fields ?? []) as { title: string }[];
+  expect(fields[0]?.title).toBe("Crew: allow \\u202eyas\\u200b?");
+  cleanup();
+});
+
+test("2026-12-18-002 AC-6: a form that cannot be read leaves failed lines with no error text", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.fail["session.form.get"] = true;
+  const { cleanup, path } = await ocSetup(c, [], { "pre-tool-use": OC_ASK });
+  await expect(c.before(SHELL_ASK)).rejects.toThrow("Crew: this decision is the person's");
+  const failed = traced(path).filter(
+    (l) => l.kind === "failed" && l.outcome === "session.form.get",
+  );
+  expect(failed).toHaveLength(5);
+  for (const line of failed) expect("error" in line).toBe(false);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-6: a form that cannot be cancelled leaves a failed line with no error text", async () => {
+  const c = oc("/work", { top: { info: TOP("/work") } });
+  c.fail["session.form.cancel"] = true;
+  const { cleanup, path } = await ocSetup(c, [], { "pre-tool-use": OC_ASK }, { formWait: 20 });
+  await expect(c.before(SHELL_ASK)).rejects.toThrow("Crew: this decision is the person's");
+  const failed = traced(path).filter(
+    (l) => l.kind === "failed" && l.outcome === "session.form.cancel",
+  );
+  expect(failed).toHaveLength(1);
+  expect("error" in (failed[0] ?? {})).toBe(false);
+  cleanup();
+});
+
+/** One trace line of exactly `bytes` bytes, its newline included, read as a line of no kind the tests count. */
+const padding = (bytes: number) => {
+  const shell = JSON.stringify({ kind: "pad", p: "" });
+  return `${shell.slice(0, -2)}${"x".repeat(bytes - shell.length - 1)}"}\n`;
+};
+
+test("2026-12-18-002 AC-25: a trace past its size that cannot be renamed is written to until it is past twice that size, then not, until the rename succeeds", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const runs: OcCall[] = [];
+  const path = ocTrace();
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, padding(TRACE_MAX + 1));
+  // A folder with a file in it where the kept trace goes: the rename fails.
+  mkdirSync(`${path}.1`);
+  writeFileSync(join(`${path}.1`, "in-the-way"), "");
+  const { cleanup } = await ocSetup(c, runs, { stop: {} }, { tracePath: path });
+  c.push(ocEnded("top"));
+  await untilTrue(() => holdsOf(path).length === 1);
+  // At exactly twice its size the file still takes the line (the file is written anew, so its
+  // one hold line is this end's).
+  writeFileSync(path, padding(2 * TRACE_MAX));
+  c.push(ocEnded("top"));
+  await untilTrue(() => holdsOf(path).length === 1);
+  expect(statSync(path).size).toBeGreaterThan(2 * TRACE_MAX);
+  // Past twice its size the file takes no line.
+  writeFileSync(path, padding(2 * TRACE_MAX + 1));
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 3);
+  c.push(ocEnded("top"));
+  await untilTrue(() => stopsOf(runs).length === 4);
+  expect(statSync(path).size).toBe(2 * TRACE_MAX + 1);
+  rmSync(`${path}.1`, { recursive: true });
+  c.push(ocEnded("top"));
+  await untilTrue(() => statSync(path).size < 1000);
+  expect(statSync(`${path}.1`).size).toBe(2 * TRACE_MAX + 1);
+  expect(holdsOf(path)).toEqual(["released"]);
+  cleanup();
+});
+
+test("2026-12-18-002 AC-25: the check says a trace that stopped past twice its size is unreadable, and a file the read refuses cannot be read", () => {
+  const t = traceCheck();
+  writeFileSync(t.path, `${t.failure("old")}\n${"x".repeat(2 * TRACE_MAX)}`);
+  expect(t.last()[1]).toBe(`trace's last failure: unreadable (over ${2 * TRACE_MAX} bytes)`);
+  // A file the read refuses: mode 000, which root reads anyway, so the case is skipped there.
+  if (process.getuid?.() === 0) return;
+  writeFileSync(t.path, `${t.failure("old")}\n`);
+  chmodSync(t.path, 0o000);
+  try {
+    expect(t.last()[1]).toBe("trace's last failure: unreadable (cannot be read)");
+  } finally {
+    chmodSync(t.path, 0o600);
+  }
+});
+
+test("2026-12-18-002 AC-25: the check follows no link at the trace's path", () => {
+  const t = traceCheck();
+  const real = join(tempDir("crew-trace-target-"), "elsewhere.log");
+  writeFileSync(real, `${t.failure("through a link")}\n`);
+  symlinkSync(real, t.path);
+  expect(t.last()[1]).toBe("trace's last failure: unreadable (not a regular file)");
+  rmSync(t.path);
+  writeFileSync(t.path, `${t.held}\n`);
+  symlinkSync(real, `${t.path}.1`);
+  expect(t.last()[1]).toBe(
+    "trace's last failure: none in trace.log; trace.log.1 unreadable (not a regular file)",
+  );
+});
+
+test("2026-12-18-002 AC-25: a trace the plugin could not rename and left past twice its size is one the check says is unreadable", async () => {
+  const t = traceCheck();
+  writeFileSync(t.path, padding(2 * TRACE_MAX - 10));
+  mkdirSync(`${t.path}.1`);
+  writeFileSync(join(`${t.path}.1`, "in-the-way"), "");
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("x") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, { stop: {} }, { tracePath: t.path });
+  for (let n = 1; n <= 3; n++) {
+    c.push(ocEnded("top"));
+    await untilTrue(() => stopsOf(runs).length === n);
+  }
+  cleanup();
+  expect(statSync(t.path).size).toBeGreaterThan(2 * TRACE_MAX);
+  expect(t.last()[1]).toBe(`trace's last failure: unreadable (over ${2 * TRACE_MAX} bytes)`);
+});
+
+const traceCheck = () => {
+  const root = fileURLToPath(new URL("../../../plugins/core/", import.meta.url));
+  const dirs = { project: realpathSync(tempDir("crew-project-")), home: tempDir("crew-home-") };
+  expect("files" in installRuntime(RUNTIMES.opencode, "project", dirs, root)).toBe(true);
+  const env = { WIZARDINGCODE_HOME: tempDir("wizardingcode-home-") };
+  const path = opencodeTracePath(env);
+  mkdirSync(join(path, ".."), { recursive: true });
+  const failure = (error: string) =>
+    JSON.stringify({
+      time: "2026-12-18T00:00:00.000Z",
+      kind: "failed",
+      directory: dirs.project,
+      session: "s",
+      outcome: "stop",
+      error,
+    });
+  const held = JSON.stringify({
+    time: "2026-12-18T00:00:00.000Z",
+    kind: "hold",
+    directory: dirs.project,
+    session: "s",
+    outcome: "blocked",
+  });
+  const last = (options?: { trace?: boolean }) =>
+    checkRuntime(RUNTIMES.opencode, "project", dirs, root, env, options).lines.filter((l) =>
+      l.startsWith("trace"),
+    );
+  return { path, failure, held, last };
+};
+
+test("2026-12-18-002 AC-25: the check prints none with no trace.log, whatever trace.log.1 holds", () => {
+  const t = traceCheck();
+  writeFileSync(`${t.path}.1`, `${t.failure("old")}\n`);
+  expect(t.last()).toEqual([`trace: ${t.path}`, "trace's last failure: none"]);
+});
+
+test("2026-12-18-002 AC-25: the check calls a trace.log that is no regular file unreadable, whatever trace.log.1 holds", () => {
+  const t = traceCheck();
+  mkdirSync(t.path);
+  writeFileSync(`${t.path}.1`, `${t.failure("old")}\n`);
+  expect(t.last()[1]).toBe("trace's last failure: unreadable (not a regular file)");
+});
+
+test("2026-12-18-002 AC-25: the check prints trace.log's failure line when it holds one, whatever trace.log.1 holds", () => {
+  const t = traceCheck();
+  writeFileSync(t.path, `${t.failure("new")}\n${t.held}\n`);
+  writeFileSync(`${t.path}.1`, `${t.failure("old")}\n`);
+  expect(t.last()[1]).toBe(`trace's last failure: ${t.failure("new")}`);
+});
+
+test("2026-12-18-002 AC-25: the check prints none when trace.log holds no failure line and trace.log.1 is absent or holds none", () => {
+  const t = traceCheck();
+  writeFileSync(t.path, `${t.held}\n`);
+  expect(t.last()[1]).toBe("trace's last failure: none");
+  writeFileSync(`${t.path}.1`, `${t.held}\n`);
+  expect(t.last()[1]).toBe("trace's last failure: none");
+});
+
+test("2026-12-18-002 AC-25: the check reads the kept file trace.log.1 when trace.log holds no failure line", () => {
+  const t = traceCheck();
+  writeFileSync(t.path, `${t.held}\n`);
+  writeFileSync(`${t.path}.1`, `${t.failure("kept")}\n`);
+  expect(t.last()[1]).toBe(`trace's last failure: ${t.failure("kept")}`);
+});
+
+test("2026-12-18-002 AC-25: the check says none in trace.log and trace.log.1 unreadable when the kept file cannot be read", () => {
+  const t = traceCheck();
+  writeFileSync(t.path, `${t.held}\n`);
+  mkdirSync(`${t.path}.1`);
+  expect(t.last()[1]).toBe(
+    "trace's last failure: none in trace.log; trace.log.1 unreadable (not a regular file)",
+  );
+});
+
+test("2026-12-18-002 AC-25: the check reads a trace of twice the plugin's trace size and calls one byte more unreadable", () => {
+  const t = traceCheck();
+  const line = `${t.failure("at the limit")}\n`;
+  writeFileSync(t.path, `${" ".repeat(2 * TRACE_MAX - line.length)}${line}`);
+  expect(statSync(t.path).size).toBe(2 * TRACE_MAX);
+  expect(t.last()[1]).toBe(`trace's last failure: ${t.failure("at the limit")}`);
+  writeFileSync(t.path, `${" ".repeat(2 * TRACE_MAX - line.length + 1)}${line}`);
+  expect(t.last()[1]).toBe(`trace's last failure: unreadable (over ${2 * TRACE_MAX} bytes)`);
+});
+
+test("2026-12-18-002 AC-25: a check asked for no trace prints no trace line and reads no trace file", () => {
+  const t = traceCheck();
+  mkdirSync(t.path);
+  expect(t.last({ trace: false })).toEqual([]);
 });

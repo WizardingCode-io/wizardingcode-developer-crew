@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -34,6 +34,7 @@ import { appendDecision, listDecisions } from "../src/decisions.ts";
 import { nowIso } from "../src/fs.ts";
 import { withLock } from "../src/lock.ts";
 import type { CrewPaths } from "../src/paths.ts";
+import * as runtimes from "../src/runtimes.ts";
 import {
   type InstallDirs,
   InstallFailed,
@@ -1188,4 +1189,17 @@ test("2026-11-09-003 AC-40: a version record or a register entry that cannot be 
   expect(entryFailed.appended).toBe(false);
   expect(entryFailed.notWritten).toHaveLength(1);
   expect(entryFailed.notWritten[0]).toStartWith("the register entry was not written (EACCES");
+});
+
+test("2026-12-18-002 AC-25: the adapters' refresh runs each check with no trace read", () => {
+  const f = fixture([RUNTIMES.opencode]);
+  const checks = spyOn(runtimes, "checkRuntime");
+  try {
+    refreshAdapters(f.paths, options(f));
+    const opencode = checks.mock.calls.filter(([runtime]) => runtime.name === "opencode");
+    expect(opencode.length).toBeGreaterThan(0);
+    for (const call of checks.mock.calls) expect(call[5]).toEqual({ trace: false });
+  } finally {
+    checks.mockRestore();
+  }
 });

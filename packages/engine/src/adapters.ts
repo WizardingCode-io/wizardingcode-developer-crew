@@ -492,7 +492,8 @@ export function refreshAdapters(paths: CrewPaths, o: RefreshOptions): Refresh {
     root: o.root,
     notWritten: [],
   };
-  const check = (runtime: Runtime, root: string) => checkRuntime(runtime, "project", dirs, root);
+  const check = (runtime: Runtime, root: string) =>
+    checkRuntime(runtime, "project", dirs, root, process.env, { trace: false });
   // The version record, fenced (item 2026-11-09-003): a write that fails is said, and the refresh
   // keeps its account of what it installed. The next start finds the adapters up to date and records.
   const record = () => {

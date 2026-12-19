@@ -1725,3 +1725,19 @@ test("2026-11-12-001 AC-15: the report marks the new decision at once and the su
   expect(lineOf(other, "D-1")).toBe(`${asBefore} · superseded by D-2`);
   expect(lineOf(other, "D-2")).toContain(" · supersedes D-1");
 });
+
+test("2026-12-18-002 AC-19: the report prints the turns that ended unproven at the cap after the waits, and no such section with none", () => {
+  const paths = repoPaths(makeRepo(), testEnv());
+  const work = workWith(paths);
+  const evidence: Evidence = { ...emptyEvidence(), fingerprint: "f" };
+  expect(renderReport(work, evidence, DEFAULT_POLICY)).not.toContain(
+    "## Turns that ended unproven",
+  );
+  work.pauses = [{ at: "2026-12-18T09:00:00.000Z", reason: "gates have not run", kind: "user" }];
+  work.unprovenEnds = [{ at: "2026-12-18T10:00:00.000Z", reason: "gates have not run" }];
+  const report = renderReport(work, evidence, DEFAULT_POLICY);
+  expect(report).toContain(
+    "## Turns that ended unproven\n\n- at the cap of blocks (2026-12-18T10:00:00.000Z): gates have not run",
+  );
+  expect(report.indexOf("## Waits")).toBeLessThan(report.indexOf("## Turns that ended unproven"));
+});

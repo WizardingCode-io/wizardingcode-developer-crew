@@ -1133,10 +1133,14 @@ function safeText(value, max = SAFE_TEXT_MAX) {
 
 // packages/engine/src/runtimes.ts
 import {
+  closeSync,
+  constants,
   copyFileSync,
   existsSync as existsSync2,
+  fstatSync,
   lstatSync as lstatSync2,
   mkdirSync as mkdirSync3,
+  openSync,
   readdirSync as readdirSync2,
   readFileSync as readFileSync4,
   realpathSync as realpathSync2,
@@ -1216,6 +1220,8 @@ function frontMatterProblems(text) {
 }
 
 // packages/engine/src/runtimes/opencode-plugin.ts
+var TRACE_MAX = 1048576;
+var ERROR_MAX = 200;
 function opencodePlugin(root, timeouts) {
   const bounds = Object.fromEntries(Object.entries(timeouts).map(([event, seconds]) => [event, seconds * 1000]));
   return `// WizardingCode Developer Crew: the OpenCode 2 plugin the crew engine wrote (crew runtime install opencode).
@@ -1233,6 +1239,8 @@ const BOUNDS = ${JSON.stringify(bounds)};
 const EVENTS = [
   "session.created",
   "session.deleted",
+  "session.execution.started",
+  "session.step.started",
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
@@ -1245,8 +1253,8 @@ const CTX_WAIT_MS = 5000;
 const FORM_WAIT_MS = 10 * 60 * 1000;
 const FORM_POLL_MS = 2000;
 const FORM_READS = 5;
-const TRACE_MAX = 1048576;
-const ERROR_MAX = 200;
+const TRACE_MAX = ${TRACE_MAX};
+const ERROR_MAX = ${ERROR_MAX};
 const RESUBSCRIBE_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 30000;
 const DENIED = "Crew: denied";
@@ -1308,10 +1316,20 @@ const trace = (path, fields) => {
   try {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // A file past its size is kept once beside the new one, so the last failures stay readable.
+    let size = 0;
     try {
-      if (lstatSync(path).size > TRACE_MAX) renameSync(path, path + ".1");
+      size = lstatSync(path).size;
     } catch {
       // no file yet
+    }
+    // One that cannot be renamed is still written to until it is past twice its size, then not:
+    // a trace that rotates never gets there, so the check reads that size as a trace that stopped.
+    if (size > TRACE_MAX) {
+      try {
+        renameSync(path, path + ".1");
+      } catch {
+        if (size > 2 * TRACE_MAX) return;
+      }
     }
     const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
     const fd = openSync(path, flags, 0o600);
@@ -1421,8 +1439,8 @@ export default {
       try {
         return await within(Promise.resolve().then(make), ctxWait, name);
       } catch (error) {
-        // A refused form may quote the command in its error, and a command is never written here.
-        note({ kind: "failed", session, outcome: name, ...(name === "session.form.create" ? {} : { error: errorText(error) }) });
+        // A form's error may quote the command, and a command is never written here.
+        note({ kind: "failed", session, outcome: name, ...(name.startsWith("session.form.") ? {} : { error: errorText(error) }) });
         throw error;
       }
     };
@@ -1433,7 +1451,7 @@ export default {
     const recordOf = (parent, agent, at) => {
       const child = typeof parent === "string";
       if (at !== directory) return { kind: "other", child };
-      if (!child) return { kind: "top", started: false, starting: null, reopened: false, turn: 0, status: "", forms: new Set() };
+      if (!child) return { kind: "top", started: false, starting: null, source: null, prompted: false, reopened: false, turn: 0, status: "", forms: new Set() };
       return typeof agent === "string" && agent.startsWith(ROLE_PREFIX)
         ? { kind: "role", child, parent, agent, ended: false }
         : { kind: "other", child };
@@ -1478,7 +1496,9 @@ export default {
         settle(record.child ? "child" : "unclassified");
         return false;
       }
-      if (text.length > MAX_CALL) {
+      // The limit is on what the person reads: a code is six characters where its character was one.
+      const shown = drawn(text);
+      if (shown.length > MAX_CALL) {
         settle("too-long");
         throw new Error(TOO_LONG);
       }
@@ -1488,7 +1508,7 @@ export default {
           ctx.session.form.create({
             sessionID: id,
             title: FORM_TITLE,
-            fields: [{ key: "allow", type: "boolean", title: event.reason, description: drawn(text), required: true }],
+            fields: [{ key: "allow", type: "boolean", title: drawn(event.reason), description: shown, required: true }],
           }),
         );
       } catch {
@@ -1566,16 +1586,21 @@ export default {
     const put = (id, key, value) =>
       asked("session.instructions.entry.put", id, () => ctx.session.instructions.entry.put({ sessionID: id, key, value }));
     const start = async (id, record) => {
-      // A session that has answered before is one the plugin meets again (a server restart, a
-      // plugin installed later): a resume. A context that cannot be read is taken as one too,
-      // since a startup would reset the baseline of a session already at work.
-      let source = "resume";
-      try {
-        const messages = await contextFor(id);
-        if (Array.isArray(messages) && !messages.some((m) => isObject(m) && m.type === "assistant")) source = "startup";
-      } catch {
-        // traced by asked()
+      // A session that has answered or was compacted before is one the plugin meets again (a
+      // server restart, a plugin installed later or reloaded): a resume. A context that cannot be
+      // read is taken as one too, since a startup would reset the baseline of a session already at
+      // work. Decided once: a start that runs again is the start it was at the first prompt.
+      if (!record.source) {
+        record.source = "resume";
+        try {
+          const messages = await contextFor(id);
+          const met = (m) => isObject(m) && (m.type === "assistant" || m.type === "compaction");
+          if (Array.isArray(messages) && !messages.some(met)) record.source = "startup";
+        } catch {
+          // traced by asked()
+        }
       }
+      const source = record.source;
       const answer = await run("session-start", { session_id: id, cwd: directory, source });
       if (!answer) return; // run again at the next prompt
       record.started = true;
@@ -1591,6 +1616,7 @@ export default {
         const record = await known(id);
         if (record.kind !== "top") return;
         // A real prompt: a new turn, which no hold has reopened.
+        record.prompted = true;
         record.reopened = false;
         record.turn += 1;
         if (!record.started) {
@@ -1625,7 +1651,10 @@ export default {
       const answer = await run("stop", {
         session_id: id,
         cwd: directory,
-        stop_hook_active: record.reopened,
+        // An instance that saw no prompt of the session and reopened nothing cannot say whether
+        // this end continues a block (a reload in a turn): it sends no mark, and the engine's own
+        // count stands.
+        ...(record.prompted || record.reopened ? { stop_hook_active: record.reopened } : {}),
         last_assistant_message: last,
       });
       if (!answer) return;
@@ -1655,10 +1684,14 @@ export default {
         stop_hook_active: again,
       });
     };
-    const ended = async (id) => {
+    // A busy period the plugin saw start and that had no model step (a manual compaction) is no
+    // turn's end: nothing is judged. One whose start it did not see is judged.
+    const ended = async (id, period) => {
       const record = await known(id);
-      if (record.kind === "top") await hold(id, record);
-      if (record.kind === "role") await file(id, record);
+      if (record.kind === "role") return file(id, record);
+      if (record.kind !== "top") return;
+      if (period && !period.stepped) return note({ kind: "hold", session: id, outcome: "no-step" });
+      await hold(id, record);
     };
     const created = (event) => {
       const data = isObject(event.data) ? event.data : {};
@@ -1675,6 +1708,9 @@ export default {
     void (async () => {
       let wait = RESUBSCRIBE_MS;
       while (!controller.signal.aborted) {
+        // The busy periods this subscription saw start, by session: a period that spans a
+        // resubscription has no entry, since a step may have been missed.
+        const periods = new Map();
         try {
           for await (const event of ctx.event.subscribe({ types: EVENTS, signal: controller.signal })) {
             wait = RESUBSCRIBE_MS;
@@ -1685,14 +1721,26 @@ export default {
             if (event.type === "session.deleted") {
               sessions.delete(id);
               tails.delete(id);
+              periods.delete(id);
             }
             if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               const record = sessions.get(id);
               if (record && record.forms) for (const pending of record.forms) pending.over = true;
             }
+            if (event.type === "session.execution.started") periods.set(id, { stepped: false });
+            if (event.type === "session.step.started") {
+              const open = periods.get(id);
+              if (open) open.stepped = true;
+            }
+            // A terminal of any kind (succeeded, failed, interrupted) closes the period; only a
+            // succeeded one is a turn's end to judge.
+            if (!event.type.startsWith("session.execution.") || event.type === "session.execution.started") continue;
+            // Taken out here, when the end arrives: a prompt that starts the next period cannot change it.
+            const period = periods.get(id);
+            periods.delete(id);
             if (event.type !== "session.execution.succeeded") continue;
             // One session's ends in order, apart from the loop; a call that fails holds nothing.
-            const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id)).catch(() => {});
+            const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id, period)).catch(() => {});
             tails.set(id, tail);
           }
         } catch {
@@ -4185,16 +4233,28 @@ function eventResult(runtime, event) {
   }
 }
 var OPENCODE_2_ALONE = "this plugin is for OpenCode 2: it has no entry for OpenCode 1.x and was never run there";
-var TRACE_READ_MAX = 2 * 1048576;
-function lastTraceFailure(path, project) {
+var TRACE_READ_MAX = 2 * TRACE_MAX;
+function readTrace(path, project) {
   let text;
+  let fd = null;
   try {
-    const stat = lstatSync2(path);
-    if (!stat.isFile() || stat.size > TRACE_READ_MAX)
-      return null;
-    text = readFileSync4(path, "utf8");
-  } catch {
-    return null;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile())
+      return { kind: "unreadable", why: "not a regular file" };
+    if (stat.size > TRACE_READ_MAX)
+      return { kind: "unreadable", why: `over ${TRACE_READ_MAX} bytes` };
+    text = readFileSync4(fd, "utf8");
+  } catch (error) {
+    const code = error.code;
+    if (code === "ENOENT")
+      return { kind: "absent" };
+    if (code === "ELOOP")
+      return { kind: "unreadable", why: "not a regular file" };
+    return { kind: "unreadable", why: "cannot be read" };
+  } finally {
+    if (fd !== null)
+      closeSync(fd);
   }
   const root = project === null ? null : canonical(project);
   const lines = text.split(`
@@ -4217,9 +4277,22 @@ function lastTraceFailure(path, project) {
       if (real !== root && !real.startsWith(root + sep2))
         continue;
     }
-    return quotedText(line, 400);
+    return { kind: "read", line: quotedText(line, 2 * ERROR_MAX) };
   }
-  return null;
+  return { kind: "read", line: null };
+}
+function lastTraceFailure(path, project) {
+  const now = readTrace(path, project);
+  if (now.kind === "absent")
+    return "none";
+  if (now.kind === "unreadable")
+    return `unreadable (${now.why})`;
+  if (now.line !== null)
+    return now.line;
+  const kept = readTrace(`${path}.1`, project);
+  if (kept.kind === "unreadable")
+    return `none in trace.log; trace.log.1 unreadable (${kept.why})`;
+  return kept.kind === "read" && kept.line !== null ? kept.line : "none";
 }
 var NONE = { state: "missing", differ: 0 };
 function partText(part) {
@@ -4246,7 +4319,7 @@ function copyState(expected, actualDir, actual, extras = false) {
   return { state: differ ? "stale" : "ok", differ };
 }
 var shown = (text) => quotedText(text, 200);
-function checkRuntime(runtime, scope, dirs, fallbackRoot, env = process.env) {
+function checkRuntime(runtime, scope, dirs, fallbackRoot, env = process.env, options = {}) {
   const lines = runtime.name === "opencode" ? [OPENCODE_2_ALONE] : [];
   const problems = [];
   let configRefused;
@@ -4302,9 +4375,9 @@ function checkRuntime(runtime, scope, dirs, fallbackRoot, env = process.env) {
     lines.push(line);
   }
   const events = { state: failedEvents ? "stale" : "ok", differ: failedEvents };
-  if (runtime.name === "opencode") {
+  if (runtime.name === "opencode" && options.trace !== false) {
     const trace = opencodeTracePath(env);
-    lines.push(`trace: ${shown(trace)}`, `trace's last failure: ${lastTraceFailure(trace, foundScope === "project" ? dirs.project : null) ?? "none"}`);
+    lines.push(`trace: ${shown(trace)}`, `trace's last failure: ${lastTraceFailure(trace, foundScope === "project" ? dirs.project : null)}`);
   }
   let skill = { state: "ok", differ: 0 };
   let agents = { state: "ok", differ: 0 };
@@ -5537,7 +5610,7 @@ function refreshAdapters(paths, o) {
     root: o.root,
     notWritten: []
   };
-  const check = (runtime, root) => checkRuntime(runtime, "project", dirs, root);
+  const check = (runtime, root) => checkRuntime(runtime, "project", dirs, root, process.env, { trace: false });
   const record = () => {
     try {
       recordAdapterVersion(paths, o.root, o.version);
@@ -6371,10 +6444,10 @@ function queryRefusal(paths, id, query) {
 
 // packages/engine/src/e2e.ts
 import {
-  closeSync as closeSync5,
+  closeSync as closeSync6,
   existsSync as existsSync19,
   mkdirSync as mkdirSync9,
-  openSync as openSync5,
+  openSync as openSync6,
   readSync as readSync3,
   realpathSync as realpathSync5,
   statSync as statSync5,
@@ -6714,11 +6787,11 @@ import { join as join26 } from "node:path";
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
-  closeSync,
-  constants,
-  fstatSync,
+  closeSync as closeSync2,
+  constants as constants2,
+  fstatSync as fstatSync2,
   mkdirSync as mkdirSync4,
-  openSync,
+  openSync as openSync2,
   readSync,
   writeFileSync as writeFileSync3
 } from "node:fs";
@@ -6752,16 +6825,16 @@ function gaveNoResult(result) {
 }
 var TAIL_LINES = 40;
 var TAIL_WINDOW = 256 * 1024;
-var LOG_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND;
+var LOG_FLAGS = constants2.O_WRONLY | constants2.O_CREAT | constants2.O_TRUNC | constants2.O_APPEND;
 function tailOf(path) {
   let fd;
   try {
-    fd = openSync(path, "r");
+    fd = openSync2(path, "r");
   } catch {
     return [];
   }
   try {
-    const size = fstatSync(fd).size;
+    const size = fstatSync2(fd).size;
     const buffer = Buffer.alloc(Math.min(size, TAIL_WINDOW));
     let read = 0;
     while (read < buffer.length) {
@@ -6787,7 +6860,7 @@ function tailOf(path) {
   } catch {
     return [];
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 var KILL_GRACE_MS = 2000;
@@ -6884,21 +6957,21 @@ function shellRefusal(words) {
 function runCommand(command, options) {
   const spawnChild = options.spawn ?? spawn;
   mkdirSync4(dirname6(options.logPath), { recursive: true });
-  const out = openSync(options.logPath, LOG_FLAGS);
+  const out = openSync2(options.logPath, LOG_FLAGS);
   let err = out;
   if (options.stderrLogPath) {
     try {
       mkdirSync4(dirname6(options.stderrLogPath), { recursive: true });
-      err = openSync(options.stderrLogPath, LOG_FLAGS);
+      err = openSync2(options.stderrLogPath, LOG_FLAGS);
     } catch (error) {
-      closeSync(out);
+      closeSync2(out);
       throw error;
     }
   }
   const release = () => {
-    closeSync(out);
+    closeSync2(out);
     if (err !== out)
-      closeSync(err);
+      closeSync2(err);
   };
   const note = eventsWriter(options);
   note(`start ${new Date().toISOString()} ${JSON.stringify(command)}`);
@@ -6996,10 +7069,10 @@ function shellWord(path) {
 
 // packages/engine/src/ui.ts
 import {
-  closeSync as closeSync2,
+  closeSync as closeSync3,
   existsSync as existsSync11,
   lstatSync as lstatSync5,
-  openSync as openSync2,
+  openSync as openSync3,
   readdirSync as readdirSync10,
   readFileSync as readFileSync8,
   readSync as readSync2,
@@ -9508,6 +9581,16 @@ function noteRuntime(paths, id, runtime) {
     return true;
   }, { what: "work folder" });
 }
+var UNPROVEN_ENDS_KEPT = 50;
+function noteUnprovenEnd(paths, id, end) {
+  withLock(workDir(paths, id), () => {
+    const { work, tampered } = loadWork(paths, id);
+    if (!work || tampered)
+      return;
+    work.unprovenEnds = [...work.unprovenEnds ?? [], end].slice(-UNPROVEN_ENDS_KEPT);
+    saveWork(paths, work);
+  }, { what: "work folder" });
+}
 function activeWork(paths) {
   const id = loadState(paths).active;
   if (!id || !existsSync9(workJson(paths, id)))
@@ -10539,13 +10622,13 @@ var DARK_FILES_MAX = 400;
 var DARK_BYTES_MAX = 256 * 1024;
 var DARK = /prefers-color-scheme:\s*dark|\.dark(?![\w-])|data-theme=["']dark["']/;
 function readHead(path, max) {
-  const fd = openSync2(path, "r");
+  const fd = openSync3(path, "r");
   try {
     const buffer = Buffer.alloc(max);
     const read = readSync2(fd, buffer, 0, max, 0);
     return buffer.subarray(0, read).toString("utf8");
   } finally {
-    closeSync2(fd);
+    closeSync3(fd);
   }
 }
 function darkScheme(root, profile) {
@@ -11779,17 +11862,17 @@ function writeAudit(paths, id, record) {
 
 // packages/engine/src/environment.ts
 import { spawn as spawn3 } from "node:child_process";
-import { closeSync as closeSync4, mkdirSync as mkdirSync7, openSync as openSync4, unlinkSync as unlinkSync4 } from "node:fs";
+import { closeSync as closeSync5, mkdirSync as mkdirSync7, openSync as openSync5, unlinkSync as unlinkSync4 } from "node:fs";
 import { dirname as dirname9, join as join43 } from "node:path";
 
 // packages/engine/src/open.ts
 import { execFileSync as execFileSync5, spawn as spawn2 } from "node:child_process";
-import { closeSync as closeSync3, mkdirSync as mkdirSync6, openSync as openSync3 } from "node:fs";
+import { closeSync as closeSync4, mkdirSync as mkdirSync6, openSync as openSync4 } from "node:fs";
 import { dirname as dirname8, join as join42 } from "node:path";
 
 // packages/engine/src/mail.ts
 import { createHash as createHash5 } from "node:crypto";
-import { accessSync, constants as constants2, existsSync as existsSync14 } from "node:fs";
+import { accessSync, constants as constants3, existsSync as existsSync14 } from "node:fs";
 import { basename as basename7, isAbsolute as isAbsolute4, join as join28, resolve as resolve6 } from "node:path";
 
 // packages/engine/src/mail-status.ts
@@ -12186,7 +12269,7 @@ var MAILBOX_LOCK = "mailbox";
 function readBoxHeld(dir, which) {
   const file = boxFile(dir, which);
   if (existsSync14(file))
-    accessSync(file, constants2.R_OK);
+    accessSync(file, constants3.R_OK);
   const read = readProtectedJsonAt(boxFile(dir, "integrity"), file);
   const box = read.data && Array.isArray(read.data.messages) ? read.data : { version: 1, messages: [] };
   return { box, tampered: read.tampered };
@@ -14959,7 +15042,7 @@ function openSession(ctx, request, notes = []) {
   let fd;
   try {
     mkdirSync6(dirname8(request.log), { recursive: true });
-    fd = openSync3(request.log, "a");
+    fd = openSync4(request.log, "a");
   } catch (error) {
     return undone(`could not open the log ${request.log}: ${error.message}`);
   }
@@ -14979,10 +15062,10 @@ function openSession(ctx, request, notes = []) {
     child.on("error", () => {});
     child.unref();
   } catch (error) {
-    closeSync3(fd);
+    closeSync4(fd);
     return undone(`could not start ${claudeBinary(ctx.env)}: ${error.message}`);
   }
-  closeSync3(fd);
+  closeSync4(fd);
   if (child.pid === undefined)
     return undone("the session did not start (no pid)");
   const opened = {
@@ -15352,7 +15435,7 @@ async function startEnvironment(paths, environment, sleep = (ms) => new Promise(
   }
   const log = envLog(paths, `start-${stamp()}.txt`);
   mkdirSync7(dirname9(log), { recursive: true });
-  const fd = openSync4(log, "a");
+  const fd = openSync5(log, "a");
   let pid;
   try {
     const held = heldCommand(environment.start.command);
@@ -15368,7 +15451,7 @@ async function startEnvironment(paths, environment, sleep = (ms) => new Promise(
     child.unref();
     pid = child.pid;
   } finally {
-    closeSync4(fd);
+    closeSync5(fd);
   }
   if (pid === undefined)
     return { refused: `the environment did not start (${environment.start.command})` };
@@ -15772,13 +15855,13 @@ function readSince(file, from) {
   const length = size - start;
   if (length <= 0)
     return "";
-  const fd = openSync5(file, "r");
+  const fd = openSync6(file, "r");
   try {
     const buffer = Buffer.alloc(length);
     readSync3(fd, buffer, 0, length, start);
     return buffer.toString("utf8");
   } finally {
-    closeSync5(fd);
+    closeSync6(fd);
   }
 }
 async function readLogs(paths, work, logs, logsFile, log) {
@@ -16164,7 +16247,7 @@ import { join as join60 } from "node:path";
 
 // packages/engine/src/gates.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { accessSync as accessSync2, constants as constants3, mkdirSync as mkdirSync12, rmSync as rmSync13 } from "node:fs";
+import { accessSync as accessSync2, constants as constants4, mkdirSync as mkdirSync12, rmSync as rmSync13 } from "node:fs";
 import { basename as basename9, delimiter as delimiter2, join as join59 } from "node:path";
 
 // packages/engine/src/advisory-db.ts
@@ -16404,9 +16487,9 @@ function auditState(paths, work) {
 
 // packages/engine/src/design-detect.ts
 import {
-  closeSync as closeSync6,
+  closeSync as closeSync7,
   mkdtempSync,
-  openSync as openSync6,
+  openSync as openSync7,
   readSync as readSync4,
   realpathSync as realpathSync7,
   rmSync as rmSync8,
@@ -16508,14 +16591,14 @@ function readOutput(log) {
   const buffer = Buffer.alloc(size);
   let fd = null;
   try {
-    fd = openSync6(log, "r");
+    fd = openSync7(log, "r");
     const read = readSync4(fd, buffer, 0, size, 0);
     return { text: buffer.subarray(0, read).toString("utf8") };
   } catch {
     return { reason: "the detector's output could not be read" };
   } finally {
     if (fd !== null)
-      closeSync6(fd);
+      closeSync7(fd);
   }
 }
 function findingsOf(text, passed) {
@@ -18580,7 +18663,7 @@ function onPath2(binary, env) {
       continue;
     for (const extension of extensions) {
       try {
-        accessSync2(join59(dir, binary + extension), constants3.X_OK);
+        accessSync2(join59(dir, binary + extension), constants4.X_OK);
         return true;
       } catch {}
     }
@@ -21278,6 +21361,11 @@ function renderReport(work, evidence, policy, options = {}) {
     lines.push("", "## Waits", "");
     for (const p of pauses)
       lines.push(`- ${waitedFor(p.kind)} (${p.at}), not proven: ${p.reason}`);
+  }
+  if (work.unprovenEnds?.length) {
+    lines.push("", "## Turns that ended unproven", "");
+    for (const e of work.unprovenEnds)
+      lines.push(`- at the cap of blocks (${e.at}): ${e.reason}`);
   }
   if (ledger?.objections.length) {
     lines.push("", "## Objections", "");
@@ -28086,6 +28174,11 @@ function onStop(ctx, payload = {}) {
     }, reason);
   }
   if (session.stopBlocks >= MAX_STOP_BLOCKS) {
+    if (work && !active?.tampered) {
+      try {
+        noteUnprovenEnd(ctx.paths, work.id, { at: nowIso(), reason: missing[0] ?? "not proven" });
+      } catch {}
+    }
     return done({
       systemMessage: `Crew: not proven after ${MAX_STOP_BLOCKS} attempts. ${missing.join("; ")}.${mailNote()}`
     });
@@ -28623,7 +28716,7 @@ function writeJourneyReport(userDir, id, text) {
 
 // packages/engine/src/journey-real.ts
 import { spawn as spawn5, spawnSync as spawnSync3 } from "node:child_process";
-import { closeSync as closeSync7, mkdirSync as mkdirSync16, openSync as openSync7, rmSync as rmSync15, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync8, mkdirSync as mkdirSync16, openSync as openSync8, rmSync as rmSync15, writeFileSync as writeFileSync8 } from "node:fs";
 import { dirname as dirname15 } from "node:path";
 function realJourneyDeps(processEnv) {
   const home = processEnv.HOME ?? "";
@@ -28640,7 +28733,7 @@ function realJourneyDeps(processEnv) {
     baseEnv: processEnv,
     spawn: (args, options) => {
       mkdirSync16(dirname15(options.log), { recursive: true });
-      const fd = openSync7(options.log, "a");
+      const fd = openSync8(options.log, "a");
       try {
         const child = spawn5(claudeBinary(processEnv), args, {
           cwd: options.cwd,
@@ -28654,7 +28747,7 @@ function realJourneyDeps(processEnv) {
           return { failed: "the session did not start (no pid)" };
         return { pid: child.pid, processStart: processStart(child.pid) };
       } finally {
-        closeSync7(fd);
+        closeSync8(fd);
       }
     },
     isSession: (pid, start) => !processGone(pid) && (!start || processStart(pid) === start),

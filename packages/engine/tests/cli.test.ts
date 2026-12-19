@@ -15434,3 +15434,84 @@ test("2026-12-17-003 AC-43: crew runtime check opencode prints the trace's path 
   const out = (await c.run("runtime", "check", "opencode")).out.split("\n");
   expect(out).toContain(`trace's last failure: ${line(root, "stop")}`);
 });
+
+// Item 2026-12-18-002: repairs of the hold at a turn's end.
+const changedUnproven = async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const env = testEnv();
+  const c = io(root, env);
+  const id = (
+    await c.json(
+      "start",
+      "Fix the cart total",
+      "--answers",
+      JSON.stringify({ ...JSON.parse(answers), work_type: "chore", scope: 0 }),
+      "--criterion",
+      "x",
+    )
+  ).data.id as string;
+  const hook = async (stdin: unknown, event: string) => {
+    const r = await io(root, env, JSON.stringify(stdin)).run(
+      "hook",
+      event,
+      "--runtime",
+      "opencode",
+    );
+    expect(r.code, event).toBe(0);
+    return JSON.parse(r.out) as Record<string, unknown>;
+  };
+  const session = { session_id: "oc1", cwd: root };
+  await hook({ ...session, source: "startup" }, "session-start");
+  write(root, "src/a.ts", "changed");
+  const stop = (active?: boolean) =>
+    hook(
+      {
+        ...session,
+        ...(active === undefined ? {} : { stop_hook_active: active }),
+        last_assistant_message: "done",
+      },
+      "stop",
+    );
+  return { root, env, c, id, stop };
+};
+
+test("2026-12-18-002 AC-17: an OpenCode stop with no stop_hook_active, as a new plugin instance sends it, leaves the count of blocks where it was", async () => {
+  const { root, env, stop } = await changedUnproven();
+  expect(await stop(false)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toMatchObject({ decision: "block" });
+  // The plugin was reloaded: the new instance saw no prompt of the session.
+  expect(await stop()).toMatchObject({ decision: "block" });
+  expect(loadState(repoPaths(root, env)).sessions.oc1?.stopBlocks).toBe(3);
+  expect(await stop(true)).toEqual({});
+});
+
+test("2026-12-18-002 AC-25: crew runtime check opencode prints the failure line the kept file trace.log.1 holds when trace.log holds none", async () => {
+  const root = makeRepo();
+  const env = testEnv();
+  const c = io(root, env);
+  expect((await c.run("runtime", "install", "opencode")).code).toBe(0);
+  const trace = join(String(env.WIZARDINGCODE_HOME), "crew-opencode", "trace.log");
+  mkdirSync(dirname(trace), { recursive: true });
+  const line = (kind: string) =>
+    JSON.stringify({ time: "2026-12-18T00:00:00.000Z", kind, directory: root, outcome: "stop" });
+  writeFileSync(trace, `${line("hold")}\n`);
+  writeFileSync(`${trace}.1`, `${line("failed")}\n`);
+  const out = (await c.run("runtime", "check", "opencode")).out.split("\n");
+  expect(out).toContain(`trace's last failure: ${line("failed")}`);
+});
+
+test("2026-12-18-002 AC-19: four OpenCode stops on a changed unproven item, then crew evidence prints the turn that ended unproven at the cap", async () => {
+  const { c, id, stop } = await changedUnproven();
+  expect(await stop(false)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toMatchObject({ decision: "block" });
+  expect(await stop(true)).toEqual({});
+  const report = await c.run("evidence", id);
+  expect(report.out).toContain("## Turns that ended unproven");
+  expect(report.out).toMatch(
+    /- at the cap of blocks \(\d{4}-\d\d-\d\dT[^)]+\): gates have not run/,
+  );
+});

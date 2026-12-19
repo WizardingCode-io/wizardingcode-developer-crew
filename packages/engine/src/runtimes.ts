@@ -1,8 +1,12 @@
 import {
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -19,7 +23,7 @@ import { sha256 as hashOf, writeText } from "./fs.ts";
 import type { HookPayload, HookResponse } from "./hooks/types.ts";
 import { canonical, opencodeTracePath } from "./paths.ts";
 import { quotedText } from "./quote.ts";
-import { opencodePlugin } from "./runtimes/opencode-plugin.ts";
+import { ERROR_MAX, opencodePlugin, TRACE_MAX } from "./runtimes/opencode-plugin.ts";
 import { ROLE_NAMES } from "./team.ts";
 
 /**
@@ -761,8 +765,8 @@ function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayloa
       stop_hook_active: stopActive(raw),
     });
   // The plugin sends the source at a session's first prompt (item 2026-12-17-003): a startup for
-  // a session with no assistant message yet, a resume otherwise, so a server restart resets no
-  // baseline of a session at work.
+  // a session with no assistant message and no compaction message yet, a resume otherwise, so a
+  // server restart resets no baseline of a session at work.
   if (event === "session-start") return compact({ ...base, source: str(raw.source) });
   if (event === "stop")
     return compact({
@@ -1735,18 +1739,34 @@ function eventResult(runtime: Runtime, event: EngineEvent): string {
 /** What the install and the check say of the OpenCode plugin (item 2026-12-17-003, D-4). */
 export const OPENCODE_2_ALONE =
   "this plugin is for OpenCode 2: it has no entry for OpenCode 1.x and was never run there";
-/** Twice the size at which the plugin starts a new trace file. */
-const TRACE_READ_MAX = 2 * 1048576;
-/** The last `failed` line of the plugin's trace whose directory is the project or under it (any directory with no project); null with none or no readable file. */
-function lastTraceFailure(path: string, project: string | null): string | null {
+/** Twice the size at which the plugin starts a new trace file: only a trace that could not be renamed grows past it. */
+const TRACE_READ_MAX = 2 * TRACE_MAX;
+type TraceRead =
+  | { kind: "absent" }
+  | { kind: "unreadable"; why: string }
+  | { kind: "read"; line: string | null };
+/** One trace file: its last `failed` line whose directory is the project or under it (any directory with no project). */
+function readTrace(path: string, project: string | null): TraceRead {
   let text: string;
+  let fd: number | null = null;
   try {
-    // A session's shell can write this path: only a regular file of the trace's own size is read.
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.size > TRACE_READ_MAX) return null;
-    text = readFileSync(path, "utf8");
-  } catch {
-    return null;
+    // A session's shell can write this path: the file is opened with no link followed and
+    // without waiting on a pipe, and only a regular file of the trace's own size is read, through
+    // the descriptor that was checked.
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return { kind: "unreadable", why: "not a regular file" };
+    if (stat.size > TRACE_READ_MAX)
+      return { kind: "unreadable", why: `over ${TRACE_READ_MAX} bytes` };
+    text = readFileSync(fd, "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { kind: "absent" };
+    // A link at the path: O_NOFOLLOW refuses it.
+    if (code === "ELOOP") return { kind: "unreadable", why: "not a regular file" };
+    return { kind: "unreadable", why: "cannot be read" };
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
   const root = project === null ? null : canonical(project);
   const lines = text.split("\n");
@@ -1765,10 +1785,24 @@ function lastTraceFailure(path: string, project: string | null): string | null {
       const real = canonical(at);
       if (real !== root && !real.startsWith(root + sep)) continue;
     }
-    // A line is the error cut at 200 characters and its fields: 400 holds it whole.
-    return quotedText(line, 400);
+    // A line is the error cut at the plugin's limit and its fields: twice the limit holds it whole.
+    return { kind: "read", line: quotedText(line, 2 * ERROR_MAX) };
   }
-  return null;
+  return { kind: "read", line: null };
+}
+/**
+ * What the check prints as the trace's last failure (item 2026-12-18-002): the line of `trace.log`,
+ * else the line of the file the plugin kept once beside it; a file that cannot be read is said,
+ * never printed as none.
+ */
+function lastTraceFailure(path: string, project: string | null): string {
+  const now = readTrace(path, project);
+  if (now.kind === "absent") return "none";
+  if (now.kind === "unreadable") return `unreadable (${now.why})`;
+  if (now.line !== null) return now.line;
+  const kept = readTrace(`${path}.1`, project);
+  if (kept.kind === "unreadable") return `none in trace.log; trace.log.1 unreadable (${kept.why})`;
+  return kept.kind === "read" && kept.line !== null ? kept.line : "none";
 }
 /** One part of a check as data: ok, stale with how many files (or events) differ, or missing with how many were expected. */
 export type PartState = { state: "ok" | "stale" | "missing"; differ: number };
@@ -1824,6 +1858,7 @@ export function checkRuntime(
   dirs: InstallDirs,
   fallbackRoot: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: { trace?: boolean } = {},
 ): {
   lines: string[];
   ok: boolean;
@@ -1904,11 +1939,12 @@ export function checkRuntime(
   const events: PartState = { state: failedEvents ? "stale" : "ok", differ: failedEvents };
   // The plugin's trace (item 2026-12-17-003): where it is and its last failure for this project.
   // Information, never a problem: a past failure does not make the installation stale.
-  if (runtime.name === "opencode") {
+  // The adapters' refresh reads the problems alone and asks for no trace (item 2026-12-18-002).
+  if (runtime.name === "opencode" && options.trace !== false) {
     const trace = opencodeTracePath(env);
     lines.push(
       `trace: ${shown(trace)}`,
-      `trace's last failure: ${lastTraceFailure(trace, foundScope === "project" ? dirs.project : null) ?? "none"}`,
+      `trace's last failure: ${lastTraceFailure(trace, foundScope === "project" ? dirs.project : null)}`,
     );
   }
   let skill: PartState = { state: "ok", differ: 0 };

@@ -42,6 +42,7 @@ import type {
   Skip,
   Source,
   Stack,
+  UnprovenEnd,
   ValidatorRule,
   WorkItem,
   WorkKind,
@@ -339,6 +340,29 @@ export function noteRuntime(paths: CrewPaths, id: string, runtime: string): bool
       work.runtimes = [...(work.runtimes ?? []), runtime];
       saveWork(paths, work);
       return true;
+    },
+    { what: "work folder" },
+  );
+}
+
+/** The records of turns ended unproven at the cap that an item keeps (item 2026-12-18-002). */
+const UNPROVEN_ENDS_KEPT = 50;
+
+/**
+ * A turn the Stop rule let end unproven at its cap of blocks, appended to the item as it is on
+ * disk (item 2026-12-18-002): under the work folder's lock, on a copy read again there, so a field
+ * another writer saved after the Stop's read is kept. No item or a hand-edited one writes nothing;
+ * the last fifty are kept. A busy lock throws `LockBusy`; the Stop passes over that and any
+ * other error of the write.
+ */
+export function noteUnprovenEnd(paths: CrewPaths, id: string, end: UnprovenEnd): void {
+  withLock(
+    workDir(paths, id),
+    () => {
+      const { work, tampered } = loadWork(paths, id);
+      if (!work || tampered) return;
+      work.unprovenEnds = [...(work.unprovenEnds ?? []), end].slice(-UNPROVEN_ENDS_KEPT);
+      saveWork(paths, work);
     },
     { what: "work folder" },
   );

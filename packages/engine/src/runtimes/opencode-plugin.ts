@@ -1,29 +1,47 @@
+/** The size past which the plugin keeps its trace once as `trace.log.1` and starts a new one; the check reads up to twice it. */
+export const TRACE_MAX = 1048576;
+/** The characters of an error the plugin's trace keeps; the check prints a line of up to twice it. */
+export const ERROR_MAX = 200;
+
 /**
  * The JavaScript module `crew runtime install opencode` writes under `.opencode/plugins/` (SP6 Task 4
  * AC-4; ADR 0011 and its note of 2026-12-17). It is for OpenCode 2 alone: one default export with an
  * `id` and a `setup(ctx)`, and no entry for OpenCode 1.x, where it was never run (item
  * 2026-12-17-003, D-4). OpenCode 2 has no stdout contract and injects no shell, so the plugin runs
  * each of the engine's hooks as a child `node` with the payload on stdin, killed at the event's
- * bound, which the generator writes from the engine's own table. It holds no rule of its own: it
- * carries the engine's answers to the runtime's hooks.
+ * bound, which the generator writes from the engine's own table. It holds no rule on what a
+ * session may do: it carries the engine's answers to the runtime's hooks, and decides alone only
+ * the two things about its runtime named below.
  *
  * - The tool hooks (`execute.before`, `execute.after` on `ctx.tool`) run for every session. A deny
  *   throws the engine's reason. An ask is a form the person answers in the client, read by
  *   `form.get`; anything but an answered yes throws the reason.
  * - The session's `prompt` hook, awaited by OpenCode, runs `session-start` at a top-level
- *   session's first prompt (a startup for a session with no assistant message yet, so the engine
- *   takes its baseline; a resume otherwise, so a session the engine knows keeps the one it has)
- *   and `prompt` at each, and puts their context as two instruction entries.
+ *   session's first prompt (a startup for a session whose context holds no assistant message and
+ *   no compaction message, so the engine takes its baseline; a resume otherwise, so a session the
+ *   engine knows keeps the one it has; decided once, so a start that failed runs again as the one
+ *   it was) and `prompt` at each, and puts their context as two instruction entries.
  * - The stream (`ctx.event.subscribe`, subscribed again when it ends) gives a session's end. A
  *   top-level session's end runs `stop`, and a block reopens the turn with a synthetic message that
  *   carries the reason. The end of a child whose agent is `crew-<role>` runs `subagent-stop` with
  *   the parent's id as the session and the child's as the agent (item 2026-12-17-004); a child ends
  *   once per round of work, so every end after the first is marked `stop_hook_active`.
+ * - The continuation mark of a top-level end is `stop_hook_active`: false at the first end after a
+ *   real prompt, true after this instance's own block, and absent while the instance has seen no
+ *   prompt of the session (after a reload), so the engine's durable count of blocks stands.
+ *
+ * It decides two things alone, both about its runtime and neither a rule: where a form cannot be
+ * shown (a child session, a call too long once drawn), and which busy period is a turn's end. A
+ * period it saw start and that had no model step (a manual compaction) is none, as OpenCode's own
+ * notifier reads it; a period whose start this subscription did not see is judged.
  *
  * Every call on `ctx.session` is given up after five seconds, a hook that cannot run holds nothing
- * (the engine fails open), and each hold, form and failure is one line of a trace under the
- * WizardingCode home. The shapes of OpenCode's calls were seen on 2.6.1 (the item's probes). The
- * last parameters of `setup` are the tests' alone: a stubbed runner, a root, and the seams.
+ * (the engine fails open), and the trace under the WizardingCode home holds one line per start,
+ * hold, form, failure and resubscription (kinds `start`, `hold`, `form`, `failed`,
+ * `resubscribed`); it is kept once past its size, and while that cannot be done it is written
+ * until it is past twice its size, then not. The shapes of OpenCode's calls were seen on 2.6.1
+ * (the item's probes). The last parameters of `setup` are the tests' alone: a stubbed runner, a
+ * root, and the seams.
  */
 export function opencodePlugin(root: string, timeouts: Record<string, number>): string {
   const bounds = Object.fromEntries(
@@ -44,6 +62,8 @@ const BOUNDS = ${JSON.stringify(bounds)};
 const EVENTS = [
   "session.created",
   "session.deleted",
+  "session.execution.started",
+  "session.step.started",
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
@@ -56,8 +76,8 @@ const CTX_WAIT_MS = 5000;
 const FORM_WAIT_MS = 10 * 60 * 1000;
 const FORM_POLL_MS = 2000;
 const FORM_READS = 5;
-const TRACE_MAX = 1048576;
-const ERROR_MAX = 200;
+const TRACE_MAX = ${TRACE_MAX};
+const ERROR_MAX = ${ERROR_MAX};
 const RESUBSCRIBE_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 30000;
 const DENIED = "Crew: denied";
@@ -119,10 +139,20 @@ const trace = (path, fields) => {
   try {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // A file past its size is kept once beside the new one, so the last failures stay readable.
+    let size = 0;
     try {
-      if (lstatSync(path).size > TRACE_MAX) renameSync(path, path + ".1");
+      size = lstatSync(path).size;
     } catch {
       // no file yet
+    }
+    // One that cannot be renamed is still written to until it is past twice its size, then not:
+    // a trace that rotates never gets there, so the check reads that size as a trace that stopped.
+    if (size > TRACE_MAX) {
+      try {
+        renameSync(path, path + ".1");
+      } catch {
+        if (size > 2 * TRACE_MAX) return;
+      }
     }
     const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
     const fd = openSync(path, flags, 0o600);
@@ -232,8 +262,8 @@ export default {
       try {
         return await within(Promise.resolve().then(make), ctxWait, name);
       } catch (error) {
-        // A refused form may quote the command in its error, and a command is never written here.
-        note({ kind: "failed", session, outcome: name, ...(name === "session.form.create" ? {} : { error: errorText(error) }) });
+        // A form's error may quote the command, and a command is never written here.
+        note({ kind: "failed", session, outcome: name, ...(name.startsWith("session.form.") ? {} : { error: errorText(error) }) });
         throw error;
       }
     };
@@ -244,7 +274,7 @@ export default {
     const recordOf = (parent, agent, at) => {
       const child = typeof parent === "string";
       if (at !== directory) return { kind: "other", child };
-      if (!child) return { kind: "top", started: false, starting: null, reopened: false, turn: 0, status: "", forms: new Set() };
+      if (!child) return { kind: "top", started: false, starting: null, source: null, prompted: false, reopened: false, turn: 0, status: "", forms: new Set() };
       return typeof agent === "string" && agent.startsWith(ROLE_PREFIX)
         ? { kind: "role", child, parent, agent, ended: false }
         : { kind: "other", child };
@@ -289,7 +319,9 @@ export default {
         settle(record.child ? "child" : "unclassified");
         return false;
       }
-      if (text.length > MAX_CALL) {
+      // The limit is on what the person reads: a code is six characters where its character was one.
+      const shown = drawn(text);
+      if (shown.length > MAX_CALL) {
         settle("too-long");
         throw new Error(TOO_LONG);
       }
@@ -299,7 +331,7 @@ export default {
           ctx.session.form.create({
             sessionID: id,
             title: FORM_TITLE,
-            fields: [{ key: "allow", type: "boolean", title: event.reason, description: drawn(text), required: true }],
+            fields: [{ key: "allow", type: "boolean", title: drawn(event.reason), description: shown, required: true }],
           }),
         );
       } catch {
@@ -377,16 +409,21 @@ export default {
     const put = (id, key, value) =>
       asked("session.instructions.entry.put", id, () => ctx.session.instructions.entry.put({ sessionID: id, key, value }));
     const start = async (id, record) => {
-      // A session that has answered before is one the plugin meets again (a server restart, a
-      // plugin installed later): a resume. A context that cannot be read is taken as one too,
-      // since a startup would reset the baseline of a session already at work.
-      let source = "resume";
-      try {
-        const messages = await contextFor(id);
-        if (Array.isArray(messages) && !messages.some((m) => isObject(m) && m.type === "assistant")) source = "startup";
-      } catch {
-        // traced by asked()
+      // A session that has answered or was compacted before is one the plugin meets again (a
+      // server restart, a plugin installed later or reloaded): a resume. A context that cannot be
+      // read is taken as one too, since a startup would reset the baseline of a session already at
+      // work. Decided once: a start that runs again is the start it was at the first prompt.
+      if (!record.source) {
+        record.source = "resume";
+        try {
+          const messages = await contextFor(id);
+          const met = (m) => isObject(m) && (m.type === "assistant" || m.type === "compaction");
+          if (Array.isArray(messages) && !messages.some(met)) record.source = "startup";
+        } catch {
+          // traced by asked()
+        }
       }
+      const source = record.source;
       const answer = await run("session-start", { session_id: id, cwd: directory, source });
       if (!answer) return; // run again at the next prompt
       record.started = true;
@@ -402,6 +439,7 @@ export default {
         const record = await known(id);
         if (record.kind !== "top") return;
         // A real prompt: a new turn, which no hold has reopened.
+        record.prompted = true;
         record.reopened = false;
         record.turn += 1;
         if (!record.started) {
@@ -436,7 +474,10 @@ export default {
       const answer = await run("stop", {
         session_id: id,
         cwd: directory,
-        stop_hook_active: record.reopened,
+        // An instance that saw no prompt of the session and reopened nothing cannot say whether
+        // this end continues a block (a reload in a turn): it sends no mark, and the engine's own
+        // count stands.
+        ...(record.prompted || record.reopened ? { stop_hook_active: record.reopened } : {}),
         last_assistant_message: last,
       });
       if (!answer) return;
@@ -466,10 +507,14 @@ export default {
         stop_hook_active: again,
       });
     };
-    const ended = async (id) => {
+    // A busy period the plugin saw start and that had no model step (a manual compaction) is no
+    // turn's end: nothing is judged. One whose start it did not see is judged.
+    const ended = async (id, period) => {
       const record = await known(id);
-      if (record.kind === "top") await hold(id, record);
-      if (record.kind === "role") await file(id, record);
+      if (record.kind === "role") return file(id, record);
+      if (record.kind !== "top") return;
+      if (period && !period.stepped) return note({ kind: "hold", session: id, outcome: "no-step" });
+      await hold(id, record);
     };
     const created = (event) => {
       const data = isObject(event.data) ? event.data : {};
@@ -486,6 +531,9 @@ export default {
     void (async () => {
       let wait = RESUBSCRIBE_MS;
       while (!controller.signal.aborted) {
+        // The busy periods this subscription saw start, by session: a period that spans a
+        // resubscription has no entry, since a step may have been missed.
+        const periods = new Map();
         try {
           for await (const event of ctx.event.subscribe({ types: EVENTS, signal: controller.signal })) {
             wait = RESUBSCRIBE_MS;
@@ -496,14 +544,26 @@ export default {
             if (event.type === "session.deleted") {
               sessions.delete(id);
               tails.delete(id);
+              periods.delete(id);
             }
             if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               const record = sessions.get(id);
               if (record && record.forms) for (const pending of record.forms) pending.over = true;
             }
+            if (event.type === "session.execution.started") periods.set(id, { stepped: false });
+            if (event.type === "session.step.started") {
+              const open = periods.get(id);
+              if (open) open.stepped = true;
+            }
+            // A terminal of any kind (succeeded, failed, interrupted) closes the period; only a
+            // succeeded one is a turn's end to judge.
+            if (!event.type.startsWith("session.execution.") || event.type === "session.execution.started") continue;
+            // Taken out here, when the end arrives: a prompt that starts the next period cannot change it.
+            const period = periods.get(id);
+            periods.delete(id);
             if (event.type !== "session.execution.succeeded") continue;
             // One session's ends in order, apart from the loop; a call that fails holds nothing.
-            const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id)).catch(() => {});
+            const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id, period)).catch(() => {});
             tails.set(id, tail);
           }
         } catch {

@@ -1083,6 +1083,12 @@ export function renderReport(
     lines.push("", "## Waits", "");
     for (const p of pauses) lines.push(`- ${waitedFor(p.kind)} (${p.at}), not proven: ${p.reason}`);
   }
+  // The turns the Stop rule let end unproven at its cap of blocks (item 2026-12-18-002): no wait,
+  // since nobody was asked; the session went on with the work not proven.
+  if (work.unprovenEnds?.length) {
+    lines.push("", "## Turns that ended unproven", "");
+    for (const e of work.unprovenEnds) lines.push(`- at the cap of blocks (${e.at}): ${e.reason}`);
+  }
   if (ledger?.objections.length) {
     lines.push("", "## Objections", "");
     for (const o of ledger.objections) {

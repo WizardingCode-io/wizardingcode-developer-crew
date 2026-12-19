@@ -7,7 +7,7 @@ import { releasePermit, runPermit } from "../running.ts";
 import { loadState, sessionState, updateSession } from "../state.ts";
 import { takeReplies } from "../tasks.ts";
 import { rolesOut, rolesOutText } from "../witness.ts";
-import { activeWork, noItemTurnEnds, saveWork, waitingPhrase } from "../work.ts";
+import { activeWork, noItemTurnEnds, noteUnprovenEnd, saveWork, waitingPhrase } from "../work.ts";
 import { mailQuietly, refreshMail, sweepLines } from "./context.ts";
 import { takeNotices } from "./notices.ts";
 // The guard's rule for who watches, read where it is defined: exported and not moved, so the
@@ -214,6 +214,17 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
     );
   }
   if (session.stopBlocks >= MAX_STOP_BLOCKS) {
+    // The turn ends unproven with nobody asked: the item says so (item 2026-12-18-002). The
+    // fallback is the type's guard, since an unproven verdict always names a reason. The record is
+    // information: any error of its write (a busy lock, a failed save) is passed over on purpose,
+    // as hooks fail open, and the Stop answers as it would have.
+    if (work && !active?.tampered) {
+      try {
+        noteUnprovenEnd(ctx.paths, work.id, { at: nowIso(), reason: missing[0] ?? "not proven" });
+      } catch {
+        // the record is information; the answer stands without it
+      }
+    }
     return done({
       systemMessage: `Crew: not proven after ${MAX_STOP_BLOCKS} attempts. ${missing.join("; ")}.${mailNote()}`,
     });
