@@ -15515,3 +15515,51 @@ test("2026-12-18-002 AC-19: four OpenCode stops on a changed unproven item, then
     /- at the cap of blocks \(\d{4}-\d\d-\d\dT[^)]+\): gates have not run/,
   );
 });
+
+test("2026-12-20-001 AC-3: a resume before build on a clean tree moves the item's base to HEAD; build, a dirty tree or an unmoved HEAD keep it", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+  });
+  const c = io(root);
+  const paths = repoPaths(root, c.env);
+  const id = (await c.json("start", "x", "--answers", answers, "--criterion", "a")).data
+    .id as string;
+  const at = (phase: WorkItem["phase"]) => {
+    const work = loadWork(paths, id).work as WorkItem;
+    work.phase = phase;
+    saveWork(paths, work);
+  };
+  const base = () => (loadWork(paths, id).work as WorkItem).baseCommit;
+  const head = () => git(root, "rev-parse", "HEAD").trim();
+  const first = base();
+  // HEAD equal to the base: nothing moves and nothing is said of it.
+  at("specify");
+  const same = await c.run("resume", id);
+  expect(same.code).toBe(0);
+  expect(same.out).not.toContain("base ");
+  expect(base()).toBe(first);
+  // Another item's work committed meanwhile: the base moves to HEAD.
+  write(root, "src/b.ts", "another item's code");
+  git(root, "add", "src/b.ts");
+  git(root, "commit", "-q", "-m", "another item");
+  const moved = await c.run("resume", id);
+  expect(moved.code).toBe(0);
+  expect(moved.out).toContain(`base ${first?.slice(0, 8)} -> ${head().slice(0, 8)}`);
+  expect(base()).toBe(head());
+  // A watched path changed since HEAD keeps the base.
+  const second = base();
+  write(root, "src/c.ts", "committed");
+  git(root, "add", "src/c.ts");
+  git(root, "commit", "-q", "-m", "a third");
+  write(root, "src/a.ts", "uncommitted");
+  const dirty = await c.run("resume", id);
+  expect(dirty.out).not.toContain("base ");
+  expect(base()).toBe(second);
+  // An item in build keeps its base, clean tree or not.
+  git(root, "checkout", "-q", "--", "src/a.ts");
+  at("build");
+  const building = await c.run("resume", id);
+  expect(building.out).not.toContain("base ");
+  expect(base()).toBe(second);
+});

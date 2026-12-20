@@ -137,7 +137,13 @@ import {
   whoDecides,
 } from "./evidence.ts";
 import { mapCounts, mapLine, readMap } from "./evidence-map.ts";
-import { changedPaths, changedWatchedPaths, hashPaths, isGitRepo } from "./fingerprint.ts";
+import {
+  baseCommitOf,
+  changedPaths,
+  changedWatchedPaths,
+  hashPaths,
+  isGitRepo,
+} from "./fingerprint.ts";
 import {
   createFreeFile,
   createFreeFiles,
@@ -594,6 +600,7 @@ import {
   createWork,
   debateState,
   type GuardContext,
+  isBeforeBuild,
   isPlaceholderQuestion,
   isSkipped,
   kindLabel,
@@ -2425,14 +2432,32 @@ function resumeCommand(env: Env, parsed: Parsed, args: string[]): Outcome {
       : "";
   opened.work.awaiting = null;
   delete opened.work.awaitingMessage;
+  const moved = moveBaseAtResume(env, opened.work);
   saveWork(env.paths, opened.work);
   const slot = takeActiveSlot(env.paths, opened.work);
   const notes: string[] = [];
   moveOriginMail(env, opened.work, "in-progress", notes);
-  return ok(withNotes(`${opened.work.id}: resumed${cleared}${slot}${stays}`, notes), {
+  return ok(withNotes(`${opened.work.id}: resumed${cleared}${moved}${slot}${stays}`, notes), {
     awaiting: null,
     awaitingMessage: null,
   });
+}
+
+/**
+ * An item resumed before build takes HEAD as its base when no watched path differs from HEAD (item
+ * 2026-12-20-001): it has written no code yet, so the commits between its base and HEAD are other
+ * items' proven work, which would otherwise count as its own change. An item in build or later, a
+ * dirty tree, no git or an unmoved HEAD keep the base. Returns the line's part, empty when kept.
+ */
+function moveBaseAtResume(env: Env, work: WorkItem): string {
+  if (!isBeforeBuild(work) || !isGitRepo(env.paths.root)) return "";
+  const head = baseCommitOf(env.paths.root);
+  if (!head || head === work.baseCommit) return "";
+  if (changedWatchedPaths(env.paths.root, env.profile, { baseCommit: head }).length > 0) return "";
+  const from = work.baseCommit ? work.baseCommit.slice(0, 8) : "none";
+  work.baseCommit = head;
+  delete work.baseFiles;
+  return `; base ${from} -> ${head.slice(0, 8)}`;
 }
 
 /** The upheld defects asked of Jev when it is configured and the policy allows the ask (SP3 decision 10); null otherwise. */

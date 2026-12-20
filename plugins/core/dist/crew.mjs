@@ -33102,14 +33102,28 @@ function resumeCommand(env, parsed, args) {
   const stays = held && opened.work.validatorDispute ? `; the jev dispute stays held: ${held.condition} (${held.confidence === null ? "jev confidence not given" : `jev ${held.confidence.toFixed(2)}`}); show it to the user, and on their word crew resume ${opened.work.id} --clear-dispute (or crew approve ${opened.work.id} spec)` : "";
   opened.work.awaiting = null;
   delete opened.work.awaitingMessage;
+  const moved = moveBaseAtResume(env, opened.work);
   saveWork(env.paths, opened.work);
   const slot = takeActiveSlot(env.paths, opened.work);
   const notes = [];
   moveOriginMail(env, opened.work, "in-progress", notes);
-  return ok(withNotes(`${opened.work.id}: resumed${cleared}${slot}${stays}`, notes), {
+  return ok(withNotes(`${opened.work.id}: resumed${cleared}${moved}${slot}${stays}`, notes), {
     awaiting: null,
     awaitingMessage: null
   });
+}
+function moveBaseAtResume(env, work) {
+  if (!isBeforeBuild(work) || !isGitRepo(env.paths.root))
+    return "";
+  const head = baseCommitOf(env.paths.root);
+  if (!head || head === work.baseCommit)
+    return "";
+  if (changedWatchedPaths(env.paths.root, env.profile, { baseCommit: head }).length > 0)
+    return "";
+  const from = work.baseCommit ? work.baseCommit.slice(0, 8) : "none";
+  work.baseCommit = head;
+  delete work.baseFiles;
+  return `; base ${from} -> ${head.slice(0, 8)}`;
 }
 async function askDefects(env, ioEnv, records, patchFile) {
   const jev = jevConfig(ioEnv, env.config);
