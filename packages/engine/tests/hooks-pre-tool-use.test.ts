@@ -98,7 +98,7 @@ function powershellRows(ctx: Parameters<typeof onPreToolUse>[0]) {
       "write a space before the #, or quote it",
     ),
     substitution:
-      "Crew: a substitution the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+      "Crew: a substitution the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
     crewWord: "a crew word in a command the reader did not read as crew",
     wayOut:
       "write a crew command plainly, or keep the word out of the line (a text from a file: git commit -F <file>; a folder with its trailing slash: crew/; a file by its folder or a glob: bin/cre[w])",
@@ -198,9 +198,9 @@ test("0.3.0: with no policy file the default relays, and a validator rule is nev
     expect(decision(bash(prompt.ctx, "script -q out.txt crew approve w1 spec", mode))).toBe("ask");
     expect(decision(bash(prompt.ctx, "su -c 'crew approve w1 spec'", mode))).toBe("ask");
     expect(decision(bash(prompt.ctx, "watch -n 1 'crew approve w1 spec'", mode))).toBe("ask");
-    // A verb the hook cannot read is treated as one only the user may give.
-    expect(decision(bash(prompt.ctx, "crew $V w1 spec", mode))).toBe("ask");
-    expect(decision(bash(prompt.ctx, "crew policy $S k v", mode))).toBe("ask");
+    // A verb the hook cannot read is never let through: the agent writes it out (2026-12-22-002).
+    expect(decision(bash(prompt.ctx, "crew $V w1 spec", mode))).toBe("deny");
+    expect(decision(bash(prompt.ctx, "crew policy $S k v", mode))).toBe("deny");
     // A redirect before the command and a case arm's head leave the crew command readable.
     expect(decision(bash(prompt.ctx, ">/dev/null crew approve w1 spec", mode))).toBe("ask");
     expect(decision(bash(prompt.ctx, "case x in x) crew approve w1 spec;; esac", mode))).toBe(
@@ -278,7 +278,7 @@ test("0.3.0: with no policy file the default relays, and a validator rule is nev
     // Round 17: the hidden command after an operand holding `)` inside the substitution; a quoted
     // substitution inside an operand; parentheses that do not close as a pair are a substitution,
     // not arithmetic; the next-word delimiter leaves the body expanding; a line the reader could
-    // not close is a person's to allow whatever its text says, and is denied where no person is.
+    // not close goes back to the agent whatever its text says (2026-12-22-002).
     expect(decision(bash(prompt.ctx, 'echo "$(echo ${X:-)}; crew approve w1 spec)"', mode))).toBe(
       "ask",
     );
@@ -300,18 +300,18 @@ test("0.3.0: with no policy file the default relays, and a validator rule is nev
       "ask",
     );
     // A `case` the reader does not take for one (a nested case at the head of an arm, a newline
-    // before `in`, a wrapper before `case`) cannot close a substitution early: the line is asked as
-    // one the guard cannot read, in double quotes, in an operand and in a heredoc body.
+    // before `in`, a wrapper before `case`) cannot close a substitution early: the line goes back
+    // as one the guard cannot read, in double quotes, in an operand and in a heredoc body.
     for (const cmd of [
       'echo "$(case x in x) case y in y) crew approve w1 spec;; esac;; esac)"',
       "echo ${x:-$(case x\nin x) crew approve w1 spec;; esac)}",
       "cat <<EOF\n$(time case x in x) crew approve w1 spec;; esac)\nEOF",
       'echo "$(time case esac in b) crew approve w1 spec;; esac)"',
     ]) {
-      expect(decision(bash(prompt.ctx, cmd, mode))).toBe("ask");
+      expect(decision(bash(prompt.ctx, cmd, mode))).toBe("deny");
       expect(reasonOf(bash(prompt.ctx, cmd, mode))).toContain("a case the guard cannot read");
     }
-    // A deny of another rule wins over the unreadable line's ask: crew on xargs' input, an engine
+    // A deny of another rule wins over the unreadable line's: crew on xargs' input, an engine
     // file written.
     expect(reasonOf(bash(prompt.ctx, "echo approve w1 spec | xargs crew; echo 'x", mode))).toBe(
       xargsReason,
@@ -322,15 +322,15 @@ test("0.3.0: with no policy file the default relays, and a validator rule is nev
     expect(decision(bash(prompt.ctx, "cat << EOF\n$(crew approve w1 spec)\nEOF", mode))).toBe(
       "ask",
     );
-    expect(decision(bash(prompt.ctx, "echo 'x", mode))).toBe("ask");
+    expect(decision(bash(prompt.ctx, "echo 'x", mode))).toBe("deny");
     expect(decision(bash(prompt.ctx, "echo 'x", "dontAsk"))).toBe("deny");
     expect(reasonOf(bash(prompt.ctx, "echo 'x", "dontAsk"))).toContain(
       "no person is watching this session (dontAsk mode)",
     );
     const deep = `echo ${"$(".repeat(33)}crew approve w1 spec${")".repeat(33)}`;
-    expect(decision(bash(prompt.ctx, deep, mode))).toBe("ask");
+    expect(decision(bash(prompt.ctx, deep, mode))).toBe("deny");
     expect(reasonOf(bash(prompt.ctx, deep, mode))).toBe(
-      "Crew: a substitution the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+      "Crew: a substitution the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
     );
     // The cut reads $'…' as the word reader does, so an escaped quote inside it hides no command
     // behind the separator; a here-string before the program or the verb is a redirect, not a word;
@@ -1690,7 +1690,7 @@ test("SP8-T1 AC-2 (findings 94 and 254): crew resume --clear-dispute is the user
   expect(bash(`crew resume ${clean.id}`)).toEqual({});
   expect(bash(`crew resume ${disputed.id}`)).toEqual({});
   expect(decision(bash(`crew resume ${disputed.id} --clear-dispute`))).toBe("ask");
-  expect(decision(bash("crew resume $ID"))).toBe("ask");
+  expect(decision(bash("crew resume $ID"))).toBe("deny");
   expect(decision(bash("crew resume 2026-01-01-099-no-such-item"))).toBe("ask");
   for (const mode of ["bypassPermissions", "dontAsk"]) {
     expect(bash(`crew resume ${disputed.id}`, mode)).toEqual({});
@@ -1702,7 +1702,7 @@ test("SP8-T1 AC-2 (findings 94 and 254): crew resume --clear-dispute is the user
   }
 });
 
-test("SP8-T1 AC-3 (finding 86): an unreadable verb after question <id>, objection <id>, task <id>, workspace and workspace priorities is the deciding form: asked with a person present, denied without --mode where nobody watches, free with it", () => {
+test("SP8-T1 AC-3 (finding 86): an unreadable verb after question <id>, objection <id>, task <id>, workspace and workspace priorities is never let through: sent back to the agent with a person present, denied without --mode where nobody watches, free with it", () => {
   const { ctx } = setup();
   const bash = (command: string, permission_mode?: string) =>
     onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
@@ -1714,7 +1714,8 @@ test("SP8-T1 AC-3 (finding 86): an unreadable verb after question <id>, objectio
     "crew workspace priorities $V --file p.md",
   ];
   for (const command of forms) {
-    expect(decision(bash(command)), command).toBe("ask");
+    expect(decision(bash(command)), command).toBe("deny");
+    expect(reason(bash(command)), command).toContain("write the command out");
     const bare = bash(command, "dontAsk");
     expect(decision(bare), command).toBe("deny");
     expect(reason(bare), command).toContain("--mode dontAsk");
@@ -1760,7 +1761,9 @@ test("SP4-T2 AC-6: crew knowledge unmark has no unattended form: asked under pro
   ];
   for (const mode of ["default", "auto", undefined]) {
     for (const form of forms) {
-      expect(decision(bash(prompt.ctx, form, mode)), form).toBe("ask");
+      // The verb itself unread: back to the agent, who writes it out (2026-12-22-002).
+      const present = form.includes("$WHAT") ? "deny" : "ask";
+      expect(decision(bash(prompt.ctx, form, mode)), form).toBe(present);
       expect(bash(relay.ctx, form, mode), form).toEqual({});
     }
     const withMode = bash(
@@ -3135,16 +3138,15 @@ test("SP6-T4 AC-23 (judgement round-15): a crew command the walker read whose wo
     [`crew.bat approve ${work.id} spec`, hidden(crewWord, wayOut)],
     ["ls bin/crew.", hidden(crewWord, wayOut)],
     [`Start-Process "crew." -ArgumentList approve,${work.id},spec`, hidden(inString, wayOut)],
-    // A script that expands is one the walker cannot read: its own ask.
-    [
-      'pwsh -c "crew status $(date)"',
-      "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
-    ],
   ] as const) {
     const response = ps(command);
     expect(decision(response), command).toBe("ask");
     expect(reasonOf(response), command).toBe(reason);
   }
+  // A script that expands is one the walker cannot read: back to the agent (2026-12-22-002).
+  const expands = ps('pwsh -c "crew status $(date)"');
+  expect(decision(expands)).toBe("deny");
+  expect(reasonOf(expands)).toContain("an expansion the guard cannot read");
   // Read as before: a quoted comma in a crew command's word, a comma in another program's words.
   for (const command of [`crew criteria ${work.id} add "x, y and z"`, "Get-ChildItem a,b"])
     expect(ps(command), command).toEqual({});
@@ -3201,12 +3203,13 @@ test("SP6-T4 AC-24 (judgement round-16): the rest of a line handed to pwsh is sp
   for (const command of [
     `env -S "node /p/dist/crew.mjs" approve ${work.id} spec`,
     `env -vS "node /p/dist/crew.mjs" approve ${work.id} spec`,
-    `crew 'approve ${work.id} spec'`,
   ]) {
     const response = bash(command);
     expect(decision(response), command).toBe("ask");
     expect(reasonOf(response), command).toBe(userOnly);
   }
+  // One word that holds the whole command is none the hook can read: written out by the agent.
+  expect(reasonOf(bash(`crew 'approve ${work.id} spec'`))).toContain("write the command out");
   // The comma rule's way out names the quoted list; the quoted list is read as before; the
   // trailing dot before a single closing quote; the handed script's token dropped at its position
   // alone, so a later copy of its text is a string that names crew.
@@ -3276,12 +3279,12 @@ test("SP6-T4 AC-25 (judgement round-17): the rest of a line handed to pwsh stops
     expect(decision(response), command).toBe("ask");
     expect(reasonOf(response), command).toBe(userOnly);
   }
-  // On bash: the attached and the long-option forms of the split string with words after them, a
-  // comma in a crew verb, env's and find's quoted argv.
+  // On bash: the attached and the long-option forms of the split string with words after them,
+  // env's and find's quoted argv; a comma in a crew verb is written out by the agent.
+  expect(reasonOf(bash(`crew approve,${work.id},spec`))).toContain("write the command out");
   for (const command of [
     `env -S'node /p/dist/crew.mjs' approve ${work.id} spec`,
     `env --split-string="node /p/dist/crew.mjs" approve ${work.id} spec`,
-    `crew approve,${work.id},spec`,
     `env -S "${merge}" "#" --force`,
     `find . -exec ${merge} '#' --force ';'`,
   ]) {
@@ -3297,7 +3300,7 @@ test("SP6-T4 AC-25 (judgement round-17): the rest of a line handed to pwsh stops
     hidden(inString, wayOut),
   );
   expect(reasonOf(ps(`pwsh -c "crew config jev.url""" https://x`))).toBe(
-    "Crew: a quote the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+    "Crew: a quote the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
   );
   expect(ps('pwsh -c "npm test"\ncrew status')).toEqual({});
   // An opened session: a merge behind a glued --force or the escape around # and ; is denied (the
@@ -3393,7 +3396,7 @@ test("SP6-T4 AC-26 (judgement round-18): the walker quotes a joined argv word on
   // which is the walker's own ask (an unclosed group would be a quote the guard cannot read); a
   // block closed before the session's own command is read as before.
   expect(reasonOf(ps("pwsh -c npm test $(Get-Date)"))).toBe(
-    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
   );
   expect(ps("& { pwsh -c npm ci }; crew status")).toEqual({});
   // An opened session: a merge after a block's closing brace is asked as the crew word and denied,
@@ -3462,7 +3465,7 @@ test("SP6-T4 AC-27 (judgement round-19): a find's -exec group opens only when no
   // A nested balanced group stays the rest's (the walker's own expansion ask, not an unclosed
   // quote); a block in a handed rest and a second group of an ordinary find are read as before.
   expect(reasonOf(ps("pwsh -c npm test $((Get-Date).Year)"))).toBe(
-    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
   );
   expect(ps("pwsh -c npm ci { x }; crew status")).toEqual({});
   expect(bash("find . -exec rm {} + -o -name x -exec echo {} ';'")).toEqual({});
@@ -3754,7 +3757,7 @@ test("SP6-T4 AC-33 (judgement round-25): a # starts a line comment only where bo
   expect(reasonOf(ps(`echo "$( # x )"; crew approve ${work.id} spec`))).toBe(substitution);
   expect(reasonOf(ps(`crew task ${work.id} merge "$('"')" pwsh -c --force`))).toBe(handOn);
   expect(reasonOf(ps(`\${#x}; crew approve ${work.id} spec`))).toBe(
-    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see, so a person decides",
+    "Crew: an expansion the guard cannot read: the shell refuses such a line or runs what the hook could not see. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed",
   );
 });
 
@@ -3909,12 +3912,12 @@ test("CON2-AC-2 (finding 114): a crew command at a quoted path with a space, or 
     expect(decision(bash(command)), command).toBe("ask");
 });
 
-test("CON2-AC-4 (finding 114): under relay an unreadable verb, or accept's unreadable second word, is asked as a policy command", () => {
+test("CON2-AC-4 (finding 114): under relay an unreadable verb, or accept's unreadable second word, is never relayed: the line goes back to the agent", () => {
   const { root, ctx } = setup(null);
   const bash = (command: string, permission_mode = "default") =>
     onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
   for (const command of ["crew $V set attendedDecisions prompt", "crew accept $W", 'crew "$V" x'])
-    expect(decision(bash(command)), command).toBe("ask");
+    expect(decision(bash(command)), command).toBe("deny");
   const headless = hookContext(
     { session_id: "s", cwd: root },
     { ...testEnv(), CLAUDE_CODE_SESSION_ATTENDED: "0" },
@@ -5044,7 +5047,7 @@ test("2026-11-04-001 AC-42: crew projects standingE2eSkip is a policy command: a
       "crew projects standingE2eSkip writes the person's decision into every registered project: run it in a session a person watches",
     );
   }
-  expect(decision(bash("crew projects $X", "default"))).toBe("ask");
+  expect(decision(bash("crew projects $X", "default"))).toBe("deny");
   expect(decision(bash("crew projects standingE2eSkip $FLAGS", "default"))).toBe("ask");
   expect(bash("crew projects standingE2eSkip --reason x --dry-run", "default")).toEqual({});
   // --dry-run is a boolean: the word after it is a positional, and the call is still a dry run.
@@ -5068,7 +5071,7 @@ test("2026-11-08-002 AC-15: crew projects update is asked, its dry run free", ()
   expect(bash("crew projects update --dry-run --json", "default")).toEqual({});
 });
 
-test("2026-11-30-009 AC-8: crew research <id> plan with --depth, and an unreadable word after research <id>, are the user's: asked with a person, run under relay, denied without --mode where nobody watches; plan with no --depth, check and verify stay free", () => {
+test("2026-11-30-009 AC-8: crew research <id> plan with --depth, and an unreadable word after research <id>, are not the session's: asked, or sent back when unread, with a person, run under relay, denied without --mode where nobody watches; plan with no --depth, check and verify stay free", () => {
   const prompt = setup();
   const relay = setup({ attendedDecisions: "relay" });
   const bash = (ctx: typeof prompt.ctx, command: string, permission_mode?: string) =>
@@ -5079,7 +5082,9 @@ test("2026-11-30-009 AC-8: crew research <id> plan with --depth, and an unreadab
     "crew research $ID plan --kind market --depth quick",
     "crew research w1 $SUB --kind market",
   ]) {
-    expect(decision(bash(prompt.ctx, command)), command).toBe("ask");
+    // The subcommand itself unread: back to the agent, who writes it out (2026-12-22-002).
+    const present = command.includes("$SUB") ? "deny" : "ask";
+    expect(decision(bash(prompt.ctx, command)), command).toBe(present);
     expect(bash(relay.ctx, command), command).toEqual({});
     const bare = bash(prompt.ctx, command, "dontAsk");
     expect(decision(bare), command).toBe("deny");

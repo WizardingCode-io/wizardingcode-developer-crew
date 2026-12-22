@@ -103,16 +103,17 @@ export function spread<T>(all: readonly T[], max: number): T[] {
   return Array.from({ length: max }, (_, i) => all[Math.floor((i * all.length) / max)] as T);
 }
 
-/** `--scope <path>[:<from>-<to>],…`: the files, each with its lines when given. */
-function parseScope(scope: readonly string[]): Map<string, [number, number]> {
-  return new Map(
-    scope.map((part) => {
-      const lines = /^(.*):(\d+)-(\d+)$/.exec(part);
-      return lines
-        ? [lines[1] as string, [Number(lines[2]), Number(lines[3])]]
-        : [part, [1, Number.POSITIVE_INFINITY]];
-    }),
-  );
+/** `--scope <path>[:<from>-<to>],…`: the files, each with every range of lines given for it. */
+function parseScope(scope: readonly string[]): Map<string, [number, number][]> {
+  const files = new Map<string, [number, number][]>();
+  for (const part of scope) {
+    const lines = /^(.*):(\d+)-(\d+)$/.exec(part);
+    const [file, range]: [string, [number, number]] = lines
+      ? [lines[1] as string, [Number(lines[2]), Number(lines[3])]]
+      : [part, [1, Number.POSITIVE_INFINITY]];
+    files.set(file, [...(files.get(file) ?? []), range]);
+  }
+  return files;
 }
 
 /** Whether a path is a file of its own under the root, reached through no link. */
@@ -130,13 +131,14 @@ function spotsIn(root: string, work: WorkItem, profile: Profile, scope: readonly
       // A link is left out: a write to it in the copy could land on the person's own file.
       .filter((p) => (!asked || asked.has(p)) && isOwnFile(root, p))
       .flatMap((file) => {
-        const [from, to] = asked?.get(file) ?? [1, Number.POSITIVE_INFINITY];
+        const ranges = asked?.get(file);
         const changed = gitChangedLines(root, file, work.baseCommit ?? null);
         return readFileSync(join(root, file), "utf8")
           .split("\n")
           .flatMap((text, i) => {
             const line = i + 1;
-            if (line < from || line > to || (changed && !changed.has(line))) return [];
+            if (ranges && !ranges.some(([from, to]) => line >= from && line <= to)) return [];
+            if (changed && !changed.has(line)) return [];
             return spotsOf(file, line, text);
           });
       })

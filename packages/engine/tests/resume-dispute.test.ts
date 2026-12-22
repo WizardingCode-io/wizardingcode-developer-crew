@@ -168,7 +168,7 @@ function hook(policy: "prompt" | "relay") {
   return { answer, clean: clean.id, disputed: disputed.id };
 }
 
-test(`${ITEM} AC-5: the hook asks for crew resume only with --clear-dispute, an unreadable word or an unreadable id; a bare resume of a readable item is free in every mode`, () => {
+test(`${ITEM} AC-5: the hook asks for crew resume only with --clear-dispute or for no such item, and sends back an unreadable word or id; a bare resume of a readable item is free in every mode`, () => {
   const p = hook("prompt");
   const r = hook("relay");
   for (const h of [p, r]) {
@@ -192,13 +192,13 @@ test(`${ITEM} AC-5: the hook asks for crew resume only with --clear-dispute, an 
     expect(p.answer(`crew resume ${p.disputed} --clear-dispute`, mode)).toBe("deny");
     expect(p.answer(`crew resume ${p.disputed} --clear-dispute --mode ${mode}`, mode)).toBe("free");
   }
-  // A word the hook cannot read may become the flag at run time: the deciding form.
-  // With a person present each is asked, but --mode $M, which carries a --mode, is denied by the
-  // standing rule that a person present runs a decision without --mode: stricter than asked.
+  // A word the hook cannot read may become the flag at run time: never let through.
+  // With a person present each goes back to the agent (2026-12-22-002); --mode $M, which carries a
+  // --mode, is denied by the standing rule that a person present runs a decision without it.
   for (const [word, present] of [
-    ["$X", "ask"],
-    ['"$(cat f)"', "ask"],
-    ["--$X", "ask"],
+    ["$X", "deny"],
+    ['"$(cat f)"', "deny"],
+    ["--$X", "deny"],
     ["--mode $M", "deny"],
   ] as const) {
     const command = `crew resume ${p.disputed} ${word}`;
@@ -210,9 +210,9 @@ test(`${ITEM} AC-5: the hook asks for crew resume only with --clear-dispute, an 
         answer: "deny",
       });
   }
-  // An id the hook cannot read, or no such item, is asked, with and without the flag.
+  // An id the hook cannot read goes back to the agent; with the flag, or for no such item, asked.
+  expect(p.answer("crew resume $ID")).toBe("deny");
   for (const command of [
-    "crew resume $ID",
     "crew resume $ID --clear-dispute",
     "crew resume 2026-01-01-099-no-such-item",
     "crew resume 2026-01-01-099-no-such-item --clear-dispute",

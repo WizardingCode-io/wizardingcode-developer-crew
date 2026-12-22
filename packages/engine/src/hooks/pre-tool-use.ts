@@ -761,8 +761,17 @@ function splitFlagValue(word: string): string[] {
 // or a word carrying a space or a comma, which a shell never hands crew as one verb unless quoted
 // or, on PowerShell, as a list it splits (SP6 Task 4, judgement round 16).
 const UNREADABLE_VERB = /[$\x60*?[{,\s]/;
+// What stands for a word the hook cannot read when a command is judged without it: no shell can
+// hand crew a NUL, so no written word is taken for it.
+const PLAIN_WORD = "\0";
 // The two words after `knowledge` that change who reads an entry.
 const MARK_WORDS: readonly string[] = ["unmark", "mark"];
+/** A command judged as the user's, with what the judging reads. */
+interface UserOnly {
+  parsed: Parsed;
+  policyCommand: boolean;
+  presence: boolean;
+}
 /**
  * The user-only command among crew's, read from its parsed words (SP2a review, finding C1: the id
  * and the flags in any order): skip, approve, accept, decide, an objection's waive, profile confirm
@@ -773,11 +782,7 @@ const MARK_WORDS: readonly string[] = ["unmark", "mark"];
  * policy relays the rest, since the policy that governs signatures is itself signed by a prompt
  * (ADR 0005). A verb the hook cannot read may be any of these, so it is one.
  */
-function userOnlyCommand(
-  args: string[],
-  helpExempts = true,
-): { parsed: Parsed; policyCommand: boolean; presence: boolean } | null {
-  const parsed = parse(args);
+function userOnlyCommand(parsed: Parsed, helpExempts = true): UserOnly | null {
   const [verb, second, third] = parsed.positional;
   // A help lookup records nothing and is not asked (finding 22), but for a mark's removal or its
   // return: `crew knowledge` reads no help flag, so those are judged with it as without (finding 259).
@@ -875,11 +880,7 @@ function userOnlyCommand(
  * 86), and one whose id or record cannot be read: the conservative form. A bare resume of a
  * readable item clears the wait alone and is free, a dispute held or not.
  */
-function resumeDecision(
-  ctx: Pick<HookContext, "paths">,
-  args: string[],
-): { parsed: Parsed; policyCommand: boolean; presence: boolean } | null {
-  const parsed = parse(args);
+function resumeDecision(ctx: Pick<HookContext, "paths">, parsed: Parsed): UserOnly | null {
   const [verb, id] = parsed.positional;
   if (verb !== "resume") return null;
   const deciding = { parsed, policyCommand: false, presence: false };
@@ -891,9 +892,49 @@ function resumeDecision(
   ];
   if (words.some((word) => UNREADABLE_VERB.test(word))) return deciding;
   if (parsed.flags["clear-dispute"] !== undefined) return deciding;
+  if (id === PLAIN_WORD) return null;
   const work = id !== undefined ? loadWork(ctx.paths, id).work : null;
   return work ? null : deciding;
 }
+/**
+ * The command with a plain word where the hook read none, so its decision can be told from the one
+ * the unread word brought: `crew approve $ID spec` is a person's either way, `crew sources $t` only
+ * for the word's sake. A resume has no such word to stand for its id, and is free without the flag.
+ */
+function readPlainly(parsed: Parsed): Parsed {
+  const plain = (word: string) => (UNREADABLE_VERB.test(word) ? PLAIN_WORD : word);
+  return {
+    ...parsed,
+    positional: parsed.positional.map(plain),
+    flags: Object.fromEntries(
+      Object.entries(parsed.flags).map(([name, value]) => [
+        plain(name),
+        typeof value === "string" ? plain(value) : value,
+      ]),
+    ),
+  };
+}
+
+/** What the agent is told of a crew command it must write out: the words not read, and the way. */
+function unreadCrewLine(args: string[], parsed: Parsed): string {
+  // As it was written, near enough to find it: the reader leaves `${…}` for a substitution, and
+  // drops the brace that ends a word.
+  const shown = (word: string) => {
+    const whole = word.replace(/\$\{…\}?/g, "$(…)").replace(/\{[^{}]*$/, "$&}");
+    return /\s/.test(whole) ? JSON.stringify(whole) : whole;
+  };
+  const words = [
+    ...parsed.positional,
+    ...Object.entries(parsed.flags).flatMap(([name, value]) =>
+      typeof value === "string" ? [`--${name}`, value] : [`--${name}`],
+    ),
+  ];
+  // A text with a space is most often an answer: named only where no other word was unread.
+  const changed = words.filter((word) => UNREADABLE_VERB.test(word) && !/\s/.test(word));
+  const named = changed.length ? changed : words.filter((word) => UNREADABLE_VERB.test(word));
+  return `Crew: the hook cannot read ${named.map(shown).join(" and ")} in crew ${args.map(shown).join(" ")}, so the line does not run and nobody is asked: write the command out, one per value, with the plain word in its place`;
+}
+
 /**
  * `crew approve <id> audit`, or an unreadable word where `audit` would be, has no unattended form
  * (SP7 §7.5, SP8 decision 9): where nobody watches it is denied whatever the flags, a matching
@@ -1050,8 +1091,8 @@ const recordsSources = (parsed: Parsed) => sourcesRecording(parsed) !== null;
  * `crew sources … --installed|--declined <page>` has no unattended form (ADR 0025: with nobody
  * present nothing is installed, so nothing is recorded): where nobody watches it is denied whatever
  * the flags, and with a person present the attended policy decides, `--validator` exempting
- * nothing. `--consented <page>`, and a command that may hold it, is asked of the person in every
- * policy, `relay` included: the prompt is where their own word is taken that a project's data may
+ * nothing. `--consented <page>`, and a command that may hold it, is the person's in every
+ * policy, `relay` included (one that only may, for an unread word, goes back to the agent, ADR 0040): the prompt is where their own word is taken that a project's data may
  * leave the machine. Null for every other command.
  */
 function sourcesRecorded(
@@ -1352,7 +1393,11 @@ export function openedSessionDenial(
 
 type Decision = ["deny" | "ask", string];
 
-/** The decision on a PowerShell line the hook cannot read: denied where nobody watches, asked otherwise in every policy. */
+/**
+ * The decision on a PowerShell line the hook cannot read: denied where nobody watches, asked otherwise
+ * in every policy. Copilot alone has that tool and its adapter answers an ask with a denial, so no
+ * person is kept waiting there (ADR 0040).
+ */
 function unreadableDecision(
   line: { reason: string; asked: string; wayOut: string },
   headless: boolean,
@@ -1387,7 +1432,7 @@ export function unwatched(headless: boolean, permissionMode: string | undefined)
  * for them to sign (0.3.0).
  */
 function userOnlyDecision(
-  command: { parsed: Parsed; policyCommand: boolean; presence: boolean },
+  command: UserOnly,
   permissionMode: string | undefined,
   headless: boolean,
   policy: Policy,
@@ -2392,8 +2437,8 @@ export function heldTurnCommand(ctx: Pick<HookContext, "paths">, args: string[])
   if (verb === "await" && sub === "user") return "crew await <id> user";
   if (verb === "decide" && typeof parsed.flags.reason === "string") return null;
   // Asking for help exempts nothing here: most of these commands read no help word and run.
-  const person = userOnlyCommand(args, false);
-  if ((person && !person.presence) || resumeDecision(ctx, args))
+  const person = userOnlyCommand(parsed, false);
+  if ((person && !person.presence) || resumeDecision(ctx, parsed))
     return `crew ${typeof verb === "string" ? verb : "(unreadable)"}`;
   return null;
 }
@@ -2702,6 +2747,30 @@ function notePermissionMode(ctx: HookContext, mode: string | undefined): void {
   }
 }
 
+/** The decision on one crew command, from its parsed words: a person's, by the policy, or null. */
+function crewDecision(
+  ctx: HookContext,
+  payload: HookPayload,
+  text: string,
+  parsed: Parsed,
+): Decision | null {
+  const userOnly = userOnlyCommand(parsed) ?? resumeDecision(ctx, parsed);
+  if (!userOnly) return null;
+  const mode = payload.permission_mode;
+  return (
+    auditApproval(parsed, mode, ctx.headless, ctx.policy) ??
+    persistentSwitch(parsed, mode, ctx.headless, ctx.policy) ??
+    knowledgeUnmark(parsed, mode, ctx.headless, ctx.policy) ??
+    specReviewSigned(parsed, mode, ctx.headless, ctx.policy) ??
+    journeySigned(parsed, mode, ctx.headless, ctx.policy) ??
+    sourcesRecorded(parsed, mode, ctx.headless, ctx.policy) ??
+    userOnlyDecision(userOnly, mode, ctx.headless, ctx.policy, {
+      text,
+      policyTampered: loadPolicy(ctx.paths).tampered,
+    })
+  );
+}
+
 export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookResponse {
   notePermissionMode(ctx, payload.permission_mode);
   const tool = payload.tool_name ?? "";
@@ -2985,6 +3054,7 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
       if (decided[0] === "deny") return answer(...decided);
     }
     let asked: Decision | null = null;
+    let unread: string | null = null;
     for (const { args, viaXargs } of crewCommands) {
       if (viaXargs)
         return answer(
@@ -2996,20 +3066,13 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
       const agentDecision = persistentDecision(ctx, args);
       if (agentDecision === "allow") continue;
       if (agentDecision) return answer(...agentDecision);
-      const userOnly = userOnlyCommand(args) ?? resumeDecision(ctx, args);
-      if (!userOnly) continue;
-      const decided =
-        auditApproval(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        persistentSwitch(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        knowledgeUnmark(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        specReviewSigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        journeySigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        sourcesRecorded(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
-        userOnlyDecision(userOnly, payload.permission_mode, ctx.headless, ctx.policy, {
-          text: command,
-          policyTampered: loadPolicy(ctx.paths).tampered,
-        });
+      const parsed = parse(args);
+      const decided = crewDecision(ctx, payload, command, parsed);
       if (decided?.[0] === "deny") return answer(...decided);
+      // Asked only because a word was not read: the person would read the same word, so the line
+      // goes back to the agent, after every deny the line earns.
+      if (decided && !crewDecision(ctx, payload, command, readPlainly(parsed)))
+        unread ??= unreadCrewLine(args, parsed);
       asked ??= decided;
     }
     // A command that can deploy, apply, destroy or publish is a person's decision where the
@@ -3050,13 +3113,13 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
         "deny",
         "Crew: files under .crew/ and ~/.wizardingcode/crew that the engine owns are written only by the crew command",
       );
-    // The PowerShell line the hook cannot read (judgement rounds 6 onwards): decided as a line the
-    // hook cannot close is, after every deny above, in every policy; no `--mode` can be read from
+    // The PowerShell line the hook cannot read (judgement rounds 6 onwards): asked after every
+    // deny above, in every policy, which Copilot's adapter answers as a deny (ADR 0040); no `--mode` can be read from
     // it, so where nobody watches it is denied until written plainly.
     if (unreadable)
       return answer(...unreadableDecision(unreadable, ctx.headless, payload.permission_mode));
     // A line the reader could not close (a quote, a substitution, an expansion, or one nested past
-    // what it reads) is a person's to allow in any session, whatever its text says: the shell
+    // what it reads) goes back to the agent in any session, whatever its text says: the shell
     // refuses such a line or runs what the hook could not see, and the user-only rule above only
     // reads what was. Where no person watches (a headless session, a promptless mode) it is denied,
     // as a user-only decision is; a deny above still wins (risk and security reviews, rounds 15 and
@@ -3069,7 +3132,10 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
           "deny",
           `Crew: ${what}, and no person is watching this session (${where}); write the command so that the hook can read it`,
         );
-      return answer("ask", `Crew: ${what}, so a person decides`);
+      return answer(
+        "deny",
+        `Crew: ${what}. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed`,
+      );
     }
     // A Bash write to a watched file beside a live neighbour holding an open item is refused as an
     // edit is (triage L1); a check that fails is no write.
@@ -3108,6 +3174,7 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
         // no time recorded: the start claims no item
       }
     }
+    if (unread) return answer("deny", unread);
     // A crew persistent on let through records its time, which the PostToolUse reads the mode's
     // start against before it binds the owner (item 2026-12-18-001).
     if (

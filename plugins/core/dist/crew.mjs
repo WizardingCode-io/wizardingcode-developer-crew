@@ -6124,9 +6124,13 @@ function leadsToLaunchLine(work) {
 }
 
 // packages/engine/src/contracts.ts
-function readTerms(flags, kind) {
+var TERM_FLAGS = ["requires", "ensures", "never", "check"];
+function readTerms(flags, kind, multi) {
+  const twice = [...TERM_FLAGS, "reason"].find((f) => (multi[f]?.length ?? 0) > 1);
+  if (twice)
+    return { refused: `--${twice} is given more than once: put everything it says in one text` };
   const text = (name) => typeof flags[name] === "string" ? flags[name].trim() : "";
-  const named = ["requires", "ensures", "never", "check"].filter((f) => flags[f] !== undefined);
+  const named = TERM_FLAGS.filter((f) => flags[f] !== undefined);
   if (flags.reason !== undefined && text("check") !== "examples")
     return { refused: "--reason goes with --check examples" };
   if (!named.length)
@@ -23652,10 +23656,13 @@ function spread(all, max) {
   return Array.from({ length: max }, (_, i) => all[Math.floor(i * all.length / max)]);
 }
 function parseScope(scope) {
-  return new Map(scope.map((part) => {
+  const files = new Map;
+  for (const part of scope) {
     const lines = /^(.*):(\d+)-(\d+)$/.exec(part);
-    return lines ? [lines[1], [Number(lines[2]), Number(lines[3])]] : [part, [1, Number.POSITIVE_INFINITY]];
-  }));
+    const [file, range] = lines ? [lines[1], [Number(lines[2]), Number(lines[3])]] : [part, [1, Number.POSITIVE_INFINITY]];
+    files.set(file, [...files.get(file) ?? [], range]);
+  }
+  return files;
 }
 function isOwnFile(root, path) {
   const file = join71(root, path);
@@ -23664,12 +23671,14 @@ function isOwnFile(root, path) {
 function spotsIn(root, work, profile, scope) {
   const asked = scope.length ? parseScope(scope) : null;
   return changedWatchedPaths(root, profile, work).filter((p) => SOURCE.test(extname2(p)) && !BUILT.test(p) && !matchesAny(p, TEST_PATTERNS)).filter((p) => (!asked || asked.has(p)) && isOwnFile(root, p)).flatMap((file) => {
-    const [from, to] = asked?.get(file) ?? [1, Number.POSITIVE_INFINITY];
+    const ranges = asked?.get(file);
     const changed = gitChangedLines(root, file, work.baseCommit ?? null);
     return readFileSync15(join71(root, file), "utf8").split(`
 `).flatMap((text, i) => {
       const line = i + 1;
-      if (line < from || line > to || changed && !changed.has(line))
+      if (ranges && !ranges.some(([from, to]) => line >= from && line <= to))
+        return [];
+      if (changed && !changed.has(line))
         return [];
       return spotsOf(file, line, text);
     });
@@ -27349,9 +27358,9 @@ function splitFlagValue(word) {
   return match ? [match[1] ?? "", match[2] ?? ""] : [word];
 }
 var UNREADABLE_VERB = /[$\x60*?[{,\s]/;
+var PLAIN_WORD = "\x00";
 var MARK_WORDS = ["unmark", "mark"];
-function userOnlyCommand(args, helpExempts = true) {
-  const parsed = parse2(args);
+function userOnlyCommand(parsed, helpExempts = true) {
   const [verb, second, third] = parsed.positional;
   const aMark = verb === "knowledge" && second !== undefined && (MARK_WORDS.includes(second) || UNREADABLE_VERB.test(second));
   const help = parsed.flags.help === true || parsed.positional.includes("-h");
@@ -27370,8 +27379,7 @@ function userOnlyCommand(args, helpExempts = true) {
     policyCommand: bulkPolicy || unreadable(verb) || verb === "policy" || verb === "accept" && (second === "policy" || unreadable(second))
   };
 }
-function resumeDecision(ctx, args) {
-  const parsed = parse2(args);
+function resumeDecision(ctx, parsed) {
   const [verb, id] = parsed.positional;
   if (verb !== "resume")
     return null;
@@ -27384,8 +27392,34 @@ function resumeDecision(ctx, args) {
     return deciding;
   if (parsed.flags["clear-dispute"] !== undefined)
     return deciding;
+  if (id === PLAIN_WORD)
+    return null;
   const work = id !== undefined ? loadWork(ctx.paths, id).work : null;
   return work ? null : deciding;
+}
+function readPlainly(parsed) {
+  const plain = (word) => UNREADABLE_VERB.test(word) ? PLAIN_WORD : word;
+  return {
+    ...parsed,
+    positional: parsed.positional.map(plain),
+    flags: Object.fromEntries(Object.entries(parsed.flags).map(([name, value]) => [
+      plain(name),
+      typeof value === "string" ? plain(value) : value
+    ]))
+  };
+}
+function unreadCrewLine(args, parsed) {
+  const shown = (word) => {
+    const whole = word.replace(/\$\{…\}?/g, "$(…)").replace(/\{[^{}]*$/, "$&}");
+    return /\s/.test(whole) ? JSON.stringify(whole) : whole;
+  };
+  const words = [
+    ...parsed.positional,
+    ...Object.entries(parsed.flags).flatMap(([name, value]) => typeof value === "string" ? [`--${name}`, value] : [`--${name}`])
+  ];
+  const changed = words.filter((word) => UNREADABLE_VERB.test(word) && !/\s/.test(word));
+  const named = changed.length ? changed : words.filter((word) => UNREADABLE_VERB.test(word));
+  return `Crew: the hook cannot read ${named.map(shown).join(" and ")} in crew ${args.map(shown).join(" ")}, so the line does not run and nobody is asked: write the command out, one per value, with the plain word in its place`;
 }
 function auditApproval(parsed, permissionMode, headless, policy) {
   const [verb, , what] = parsed.positional;
@@ -28494,8 +28528,8 @@ function heldTurnCommand(ctx, args) {
     return "crew await <id> user";
   if (verb === "decide" && typeof parsed.flags.reason === "string")
     return null;
-  const person = userOnlyCommand(args, false);
-  if (person && !person.presence || resumeDecision(ctx, args))
+  const person = userOnlyCommand(parsed, false);
+  if (person && !person.presence || resumeDecision(ctx, parsed))
     return `crew ${typeof verb === "string" ? verb : "(unreadable)"}`;
   return null;
 }
@@ -28707,6 +28741,16 @@ function notePermissionMode(ctx, mode) {
     });
   } catch {}
 }
+function crewDecision(ctx, payload, text, parsed) {
+  const userOnly = userOnlyCommand(parsed) ?? resumeDecision(ctx, parsed);
+  if (!userOnly)
+    return null;
+  const mode = payload.permission_mode;
+  return auditApproval(parsed, mode, ctx.headless, ctx.policy) ?? persistentSwitch(parsed, mode, ctx.headless, ctx.policy) ?? knowledgeUnmark(parsed, mode, ctx.headless, ctx.policy) ?? specReviewSigned(parsed, mode, ctx.headless, ctx.policy) ?? journeySigned(parsed, mode, ctx.headless, ctx.policy) ?? sourcesRecorded(parsed, mode, ctx.headless, ctx.policy) ?? userOnlyDecision(userOnly, mode, ctx.headless, ctx.policy, {
+    text,
+    policyTampered: loadPolicy(ctx.paths).tampered
+  });
+}
 function onPreToolUse(ctx, payload) {
   notePermissionMode(ctx, payload.permission_mode);
   const tool = payload.tool_name ?? "";
@@ -28879,6 +28923,7 @@ function onPreToolUse(ctx, payload) {
         return answer(...decided);
     }
     let asked = null;
+    let unread = null;
     for (const { args, viaXargs } of crewCommands) {
       if (viaXargs)
         return answer("deny", "Crew: a crew command whose words come from xargs' input cannot be read; write the command out");
@@ -28887,15 +28932,12 @@ function onPreToolUse(ctx, payload) {
         continue;
       if (agentDecision)
         return answer(...agentDecision);
-      const userOnly = userOnlyCommand(args) ?? resumeDecision(ctx, args);
-      if (!userOnly)
-        continue;
-      const decided = auditApproval(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? persistentSwitch(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? knowledgeUnmark(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? specReviewSigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? journeySigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? sourcesRecorded(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ?? userOnlyDecision(userOnly, payload.permission_mode, ctx.headless, ctx.policy, {
-        text: command,
-        policyTampered: loadPolicy(ctx.paths).tampered
-      });
+      const parsed = parse2(args);
+      const decided = crewDecision(ctx, payload, command, parsed);
       if (decided?.[0] === "deny")
         return answer(...decided);
+      if (decided && !crewDecision(ctx, payload, command, readPlainly(parsed)))
+        unread ??= unreadCrewLine(args, parsed);
       asked ??= decided;
     }
     if (ctx.policy.actingCommands === "ask" && !ctx.openedBy && !unreadable && !walked.unreadable) {
@@ -28923,7 +28965,7 @@ function onPreToolUse(ctx, payload) {
       const where = unwatched(ctx.headless, payload.permission_mode);
       if (where)
         return answer("deny", `Crew: ${what}, and no person is watching this session (${where}); write the command so that the hook can read it`);
-      return answer("ask", `Crew: ${what}, so a person decides`);
+      return answer("deny", `Crew: ${what}. It does not run and nobody is asked: write it out plainly, with every quote and substitution closed`);
     }
     let writes = false;
     try {
@@ -28954,6 +28996,8 @@ function onPreToolUse(ctx, payload) {
         });
       } catch {}
     }
+    if (unread)
+      return answer("deny", unread);
     if (crewCommands.some((c) => {
       const [verb, , sub] = parse2(c.args).positional;
       return verb === "persistent" && sub === "on";
@@ -35968,6 +36012,8 @@ async function contractCommand(env, parsed, args, boundMs) {
     const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
     if (!criterionId || !change || !reason)
       return refuse(usage);
+    if ((parsed.multi.reason?.length ?? 0) > 1)
+      return refuse("--reason is given more than once: put everything it says in one text");
     let refused = null;
     const saved = updateEvidence(env.paths, work.id, (fresh) => {
       const run = fresh.contracts?.find((r) => r.criterion === criterionId);
@@ -35983,7 +36029,7 @@ async function contractCommand(env, parsed, args, boundMs) {
       return refuse(refused);
     return ok(`${criterionId} ${change}: ${reason} (in the report; the test-quality reviewer reads it)`);
   }
-  const scope = typeof parsed.flags.scope === "string" ? commaList(parsed.flags.scope) : [];
+  const scope = (parsed.multi.scope ?? []).flatMap((given) => commaList(given));
   if (scope.length && !criterionId)
     return refuse("--scope goes with one criterion");
   const lines = [];
@@ -38282,7 +38328,7 @@ ${originNotes.join(`
           return refuse(read.refused);
         screens = read;
       }
-      const terms = readTerms(parsed.flags, kind);
+      const terms = readTerms(parsed.flags, kind, parsed.multi);
       if (terms && "refused" in terms)
         return refuse(terms.refused);
       const criterion = addCriterion(opened.work, text, kind, contract, screens, terms ?? undefined);

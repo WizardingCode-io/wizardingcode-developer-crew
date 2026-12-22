@@ -423,16 +423,23 @@ test(`${ITEM} AC-13: the hook asks for a consent in every policy, a word it cann
         command,
         is: withMode("auto"),
       });
-      // A person present: asked in both policies, --validator or not.
+      // A person present: asked in both policies, --validator or not, where the command is
+      // the person's whatever the unread word says (an install under prompt too); one asked only
+      // for that word goes back to the agent (2026-12-22-002).
+      const installs = root === prompt && / --(?:installed|declined) /.test(command);
+      const present =
+        command.includes("--consented") || installs
+          ? ASK
+          : ["deny", expect.stringContaining("Crew: the hook cannot read ")];
       expect({ command, root, is: answer(root, command, "default") }).toEqual({
         command,
         root,
-        is: ASK,
+        is: present,
       });
       expect({ command, root, is: answer(root, `${command} --validator x`, "auto") }).toEqual({
         command,
         root,
-        is: ASK,
+        is: present,
       });
     }
   }

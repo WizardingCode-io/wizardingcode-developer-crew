@@ -3830,6 +3830,8 @@ async function contractCommand(
   if (action === "explain") {
     const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
     if (!criterionId || !change || !reason) return refuse(usage);
+    if ((parsed.multi.reason?.length ?? 0) > 1)
+      return refuse("--reason is given more than once: put everything it says in one text");
     let refused: string | null = null;
     const saved = updateEvidence(env.paths, work.id, (fresh) => {
       const run = fresh.contracts?.find((r) => r.criterion === criterionId);
@@ -3844,7 +3846,7 @@ async function contractCommand(
       `${criterionId} ${change}: ${reason} (in the report; the test-quality reviewer reads it)`,
     );
   }
-  const scope = typeof parsed.flags.scope === "string" ? commaList(parsed.flags.scope) : [];
+  const scope = (parsed.multi.scope ?? []).flatMap((given) => commaList(given));
   if (scope.length && !criterionId) return refuse("--scope goes with one criterion");
   const lines: string[] = [];
   const runs: ContractRun[] = [];
@@ -6889,7 +6891,7 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         if ("refused" in read) return refuse(read.refused);
         screens = read;
       }
-      const terms = readTerms(parsed.flags, kind);
+      const terms = readTerms(parsed.flags, kind, parsed.multi);
       if (terms && "refused" in terms) return refuse(terms.refused);
       const criterion = addCriterion(
         opened.work,

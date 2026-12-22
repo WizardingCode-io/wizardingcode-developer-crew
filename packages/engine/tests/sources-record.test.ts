@@ -476,12 +476,10 @@ test(`${ITEM} AC-12: the hook reads a recording sources command as a person's ow
     `Crew: a person is present (${mode} mode) and an install is recorded on their own yes or no: run the command without --mode`,
   ];
   const ASK = ["ask", "Crew: this command records the person's own yes or no to an install"];
-  const CONSENT_ASK = [
-    "ask",
-    "Crew: this command records the person's own consent that a hosted server may receive what a session asks in this project",
-  ];
+  const SENT_BACK = ["deny", expect.stringContaining("Crew: the hook cannot read ")];
   // 2026-11-26-001: a word the hook cannot read may be the consent's flag, so such a command takes
-  // the consent's rule (its texts, and asked under relay too), save where the one such word is the
+  // the consent's rule where nobody watches, and goes back to the agent where a person is there
+  // (2026-12-22-002), save where the one such word is the
   // value of a readable --installed or --declined.
   const rules = [
     {
@@ -510,8 +508,8 @@ test(`${ITEM} AC-12: the hook reads a recording sources command as a person's ow
         "deny",
         `Crew: a person is present (${mode} mode) and a hosted server receives a project's data on their own consent: run the command without --mode`,
       ],
-      asked: CONSENT_ASK,
-      relayed: CONSENT_ASK,
+      asked: SENT_BACK,
+      relayed: SENT_BACK,
     },
   ];
   for (const rule of rules)

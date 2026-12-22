@@ -32,17 +32,18 @@ function setup() {
   return { answer, id: work.id };
 }
 
-test(`${ITEM} AC-1: an unreadable flag name, before or after the verb, is the user's decision; an unreadable flag value alone is not`, () => {
+test(`${ITEM} AC-1: an unreadable flag name, before or after the verb, is never let through: asked where the command is the user's without it, sent back to the agent otherwise; an unreadable flag value alone is free`, () => {
   const { answer, id } = setup();
-  for (const command of [
-    `crew --$X approve ${id} spec`,
-    `crew --$X resume ${id}`,
-    `crew --$X knowledge mark K-1 --reason r`,
-    `crew approve ${id} spec --$X`,
-    `crew --"$(cat f)" status`,
-    `crew status --x*`,
-  ]) {
-    expect({ command, answer: answer(command) }).toEqual({ command, answer: "ask" });
+  // Sent back since item 2026-12-22-002: before the verb the flag takes the verb as its value.
+  for (const [command, present] of [
+    [`crew --$X approve ${id} spec`, "deny"],
+    [`crew --$X resume ${id}`, "deny"],
+    [`crew --$X knowledge mark K-1 --reason r`, "deny"],
+    [`crew approve ${id} spec --$X`, "ask"],
+    [`crew --"$(cat f)" status`, "deny"],
+    [`crew status --x*`, "deny"],
+  ] as const) {
+    expect({ command, answer: answer(command) }).toEqual({ command, answer: present });
     for (const mode of ["bypassPermissions", "dontAsk"])
       expect({ command, mode, answer: answer(command, mode) }).toEqual({
         command,

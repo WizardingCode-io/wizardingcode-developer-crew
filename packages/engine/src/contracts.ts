@@ -1,14 +1,21 @@
 import type { Criterion, CriterionTerms, Evidence, WorkItem } from "./types.ts";
 import { fileHash } from "./validation.ts";
 
+const TERM_FLAGS = ["requires", "ensures", "never", "check"];
+
 /** The terms the flags give, null when they give none, or why they are no contract. */
 export function readTerms(
   flags: Record<string, unknown>,
   kind: Criterion["kind"],
+  multi: Record<string, string[]>,
 ): CriterionTerms | null | { refused: string } {
+  // One text per term: the last of two would be saved alone, and the person asked for less.
+  const twice = [...TERM_FLAGS, "reason"].find((f) => (multi[f]?.length ?? 0) > 1);
+  if (twice)
+    return { refused: `--${twice} is given more than once: put everything it says in one text` };
   const text = (name: string): string =>
     typeof flags[name] === "string" ? (flags[name] as string).trim() : "";
-  const named = ["requires", "ensures", "never", "check"].filter((f) => flags[f] !== undefined);
+  const named = TERM_FLAGS.filter((f) => flags[f] !== undefined);
   if (flags.reason !== undefined && text("check") !== "examples")
     return { refused: "--reason goes with --check examples" };
   if (!named.length) return null;

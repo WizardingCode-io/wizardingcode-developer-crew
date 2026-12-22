@@ -259,7 +259,8 @@ test(`${ITEM} AC-8 (finding 259): crew knowledge unmark with --help or -h is jud
     }
     const headless = hook("relay", true)(form);
     expect(decision(headless), `${form} headless`).toBe("deny");
-    expect(decision(prompt(form, "default")), form).toBe("ask");
+    // The verb itself unread: back to the agent, who writes it out (2026-12-22-002).
+    expect(decision(prompt(form, "default")), form).toBe(form.includes("$WHAT") ? "deny" : "ask");
     expect(relay(form, "default"), form).toEqual({});
   }
   // Finding 22 stands: a lookup that records nothing is not asked.

@@ -546,3 +546,45 @@ test("2026-12-22-001 AC-5: the input a generated check names is in the report, a
   await r.run("contract", r.id, "break");
   expect(r.evidence().contracts[0].scope).toEqual(["src/price.mjs:2-2"]);
 }, 60_000);
+
+test("2026-12-22-002 AC-4: two ranges of one file are both tried, given in one --scope or in two, and a term given twice is refused by its name", async () => {
+  const p = await built(CHECKING);
+  // A line between the two ranges, which neither names.
+  write(p.root, "src/price.mjs", PRICE.replace("  return", "  if (qty === 0) return 0;\n  return"));
+  const lines = () =>
+    [...new Set(p.evidence().contracts[0].changes.map((c: { line: number }) => c.line))].sort();
+  await p.run("contract", p.id, "break", "AC-2", "--scope", "src/price.mjs");
+  const all = lines();
+  expect(all).toEqual([2, 3, 4]);
+  const [first, last] = [all[0], all.at(-1)];
+  const range = (n: unknown) => `src/price.mjs:${n}-${n}`;
+  for (const scope of [
+    ["--scope", `${range(first)},${range(last)}`],
+    ["--scope", `${range(last)},${range(first)}`],
+    ["--scope", range(first), "--scope", range(last)],
+  ]) {
+    await p.run("contract", p.id, "break", "AC-2", ...scope);
+    expect({ scope, lines: lines() }).toEqual({ scope, lines: [first, last] });
+  }
+  const before = p.work().criteria.length;
+  for (const [term, a, b] of [
+    ["requires", "a", "b"],
+    ["ensures", "a", "b"],
+    ["never", "a", "b"],
+    ["check", "generated", "examples"],
+    ["reason", "a", "b"],
+  ] as const) {
+    const plain = ["--ensures", "x", "--check", "examples", "--reason", "r"];
+    const kept = plain.flatMap((w, i) =>
+      i % 2 || w === `--${term}` ? [] : [w, plain[i + 1] ?? ""],
+    );
+    const twice = [...kept, `--${term}`, a, `--${term}`, b];
+    const refused = await p.run("criteria", p.id, "add", "another", ...twice);
+    expect({ term, refused: refused.code !== 0 }).toEqual({ term, refused: true });
+    expect(refused.err).toContain(`--${term} is given`);
+  }
+  expect(p.work().criteria.length).toBe(before);
+  const twice = ["--reason", "a", "--reason", "b"];
+  const explained = await p.run("contract", p.id, "explain", "AC-2", "M-1", ...twice);
+  expect(explained.err).toContain("--reason is given");
+}, 60_000);
