@@ -776,8 +776,13 @@ export function closeDebate(work: WorkItem, tokens?: number): Debate | { refused
   return debate;
 }
 
-export function approve(work: WorkItem, what: "spec" | "audit", decision: Decision = USER): void {
-  work.approvals.push({ what, at: nowIso(), ...decision });
+export function approve(
+  work: WorkItem,
+  what: "spec" | "audit" | "plan",
+  decision: Decision = USER,
+  hash?: string,
+): void {
+  work.approvals.push({ what, ...(hash ? { hash } : {}), at: nowIso(), ...decision });
 }
 
 export function addSkip(

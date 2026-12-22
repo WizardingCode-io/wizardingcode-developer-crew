@@ -1,3 +1,4 @@
+import { VERSION } from "../version.ts";
 /** The size past which the plugin keeps its trace once as `trace.log.1` and starts a new one; the check reads up to twice it. */
 export const TRACE_MAX = 1048576;
 /** The characters of an error the plugin's trace keeps; the check prints a line of up to twice it. */
@@ -51,11 +52,13 @@ export function opencodePlugin(root: string, timeouts: Record<string, number>): 
 // It runs the engine's hooks as a child node process and carries their answers to OpenCode's hooks.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, lstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = ${JSON.stringify(root)};
+// The engine's version that wrote this file: crew runtime check calls an older one stale.
+const CREW_VERSION = ${JSON.stringify(VERSION)};
 const RUNTIME = "opencode";
 // The milliseconds a hook's child process may take, per engine event.
 const BOUNDS = ${JSON.stringify(bounds)};
@@ -73,6 +76,8 @@ const START_KEY = "wizardingcode-crew.start";
 const STATUS_KEY = "wizardingcode-crew.status";
 const MAX_CALL = 1000;
 const CTX_WAIT_MS = 5000;
+// The one bound of a stop's token reads, the session's and its children's together.
+const TOKENS_WAIT_MS = 5000;
 const FORM_WAIT_MS = 10 * 60 * 1000;
 const FORM_POLL_MS = 2000;
 const FORM_READS = 5;
@@ -257,6 +262,7 @@ export default {
     const ctxWait = typeof seams.ctxWait === "number" ? seams.ctxWait : CTX_WAIT_MS;
     const formWait = typeof seams.formWait === "number" ? seams.formWait : FORM_WAIT_MS;
     const formPoll = typeof seams.formPoll === "number" ? seams.formPoll : FORM_POLL_MS;
+    const tokensWait = typeof seams.tokensWait === "number" ? seams.tokensWait : TOKENS_WAIT_MS;
     // One call on ctx.session: given up after its wait, and a failure is a line of the trace.
     const asked = async (name, session, make) => {
       try {
@@ -274,7 +280,7 @@ export default {
     const recordOf = (parent, agent, at) => {
       const child = typeof parent === "string";
       if (at !== directory) return { kind: "other", child };
-      if (!child) return { kind: "top", started: false, starting: null, source: null, prompted: false, reopened: false, turn: 0, status: "", forms: new Set() };
+      if (!child) return { kind: "top", started: false, starting: null, source: null, prompted: false, reopened: false, turn: 0, status: "", forms: new Set(), synthetic: null };
       return typeof agent === "string" && agent.startsWith(ROLE_PREFIX)
         ? { kind: "role", child, parent, agent, ended: false }
         : { kind: "other", child };
@@ -300,6 +306,45 @@ export default {
       asking.set(id, ask);
       return ask;
     };
+
+    // A session's tokens spent: input, output, reasoning and cache written; a cache read is not spent.
+    const spentBy = (info) => {
+      const t = isObject(info) && isObject(info.tokens) ? info.tokens : null;
+      if (!t) throw new Error("session.get answered no tokens");
+      const cache = isObject(t.cache) ? t.cache : {};
+      return [t.input, t.output, t.reasoning, cache.write].reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0);
+    };
+    // The children of a session, listed at each read, since a child of any kind can start between
+    // two (item 2026-12-18-001). OpenCode 2.6.1 answers a page of \`data\` and a \`cursor\` whose
+    // \`next\` asks for the page after it (probed on 2026-12-22). Any other shape, or a cursor given
+    // twice, is a list that was not read.
+    const kidsOf = async (id) => {
+      const ids = new Set();
+      const cursors = new Set();
+      let cursor;
+      do {
+        const page = await ctx.session.list({ parentID: id, ...(cursor ? { cursor } : {}) });
+        if (!isObject(page) || !Array.isArray(page.data)) throw new Error("session.list answered no data");
+        for (const s of page.data) if (isObject(s) && typeof s.id === "string") ids.add(s.id);
+        cursor = page.data.length && isObject(page.cursor) ? page.cursor.next : null;
+        if (cursors.has(cursor)) throw new Error("session.list repeated a cursor");
+        cursors.add(cursor);
+      } while (typeof cursor === "string" && cursor);
+      return [...ids];
+    };
+    // The sum the engine gets as session_tokens: the list of children, then every session read in parallel, under one bound. A read that
+    // fails or passes it is traced and gives null, so the engine keeps its last sum and says so.
+    const sessionTokens = (id) =>
+      within(
+        kidsOf(id).then((kids) =>
+          Promise.all([id, ...kids].map((sid) => ctx.session.get({ sessionID: sid }).then(spentBy))),
+        ).then((spent) => spent.reduce((a, b) => a + b, 0)),
+        tokensWait,
+        "session.tokens",
+      ).catch((error) => {
+        note({ kind: "failed", session: id, outcome: "session.tokens", error: errorText(error) });
+        return null;
+      });
 
     // An ask: the form the person answers. True for an answered yes alone.
     const allowed = async (event) => {
@@ -400,8 +445,33 @@ export default {
       if (decision === "deny" || !isObject(event)) throw new Error(reason);
       if (!(await allowed({ ...event, reason }))) throw new Error(reason);
     });
+    // Whether the engine's index names a Persistent mode on in this project (and meets the test
+    // given): only then are tokens read (item 2026-12-18-001); with no mode nothing more is read
+    // than before.
+    // The project is the nearest folder with a .git, else the folder itself, as the engine finds it.
+    const modeOn = (meets = () => true) => {
+      try {
+        let root = directory;
+        while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
+        if (!existsSync(join(root, ".git"))) root = directory;
+        const index = JSON.parse(readFileSync(join(root, ".crew", "local", "persistent.json"), "utf8"));
+        return isObject(index) && index.on === true && meets(index);
+      } catch {
+        return false;
+      }
+    };
+    // What the tool answered, as OpenCode gives it (\`result\`): the engine reads what a command
+    // printed from it, as a crew start's or a crew persistent on's PostToolUse needs.
     await ctx.tool.hook("execute.after", async (event) => {
-      await run("post-tool-use", of(event));
+      const result = isObject(event) ? event.result : undefined;
+      // The shell call that turned the mode on: the mode has no owner yet, and what the session
+      // had spent by then is where its token count starts (item 2026-12-18-001).
+      const binding = isObject(event) && event.tool === "shell" && modeOn((index) => !index.owner);
+      await run("post-tool-use", {
+        ...of(event),
+        ...(result === undefined ? {} : { tool_response: result }),
+        ...(binding ? { session_tokens: await sessionTokens(event.sessionID) } : {}),
+      });
     });
 
     const contextFor = (id) => asked("session.context", id, () => ctx.session.context({ sessionID: id }));
@@ -438,6 +508,14 @@ export default {
         if (typeof id !== "string") return;
         const record = await known(id);
         if (record.kind !== "top") return;
+        // The plugin's own synthetic message come back as a prompt: the held turn goes on, and the
+        // engine is told no person spoke (item 2026-12-18-001). OpenCode 2.6.1 never runs the hook
+        // for a synthetic message; this guards a later release that would.
+        const said = isObject(event.prompt) && typeof event.prompt.text === "string" ? event.prompt.text : null;
+        if (record.synthetic !== null && said === record.synthetic) {
+          await run("prompt", { session_id: id, cwd: directory, person: false });
+          return;
+        }
         // A real prompt: a new turn, which no hold has reopened.
         record.prompted = true;
         record.reopened = false;
@@ -465,6 +543,8 @@ export default {
     // A top-level session's end: the engine judges it, and a block reopens the turn.
     const hold = async (id, record) => {
       const turn = record.turn;
+      // Read beside the context, never after it.
+      const tokens = modeOn() ? sessionTokens(id) : Promise.resolve(undefined);
       let last = "";
       try {
         last = lastAnswer(await contextFor(id));
@@ -479,6 +559,7 @@ export default {
         // count stands.
         ...(record.prompted || record.reopened ? { stop_hook_active: record.reopened } : {}),
         last_assistant_message: last,
+        ...(await tokens.then((n) => (n === undefined ? {} : { session_tokens: n }))),
       });
       if (!answer) return;
       if (answer.decision !== "block") return note({ kind: "hold", session: id, outcome: "released" });
@@ -489,6 +570,7 @@ export default {
       // Marked before the message goes: one that is delivered and answers late or fails still
       // counts as a reopening, so the engine's cap of blocks in a row holds.
       record.reopened = true;
+      record.synthetic = answer.reason;
       await asked("session.synthetic", id, () => ctx.session.synthetic({ sessionID: id, text: answer.reason }));
       note({ kind: "hold", session: id, outcome: "blocked" });
     };

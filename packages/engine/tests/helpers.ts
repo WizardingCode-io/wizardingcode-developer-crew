@@ -809,3 +809,14 @@ export function understandSkipped(root: string, env: NodeJS.ProcessEnv, id: stri
  */
 export const LEADS_ON_STANDARD = { team: { leads: "standard" } } as const;
 export const LEADS_POLICY_FILE = { ".crew/policy.json": JSON.stringify(LEADS_ON_STANDARD) };
+
+/** Numbers in [0, 1) from a seed, the same on every run, so a failing case can be run again. */
+export function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

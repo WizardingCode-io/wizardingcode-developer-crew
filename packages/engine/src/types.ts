@@ -716,8 +716,10 @@ export interface Decision {
 }
 
 export interface Approval {
-  /** `spec`: the user's approval of a spec; `audit`: a person's signature of an audit's report (SP8), never unattended. */
-  what: "spec" | "audit";
+  /** `spec`: the user's approval of a spec; `audit`: a person's signature of an audit's report (SP8), never unattended; `plan`: a person's approval of the plan, with its hash (item 2026-12-18-001), never unattended. */
+  what: "spec" | "audit" | "plan";
+  /** The `fileHash` of `plan.md` a plan approval approved: a changed plan reads as not approved. */
+  hash?: string;
   at: string;
   /** Absent in records written before 0.1.2, which read as the user's. */
   by?: DecidedBy;
@@ -741,6 +743,10 @@ export interface GapDecision {
   relayed?: boolean;
   /** Jev's marks (2026-10-28-004): at `decision add`, whether the stated default is the conservative answer and whether the question is the user's; at `decide`, whether the answer changes a risk area and which. */
   jev?: DecisionMarks;
+  /** Why the agent answered it from the context, under the Persistent mode (item 2026-12-18-001, D-3). */
+  reason?: string;
+  /** Answered by the agent under the Persistent mode: it counts whatever `unattendedDecisions` says. */
+  persistent?: true;
 }
 
 /** Jev's marks on a decision; a noul is null when the question was not asked (no default) and absent when Jev was not asked. */
@@ -750,6 +756,8 @@ export interface DecisionMarks {
   changesRisk?: number;
   area?: string;
   areaConfidence?: number;
+  /** Whether the answer skips, weakens or removes a gate, a test or a criterion (D-10), asked under the Persistent mode alone. */
+  changesGate?: number;
   model: string;
 }
 
@@ -879,6 +887,8 @@ export interface WorkItem {
   decisions?: GapDecision[];
   /** The debate, when the gap round found a decision with consequences. Absent before 0.4.0 and when none opened. */
   debate?: Debate;
+  /** The Persistent mode (item 2026-12-18-001): the index `.crew/local/persistent.json` wins when the two disagree. */
+  persistent?: PersistentMode;
   approvals: Approval[];
   /** Jev's dispute of the validator's rule (finding 94): held until a person clears it with crew resume <id> --clear-dispute or approves the spec (finding 254). */
   validatorDispute?: { at: string; condition: string; confidence: number | null };
@@ -1353,4 +1363,99 @@ export interface KnowledgeRecord {
   listed: string[];
   /** Why the base could not be read, when it could not: the item went on without it. */
   unreadable?: string;
+}
+
+/** Why the Persistent mode ended, or an owner turn left the item unproven (item 2026-12-18-001). */
+export type ExitKind =
+  | "done"
+  | "deadline"
+  | "token ceiling"
+  | "needs the person"
+  | "off"
+  | "runtime ended a held turn"
+  | "tampered"
+  | "permission mode"
+  | "owner replaced";
+
+export interface PersistentExit {
+  at: string;
+  kind: ExitKind;
+  /** The detail: the missing reason, `D-n`, the permission mode, the changed file, the earlier owner, or `by the person`. */
+  reason: string;
+  /** When the exit was written, when that is later than the event (a deadline found at a prompt). */
+  late?: string;
+}
+
+/** One round of the conclave's debate opened on a block the session could not clear (E-1). */
+export interface BlockRound {
+  n: number;
+  openedAt: string;
+  missing: string[];
+  /** The tree the round was opened on, `UNAVAILABLE` among its values (D-13). */
+  fingerprint?: string;
+  personalities: string[];
+  ruling?: {
+    at: string;
+    rootCause?: string;
+    solution?: string;
+    needsPerson?: string;
+    noSolution?: string;
+  };
+}
+
+/** The Persistent mode on its item (spec, "The record"). */
+export interface PersistentMode {
+  on: boolean;
+  /** Set by the PostToolUse of the on command; null until then. */
+  owner: string | null;
+  runtime: "claude-code" | "opencode";
+  startedAt: string;
+  /** When the command that turned it on last ran: a takeover keeps `startedAt` and sets this. */
+  onAt?: string;
+  /** The deadline, ISO. */
+  until: string;
+  maxTokens?: number;
+  tokens: { sum: number; unreadableSince?: string };
+  /**
+   * What the owner's sum stood at when it was bound, less what an earlier owner spent: taken off
+   * each later sum. Below zero when the earlier owner spent more.
+   */
+  tokensFrom?: number;
+  /** Realpath of each protected file → its hash at the start (`DELETED` for one missing). */
+  hashes: Record<string, string>;
+  branch: string;
+  /** The hash of the Jev it was turned on with (AC-46): an agent's decision counts on no other. */
+  jev?: string;
+  /** The engine's version that turned it on. */
+  engine: string;
+  holds: number;
+  idle: { ticks: number; free: number; minMissing: number; seen: string[] };
+  rounds: BlockRound[];
+  /** The newest 50. */
+  exits: PersistentExit[];
+  endedAt?: string;
+}
+
+/** `.crew/local/persistent.json`: the checkout's index of the mode, which every session reads. */
+export interface PersistentIndex {
+  item: string;
+  owner: string | null;
+  until: string;
+  on: boolean;
+  /** The exits of a hand-edited item, or of an owner off the mode's branch, which the engine never saves over. */
+  exits: PersistentExit[];
+  /**
+   * What the owner's Stop checks off the mode's branch, where the item's tracked file is the other
+   * branch's copy: the start, the ceiling, the runtime, the protected hashes and the last token sum.
+   */
+  guard?: PersistentGuard;
+}
+
+export interface PersistentGuard {
+  startedAt: string;
+  maxTokens?: number;
+  runtime: PersistentMode["runtime"];
+  hashes: Record<string, string>;
+  tokens?: { sum: number; unreadableSince?: string };
+  tokensFrom?: number;
 }

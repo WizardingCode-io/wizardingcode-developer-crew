@@ -416,3 +416,110 @@ test("DEBT-AC-7-held: a printed id another live session holds claims nothing", a
   expect(itemOf("s-a")).toBeUndefined();
   expect(itemOf("s-b")).toBe(b);
 });
+
+test("2026-12-18-001 AC-33: the on command's printed line binds the owner on the item and in the index, and none when another live session owns the mode or the mode started before the command", async () => {
+  const { work, ctx } = session();
+  const { newMode, readIndex, writeIndex } = await import("../src/persistent.ts");
+  const { loadWork } = await import("../src/work.ts");
+  const { updateState } = await import("../src/state.ts");
+  const startMode = (startedAt: Date) => {
+    const fresh = loadWork(ctx.paths, work.id).work;
+    if (!fresh) throw new Error("no work");
+    fresh.persistent = newMode({
+      runtime: "claude-code",
+      now: startedAt,
+      until: "2099-01-01T00:00:00.000Z",
+      hashes: {},
+      branch: `crew/${work.id}`,
+      engine: "1.0.5",
+    });
+    saveWork(ctx.paths, fresh);
+    writeIndex(ctx.paths, () => ({
+      item: work.id,
+      owner: null,
+      until: "2099-01-01T00:00:00.000Z",
+      on: true,
+      exits: [],
+    }));
+  };
+  const post = () =>
+    onPostToolUse(ctx, {
+      tool_name: "Bash",
+      tool_input: { command: `crew persistent ${work.id} on --until 2h` },
+      tool_response: { stdout: `persistent on ${work.id} until 2099-01-01T00:00:00.000Z\n` },
+    });
+  const persistentAt = (at: string) =>
+    updateState(ctx.paths, (state) => {
+      const s = state.sessions.s ?? { baseline: null, stopBlocks: 0 };
+      s.persistentAt = at;
+      state.sessions.s = s;
+    });
+  // The mode started before the command was let through: not this command's mode.
+  persistentAt(new Date().toISOString());
+  startMode(new Date(Date.now() - 60_000));
+  post();
+  expect(loadWork(ctx.paths, work.id).work?.persistent?.owner).toBeNull();
+  // Another live session owns it.
+  persistentAt(new Date(Date.now() - 1000).toISOString());
+  startMode(new Date());
+  writeIndex(ctx.paths, (i) => (i ? { ...i, owner: "other" } : i));
+  updateState(ctx.paths, (state) => {
+    state.sessions.other = { baseline: null, stopBlocks: 0, seenAt: new Date().toISOString() };
+  });
+  post();
+  expect(readIndex(ctx.paths)?.owner).toBe("other");
+  // Bound.
+  persistentAt(new Date(Date.now() - 1000).toISOString());
+  startMode(new Date());
+  post();
+  expect(loadWork(ctx.paths, work.id).work?.persistent?.owner).toBe("s");
+  expect(readIndex(ctx.paths)?.owner).toBe("s");
+  expect(loadState(ctx.paths).sessions.s?.persistentAt).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-33: on OpenCode 2 the tool's result the plugin hands on, as readOpencode reads it, binds the owner on the item and in the index (AC-31's second observation)", async () => {
+  const { work, ctx } = session();
+  const { newMode, readIndex, writeIndex } = await import("../src/persistent.ts");
+  const { loadWork } = await import("../src/work.ts");
+  const { updateState } = await import("../src/state.ts");
+  const { RUNTIMES } = await import("../src/runtimes.ts");
+  updateState(ctx.paths, (state) => {
+    const s = state.sessions.s ?? { baseline: null, stopBlocks: 0 };
+    s.persistentAt = new Date(Date.now() - 1000).toISOString();
+    state.sessions.s = s;
+  });
+  const fresh = loadWork(ctx.paths, work.id).work;
+  if (!fresh) throw new Error("no work");
+  fresh.persistent = newMode({
+    runtime: "opencode",
+    now: new Date(),
+    until: "2099-01-01T00:00:00.000Z",
+    hashes: {},
+    branch: `crew/${work.id}`,
+    engine: "1.0.5",
+  });
+  saveWork(ctx.paths, fresh);
+  writeIndex(ctx.paths, () => ({
+    item: work.id,
+    owner: null,
+    until: "2099-01-01T00:00:00.000Z",
+    on: true,
+    exits: [],
+  }));
+  // What the OpenCode 2 plugin sends after the shell ran (OpenCode 2.6.1's recorded `result`).
+  const line = `persistent on ${work.id} until 2099-01-01T00:00:00.000Z\n`;
+  const sent = {
+    session_id: "s",
+    cwd: ctx.paths.root,
+    tool_name: "shell",
+    tool_input: { command: `crew persistent ${work.id} on --until 2h` },
+    tool_response: {
+      output: { exitCode: 0, truncated: false, output: line },
+      content: [{ type: "text", text: line }],
+      metadata: { status: "completed", truncated: false, exit: 0 },
+    },
+  };
+  onPostToolUse(ctx, RUNTIMES.opencode.readPayload("post-tool-use", sent, ctx.paths.root));
+  expect(loadWork(ctx.paths, work.id).work?.persistent?.owner).toBe("s");
+  expect(readIndex(ctx.paths)?.owner).toBe("s");
+});

@@ -9,8 +9,10 @@ import { sleep, withLock } from "../lock.ts";
 import { loadItemMail, reply } from "../mail.ts";
 import { mailStatus } from "../mail-status.ts";
 import { CLARIFICATIONS_HEADING, PLAIN_READING, READING_FILE, workDir } from "../paths.ts";
+import { openRoundNumber } from "../persistent.ts";
 import { clearWorking } from "../state.ts";
 import { PERSONALITIES, ROLE_NAMES, TEAMS, type TeamDef } from "../team.ts";
+import { usageOf } from "../transcript-usage.ts";
 import type { Message, Personality, RoleRecord, TeamName, WorkItem, WorkKind } from "../types.ts";
 import { fileHash, LEAD_LINE, leadSuffix, replyFile } from "../validation.ts";
 import { spendWitness } from "../witness.ts";
@@ -181,8 +183,6 @@ export function roleAnswer(
   return (lastMessage ?? "").trim();
 }
 
-const SPENT = ["input_tokens", "output_tokens", "cache_creation_input_tokens"];
-
 /**
  * What a role's transcript says, read once (finding 152): the tokens it spent (input, output and
  * cache written, once per request, since one usage object repeats on every content block of a
@@ -201,13 +201,10 @@ function tokensOf(parsed: Line[]): { tokens: number; from: "transcript" | "none"
   const perRequest = new Map<string, number>();
   let unnamed = 0;
   for (const line of parsed) {
-    const usage = line.type === "assistant" ? line.message?.usage : undefined;
-    if (!usage) continue;
+    const spent = usageOf(line);
+    if (spent === null) continue;
     const key = typeof line.requestId === "string" ? line.requestId : `line-${unnamed++}`;
     if (perRequest.has(key)) continue;
-    let spent = 0;
-    for (const field of SPENT)
-      if (typeof usage[field] === "number") spent += usage[field] as number;
     perRequest.set(key, spent);
   }
   if (!perRequest.size) return { tokens: 0, from: "none" };
@@ -276,7 +273,21 @@ export function gatesRuling(answer: string): string | null {
  * critic), the shape of the answer and the item's kind: on an audit (SP8 Task 4) a reviewer's
  * findings and the researcher's dependencies go under `audit/`, where the report reads them.
  */
-export function answerFile(agent: string, answer: string, kind?: WorkKind): string {
+export function answerFile(
+  agent: string,
+  answer: string,
+  kind?: WorkKind,
+  /** The Persistent mode's open block round (item 2026-12-18-001): its roles file under `conclave/block-<n>/`. */
+  blockRound?: number | null,
+): string {
+  if (
+    blockRound &&
+    (/^expert-\d+$/.test(agent) ||
+      agent === "fault-finder" ||
+      agent === "devils-advocate" ||
+      (agent === "judge" && gatesRuling(answer) === null))
+  )
+    return `conclave/block-${blockRound}/${agent}.md`;
   if (kind === "audit") {
     if (agent.startsWith("review-")) return `audit/${agent.slice("review-".length)}.findings.md`;
     if (agent === "researcher") return "audit/dependencies.findings.md";
@@ -733,7 +744,7 @@ export function fileAnswer(
     // and never written over (finding 125); the review files keep their rounds at the record.
     const plain = headless
       ? `conclave/${headlessLeadStem(dir, roles)}.md`
-      : answerFile(agent, answer, kindOfItem(work));
+      : answerFile(agent, answer, kindOfItem(work), openRoundNumber(work));
     // A second and a third reader of a new site's design file beside the first, never over it. On
     // any other item a later reviewer's findings take the plain file, as before: the ui-ux gate
     // reads that one file, and a reviewer launched again after a cut-off one must reach it.

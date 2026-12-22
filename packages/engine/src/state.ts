@@ -32,6 +32,16 @@ export interface SessionState {
   startActive?: string;
   /** The `startedAt` of each engine run whose marker let one of this session's turns end (finding 146). */
   runPermits?: string[];
+  /** When the session's last `crew persistent on` was let through (item 2026-12-18-001): a mode started before it is not that command's. */
+  persistentAt?: string;
+  /** The owner's last Stop held the turn and no Stop has let it end since. */
+  heldOpen?: boolean;
+  /** The session's turn began with a person's prompt, not a hold. */
+  personTurn?: boolean;
+  /** The prompts Claude Code listed as scheduled at the owner's last Stop: one of them is no person's. */
+  scheduled?: string[];
+  /** The permission mode the session's last PreToolUse carried. */
+  permissionMode?: string;
 }
 
 /** A role the session launched through the Agent tool and whose stop has not come (SP7 §14): what the mod shows as working. */
@@ -167,6 +177,15 @@ function wellShapedSessions(raw: unknown): Record<string, SessionState> {
     if (s.seenAt !== undefined && !isDate(s.seenAt)) continue;
     if (s.endedAt !== undefined && !isDate(s.endedAt)) continue;
     if (s.startAt !== undefined && !isDate(s.startAt)) continue;
+    if (s.persistentAt !== undefined && !isDate(s.persistentAt)) continue;
+    if (s.heldOpen !== undefined && typeof s.heldOpen !== "boolean") continue;
+    if (s.personTurn !== undefined && typeof s.personTurn !== "boolean") continue;
+    if (
+      s.scheduled !== undefined &&
+      !(Array.isArray(s.scheduled) && s.scheduled.every((p) => typeof p === "string"))
+    )
+      continue;
+    if (s.permissionMode !== undefined && typeof s.permissionMode !== "string") continue;
     if (s.cwd !== undefined && typeof s.cwd !== "string") continue;
     if (s.item !== undefined && !(typeof s.item === "string" && WORK_ID.test(s.item))) continue;
     if (

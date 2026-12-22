@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { UserConfig } from "./types.ts";
 
@@ -55,6 +56,33 @@ export function jevConfig(env: NodeJS.ProcessEnv, config: UserConfig): JevConfig
     configured: key !== null || canned !== null,
     refused,
   };
+}
+
+/** The two variables that name where Jev is reached; a command line may set either. */
+const JEV_PLACE_VARIABLES = ["WIZARDINGCODE_JEV_ENDPOINT", "WIZARDINGCODE_JEV_MODEL"] as const;
+
+/**
+ * Where Jev is reached for an agent's decision under the Persistent mode (AC-46): the user's config
+ * and the defaults, with the key of the environment. The environment's endpoint and model are left
+ * out, since the agent that asks writes the command's line.
+ */
+export function modeJev(env: NodeJS.ProcessEnv, config: UserConfig): JevConfig {
+  const own = { ...env };
+  for (const name of JEV_PLACE_VARIABLES) delete own[name];
+  return jevConfig(own, config);
+}
+
+/** The hash a mode records of the Jev it was turned on with: the endpoint, the model, a canned file's text. */
+export function jevSeal(cfg: Pick<JevConfig, "endpoint" | "model" | "canned">): string {
+  let answers: string | null = null;
+  if (cfg.canned !== null)
+    try {
+      answers = readFileSync(cfg.canned, "utf8");
+    } catch {
+      answers = null;
+    }
+  const text = JSON.stringify([cfg.endpoint, cfg.model, answers]);
+  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
 }
 
 /** The three primitives as the API takes them: a noul (yes or no), a choice (one of a set), a score (a level of an ordered list). */

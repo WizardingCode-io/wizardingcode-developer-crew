@@ -1,7 +1,8 @@
-import { isAbsolute, join, relative } from "node:path";
+import { statSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { type Parsed, parse } from "../argv.ts";
 import { isWatched } from "../fingerprint.ts";
-import { nowIso } from "../fs.ts";
+import { nowIso, readText } from "../fs.ts";
 import { braceExpand, escapeRegExp, normalizePathWord, segmentMatches } from "../glob.ts";
 import {
   AUDIT_OPEN_FILES,
@@ -10,7 +11,10 @@ import {
   PROTECTED_WORK_FILES,
   REVIEW_OPEN_SEGMENT,
 } from "../paths.ts";
+import { notAPersonsTurn, protectedFiles, protectedKeys, readIndex } from "../persistent.ts";
 import { loadPolicy, POLICY_CHANGE_RULE, unattendedPolicyChange } from "../policy.ts";
+import { joinWords } from "../run.ts";
+import { ENGINE_EVENTS, pluginRoot } from "../runtimes.ts";
 import {
   type CommandWrapper,
   EXPANSION_CHARS,
@@ -192,7 +196,8 @@ function variableDenial(cleaned: string): string | null {
 // alone in a piece (`fi`, `done`, `esac`) and run nothing.
 const KEYWORDS = [...LEADING_KEYWORDS, "fi", "done", "in", "esac"];
 const WRAPPER_BY_NAME = new Map(WRAPPERS.map((w) => [w.name, w]));
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
+/** An assignment word (`NAME=value`, `NAME+=value`): the name, a `+` when it appends, the value. */
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$/s;
 // A group's braces stand alone as words (the shell reader separates at parentheses, so none reaches
 // a word); a `{` glued to a word is a brace expansion, read with the word.
 const BRACKETS = ["{", "}"];
@@ -339,22 +344,26 @@ const NPX_RUNNER = new RegExp(
   String.raw`^(?:.*[\/\\])?(?:${NPX_RUNNERS.join("|")})${runnerSuffix(RUNNER_SUFFIXES.npx)}$`,
   "i",
 );
-/** The arguments of a crew command, when the words are one (`crew …`, `/x/crew.mjs …`, `node [options] …/crew.mjs …`, `npx [options] crew …`); null otherwise. */
-function crewArgs(words: string[]): string[] | null {
-  const [first] = words;
-  if (first === undefined) return null;
-  if (CREW_COMMAND.test(first)) return words.slice(1);
+/** The JS or npx runner a command starts with and where its target stands among the words (`node [options] <target>`), or null for any other program. */
+function runnerTarget(words: string[]): { kind: RunnerKind; at: number } | null {
+  const first = words[0] ?? "";
   const kind: RunnerKind | null = JS_RUNNER.test(first)
     ? "js"
     : NPX_RUNNER.test(first)
       ? "npx"
       : null;
-  if (kind) {
-    const { end } = runnerOptions(words, kind);
-    const target = words[end] ?? "";
-    if (kind === "js" ? CREW_BUNDLE.test(target) : target === "crew") return words.slice(end + 1);
-  }
-  return null;
+  return kind ? { kind, at: runnerOptions(words, kind).end } : null;
+}
+/** The arguments of a crew command, when the words are one (`crew …`, `/x/crew.mjs …`, `node [options] …/crew.mjs …`, `npx [options] crew …`); null otherwise. */
+function crewArgs(words: string[]): string[] | null {
+  const [first] = words;
+  if (first === undefined) return null;
+  if (CREW_COMMAND.test(first)) return words.slice(1);
+  const runner = runnerTarget(words);
+  if (!runner) return null;
+  const target = words[runner.at] ?? "";
+  const crew = runner.kind === "js" ? CREW_BUNDLE.test(target) : target === "crew";
+  return crew ? words.slice(runner.at + 1) : null;
 }
 /** One simple command as the hook reads it: its text and tokens as the shell reader gave them (every rule that reads a piece's words reads these), the pieces of its substitutions, the bodies of its here-documents, its program (by name), what `withoutLead` read (the words behind the lead, its redirects gone, whether `xargs` stood in it, env's unset names, a wrapper's string option) and its crew arguments when it is one. */
 interface Command extends Lead {
@@ -472,10 +481,19 @@ const WATCH_VALUED = new Set(["-n", "--interval"]);
  * "…"`, `flock f -c "…"`, `script -c "…"`, `su -c "…"`), a shell's `-c` script, a here-string or a
  * here-document a shell reads, `eval`'s words, `trap`'s first word (run when the signal comes), the
  * words of every `find -exec` group, each up to its `;` or its `{} +`, quoted for the re-read and
- * joined by ` ; `, npx's `-c`, `watch`'s words.
+ * joined by ` ; `, npx's `-c`, `watch`'s words; where `crewGiven` asks, a crew command's own after
+ * `--`.
  */
-function handedOn({ program, words, script, tokens, heredocs }: Command): string | null {
+function handedOn(
+  { program, words, script, tokens, heredocs }: Command,
+  crewGiven: boolean,
+): string | null {
   if (script !== undefined) return script;
+  // What the crew is given to run after `--` (`crew tdd … -- <cmd>`): the engine runs it, and no
+  // hook sees it there. Read while a Persistent mode is on alone.
+  const crew = crewGiven ? crewArgs(words) : null;
+  const own = crew?.indexOf("--") ?? -1;
+  if (crew && own !== -1) return joinWords(crew.slice(own + 1));
   const shell = shellScript(program, words);
   if (shell !== null) return shell;
   // A here-string or a here-document is a command line only when a shell reads it (`bash <<< "…"`,
@@ -553,8 +571,142 @@ interface Walk {
   found: Found[];
   unreadable: string | null;
 }
+/** The variable a program word names alone (`$X`, `${X}`), or null. */
+function programVariable(word: string): string | null {
+  return /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(word)?.slice(1).find(Boolean) ?? null;
+}
+
 /**
- * The one walk of a command line every rule of the hook reads: every simple command in it, at any
+ * Records the `NAME=value` words of a plain piece (`noteSetting` lets no expansion reach here). A
+ * `+=`, or a second value for a name already set on the line, leaves the name unread for the rest
+ * of the line: the hook keeps one value per name and takes the conservative side.
+ */
+function noteAssignments(words: string[], assigned: Map<string, string | null>): void {
+  for (const word of words) {
+    const match = ASSIGNMENT.exec(word);
+    if (!match) continue;
+    const [, name = "", append, value = ""] = match;
+    const known = assigned.has(name);
+    if (append || (known && assigned.get(name) !== value)) assigned.set(name, null);
+    else if (!known) assigned.set(name, value);
+  }
+}
+
+/** The name an assignment word sets, or null. */
+function assignedName(word: string): string | null {
+  return ASSIGNMENT.exec(word)?.[1] ?? null;
+}
+
+/**
+ * Whether a piece stands where the shell keeps what it assigns: at the start of the line or of a
+ * substitution, or after `;` or a newline, and followed by `;` or a newline (or by nothing). An
+ * assignment after `&&` or `||`, inside `( … )`, piped, put in the background, or in a branch of
+ * `if`, `case` or a loop may not hold when the next piece runs (security lead, spec R-1).
+ */
+function keptWhere(text: string, read: Piece[], at: number): boolean {
+  const piece = read[at];
+  const first = piece?.tokens[0];
+  const last = piece?.tokens[piece.tokens.length - 1];
+  if (!first || !last) return false;
+  const before = read[at - 1]?.tokens.at(-1);
+  if (before) {
+    if (!/^[ \t]*[;\n][\s;]*$/.test(text.slice(before.to, first.from))) return false;
+  } else {
+    const lead = text.slice(0, first.from).replace(/\s+$/, "");
+    if (lead !== "" && !lead.endsWith("$(") && !lead.endsWith("`")) return false;
+  }
+  const after = read[at + 1]?.tokens[0];
+  return after === undefined || /^[ \t]*[;\n][\s;]*$/.test(text.slice(last.to, after.from));
+}
+
+/**
+ * What a piece does to the line's variables (D-12 of item 2026-12-18-001, security lead's spec
+ * returns). The hook trusts a value only while the line, up to the command that uses it, is a run of
+ * pieces of assignments alone at its top level (`keptWhere`), each value free of any expansion and
+ * none of them `IFS`. Any other piece may set a name the hook cannot follow (a builtin such as
+ * `export`, `declare -n`, `read` or `print -v`, a function, `${X::=…}`, a trap, a branch, a group),
+ * so it leaves every name unread for the rest of the line, as release 1.0.5 read `$X`. Returns
+ * whether the line is still trusted after the piece.
+ */
+function noteSetting(
+  text: string,
+  read: Piece[],
+  at: number,
+  trusted: boolean,
+  assigned: Map<string, string | null>,
+): boolean {
+  const piece = read[at];
+  const words = withoutRedirects(piece?.tokens ?? []);
+  const names = words.map(assignedName);
+  const plain =
+    trusted &&
+    words.length > 0 &&
+    names.every((name) => name !== null && name !== "IFS") &&
+    !(piece?.tokens ?? []).some((t) => t.expands || /[$`]/.test(t.raw)) &&
+    keptWhere(text, read, at);
+  if (plain) {
+    noteAssignments(words, assigned);
+    return true;
+  }
+  for (const name of assigned.keys()) assigned.set(name, null);
+  for (const name of names) if (name !== null) assigned.set(name, null);
+  return false;
+}
+
+/** The words that name what a command runs: its program, and a runner's target. */
+function programWords(words: string[]): number[] {
+  const runner = runnerTarget(words);
+  return runner ? [0, runner.at] : [0];
+}
+
+/** An expansion, a substitution or a pattern anywhere in a word: the shell, not the hook, decides what it names. */
+const UNREAD_PROGRAM = new RegExp(`[${EXPANSION_CHARS}${PATTERN_CHARS.replace("[", "\\[")}]`);
+
+/**
+ * The program, or the runner's target, that the hook cannot read: a word holding an expansion, a
+ * substitution or a pattern anywhere (`$X`, `cr${E}w`, `/bin/$C`, `cr[e]w`, `node /p/$N.mjs`), once
+ * `withAssigned` has put a value it could read in its place. Null when both read plainly.
+ */
+function unreadProgram(words: string[]): string | null {
+  for (const at of programWords(words)) {
+    const word = words[at] ?? "";
+    // `[` and `[[` are the shell's own tests, and no pattern.
+    if (UNREAD_PROGRAM.test(word) && !/^\[\[?$/.test(word)) return word;
+  }
+  return null;
+}
+
+/**
+ * A command whose program, or whose runner's target, is a variable the line assigned before it,
+ * read with the value in its place (D-12 of item 2026-12-18-001): `CREW=crew; $CREW approve …` and
+ * `X=/p/crew.mjs; node $X approve …` are crew commands to every rule. A value of several words, or
+ * one that is itself a lead (`env`, an assignment), is left unread: the shell would split or run it
+ * as more than one word. Any other command is returned as it is.
+ */
+function withAssigned(command: Command, assigned: Map<string, string | null>): Command {
+  const words = [...command.words];
+  let changed = false;
+  for (const at of programWords(words)) {
+    const name = programVariable(words[at] ?? "");
+    const value = name === null ? undefined : assigned.get(name);
+    if (value === undefined || value === null || value === "" || /\s/.test(value)) continue;
+    if (at === 0 && withoutLead([value]).words[0] !== value) continue;
+    words[at] = value;
+    changed = true;
+  }
+  if (!changed) return command;
+  const args = crewArgs(words);
+  return {
+    ...command,
+    words,
+    program: (words[0] ?? "").replace(/^.*\//, ""),
+    args: args ? args.flatMap(splitFlagValue) : null,
+  };
+}
+
+/**
+ * The one walk of a command line every rule of the hook reads (`crewGiven`: what a crew command is
+ * given after `--` too, for the Persistent mode's rule alone): every simple command in it, at any
  * depth, each before those inside it (in each simple command, inside its substitutions as the shell
  * reader read them apart, inside what a wrapper, a shell, `eval`, `trap`, `find -exec`, npx or
  * `watch` is given to run). Each knows whether `xargs` stood in a lead above it (its words then
@@ -562,7 +714,7 @@ interface Walk {
  * value never passes as the verb and a script never hides a command (security review, rounds 3, 4,
  * 7, 12 and 13).
  */
-function walk(command: string): Walk {
+function walk(command: string, crewGiven = false): Walk {
   const found: Found[] = [];
   let unreadable: string | null = null;
   const pieces = (text: string): Piece[] => {
@@ -570,17 +722,28 @@ function walk(command: string): Walk {
     unreadable ??= reading.unclosed;
     return reading.pieces;
   };
-  const visit = (read: Piece[], inherited: boolean): void => {
-    for (const piece of read) {
-      const command = commandOf(piece);
+  // `assigned` holds the variables the line set before a piece, by name (`CREW=…; $CREW …`, D-12
+  // of item 2026-12-18-001), in the line's order: a piece of assignments alone records them. A
+  // substitution inherits them and sets nothing outside itself; a string handed to a shell or a
+  // wrapper starts with none, as a child shell does with variables not exported.
+  const visit = (
+    text: string,
+    read: Piece[],
+    inherited: boolean,
+    assigned: Map<string, string | null>,
+  ): void => {
+    let trusted = true;
+    for (const [at, piece] of read.entries()) {
+      const command = withAssigned(commandOf(piece), assigned);
+      trusted = noteSetting(text, read, at, trusted, assigned);
       const viaXargs = inherited || command.viaXargs;
-      const handed = handedOn(command);
+      const handed = handedOn(command, crewGiven);
       found.push({ ...command, viaXargs, handed });
-      visit(piece.inner, viaXargs);
-      if (handed !== null) visit(pieces(handed), viaXargs);
+      visit(text, piece.inner, viaXargs, new Map(assigned));
+      if (handed !== null) visit(handed, pieces(handed), viaXargs, new Map());
     }
   };
-  visit(pieces(command), false);
+  visit(command, pieces(command), false, new Map());
   return { found, unreadable };
 }
 /**
@@ -604,13 +767,15 @@ const MARK_WORDS: readonly string[] = ["unmark", "mark"];
  * The user-only command among crew's, read from its parsed words (SP2a review, finding C1: the id
  * and the flags in any order): skip, approve, accept, decide, an objection's waive, profile confirm
  * or set, policy accept or set, a task's merge with --force, a task's drop (finding 30). A help
- * lookup records nothing, so it is none (finding 22). `policyCommand` names the two that change or accept the policy (and an
+ * lookup records nothing, so it is none (finding 22), unless `helpExempts` is false: most of these
+ * commands read no help word and run. `policyCommand` names the two that change or accept the policy (and an
  * unreadable word after `policy`, taken for one on the conservative side), asked even where the
  * policy relays the rest, since the policy that governs signatures is itself signed by a prompt
  * (ADR 0005). A verb the hook cannot read may be any of these, so it is one.
  */
 function userOnlyCommand(
   args: string[],
+  helpExempts = true,
 ): { parsed: Parsed; policyCommand: boolean; presence: boolean } | null {
   const parsed = parse(args);
   const [verb, second, third] = parsed.positional;
@@ -620,7 +785,8 @@ function userOnlyCommand(
     verb === "knowledge" &&
     second !== undefined &&
     (MARK_WORDS.includes(second) || UNREADABLE_VERB.test(second));
-  if ((parsed.flags.help === true || parsed.positional.includes("-h")) && !aMark) return null;
+  const help = parsed.flags.help === true || parsed.positional.includes("-h");
+  if (helpExempts && help && !aMark) return null;
   // A doubt's record says whether a person was there to answer (SP3 Task 4): never asked, but
   // where nobody watches the command must say so with --mode, as a decision must.
   const presence = verb === "question" && third === "add";
@@ -647,6 +813,8 @@ function userOnlyCommand(
     // A person's yes or no to an install is recorded by a person alone (ADR 0025).
     (verb === "sources" && recordsSources(parsed)) ||
     verb === "approve" ||
+    // The Persistent mode's switch is a person's (item 2026-12-18-001).
+    verb === "persistent" ||
     verb === "accept" ||
     verb === "decide" ||
     // One more round past a cap is the user's to grant (SP7 §6.1).
@@ -708,7 +876,7 @@ function userOnlyCommand(
  * readable item clears the wait alone and is free, a dispute held or not.
  */
 function resumeDecision(
-  ctx: HookContext,
+  ctx: Pick<HookContext, "paths">,
   args: string[],
 ): { parsed: Parsed; policyCommand: boolean; presence: boolean } | null {
   const parsed = parse(args);
@@ -740,13 +908,46 @@ function auditApproval(
 ): Decision | null {
   const [verb, , what] = parsed.positional;
   if (verb !== "approve" || what === undefined) return null;
-  if (what !== "audit" && !UNREADABLE_VERB.test(what)) return null;
+  if (what !== "audit" && what !== "plan" && !UNREADABLE_VERB.test(what)) return null;
+  // A plan's approval is a person's alone, as an audit's signature (item 2026-12-18-001, D-4).
+  const thing = what === "plan" ? "a plan is approved" : "an audit's report is signed";
   return personOnly(parsed, permissionMode, headless, policy, {
     unwatched: (where) =>
-      `Crew: an audit's report is signed by a person and no person is watching this session (${where}): run crew await <id> user and end the turn`,
+      `Crew: ${thing} by a person and no person is watching this session (${where}): run crew await <id> user and end the turn`,
     withMode: (mode) =>
       `Crew: a person is present (${mode} mode); run the command without --mode so they are asked`,
-    ask: "Crew: an audit's report is signed by a person: this command records their signature",
+    ask:
+      what === "plan"
+        ? "Crew: a plan is approved by a person: this command records their approval"
+        : "Crew: an audit's report is signed by a person: this command records their signature",
+  });
+}
+
+/**
+ * `crew persistent <id> on|off|bounds` (item 2026-12-18-001): a person's, with no unattended form.
+ * `on` is let through under the `auto` permission mode alone where the runtime names one, so the
+ * person's word is recorded in a watched session (spec, "Turning the mode on", check 1).
+ */
+function persistentSwitch(
+  parsed: Parsed,
+  permissionMode: string | undefined,
+  headless: boolean,
+  policy: Policy,
+): Decision | null {
+  const [verb, , sub] = parsed.positional;
+  if (verb !== "persistent") return null;
+  const on = sub === "on" || sub === undefined || UNREADABLE_VERB.test(sub);
+  if (on && permissionMode !== undefined && permissionMode !== "auto")
+    return [
+      "deny",
+      `Crew: the Persistent mode is turned on in a watched session, under the auto permission mode (this session runs under ${permissionMode}): switch to auto and run it again`,
+    ];
+  return personOnly(parsed, permissionMode, headless, policy, {
+    unwatched: (where) =>
+      `Crew: the Persistent mode is a person's switch and no person is watching this session (${where}): run crew await <id> user and end the turn`,
+    withMode: (mode) =>
+      `Crew: a person is present (${mode} mode); run the command without --mode so they are asked`,
+    ask: "Crew: the Persistent mode is a person's switch: this command records their word",
   });
 }
 
@@ -2113,9 +2314,406 @@ function namesEngineFile(written: string, unquoted: string, command: string): bo
   );
 }
 
+/** The git verbs a neighbour may not run while a mode is on (spec, "A neighbour is read-only", E-3). */
+const NEIGHBOUR_GIT = new Set([
+  "commit",
+  "checkout",
+  "switch",
+  "reset",
+  "stash",
+  "rebase",
+  "cherry-pick",
+  "revert",
+]);
+const GIT_VALUED_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
+
+/** The git verb and its words in a simple command, or null when it is not git. */
+function gitVerb(found: Found): { verb: string; rest: string[] } | null {
+  if (basename(found.program) !== "git") return null;
+  const words = found.words.slice(1);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i] as string;
+    if (GIT_VALUED_OPTIONS.has(w)) {
+      i++;
+      continue;
+    }
+    if (w.startsWith("-")) continue;
+    return { verb: w, rest: words.slice(i + 1) };
+  }
+  return null;
+}
+
+/** The neighbour's git command the mode denies, named, or null. */
+function neighbourGit(found: Found): string | null {
+  const git = gitVerb(found);
+  if (!git) return null;
+  if (NEIGHBOUR_GIT.has(git.verb)) return `git ${git.verb}`;
+  if (
+    git.verb === "branch" &&
+    git.rest.some((w) => /^-[a-zA-Z]*[fDmM]|^--(force|delete|move)\b/.test(w))
+  )
+    return `git branch ${git.rest.find((w) => w.startsWith("-"))}`;
+  if (git.verb === "worktree" && git.rest[0] === "add") return "git worktree add";
+  return null;
+}
+
+/** The text of a keyed file after a write tool's call, or null when it cannot be told. */
+function writtenText(tool: string, input: Record<string, unknown>, current: string): string | null {
+  if (tool === "Write") return typeof input.content === "string" ? input.content : null;
+  const apply = (text: string, edit: Record<string, unknown>): string | null => {
+    const from = edit.old_string;
+    const to = edit.new_string;
+    if (typeof from !== "string" || typeof to !== "string") return null;
+    return edit.replace_all === true ? text.split(from).join(to) : text.replace(from, () => to);
+  };
+  if (tool === "Edit") return apply(current, input);
+  if (tool === "MultiEdit" && Array.isArray(input.edits)) {
+    let text: string | null = current;
+    for (const edit of input.edits as Record<string, unknown>[]) {
+      if (text === null) return null;
+      text = apply(text, edit);
+    }
+    return text;
+  }
+  return null;
+}
+
+/**
+ * The commands a person runs that a turn no person opened may not (spec, "Denials while the mode is
+ * on", widened by the person on 2026-12-20 after the security gate's finding): every command the
+ * hook reads as the person's (`userOnlyCommand`, a resume that clears a dispute) and `await <id>
+ * user`, but `crew decide … --reason`, the agent's own decision under the mode, and a question's
+ * record, which says only who was there to answer.
+ */
+export function heldTurnCommand(ctx: Pick<HookContext, "paths">, args: string[]): string | null {
+  const parsed = parse(args);
+  const [verb, , sub] = parsed.positional;
+  if (verb === "await" && sub === "user") return "crew await <id> user";
+  if (verb === "decide" && typeof parsed.flags.reason === "string") return null;
+  // Asking for help exempts nothing here: most of these commands read no help word and run.
+  const person = userOnlyCommand(args, false);
+  if ((person && !person.presence) || resumeDecision(ctx, args))
+    return `crew ${typeof verb === "string" ? verb : "(unreadable)"}`;
+  return null;
+}
+
+/**
+ * A written path that names the home folder the way a shell command does (`~/`, `$HOME/`,
+ * `${HOME}/`) read under HOME, so a write to a home file that runs the hook is compared with the
+ * protected files like any other; any other `$` or backtick word is left as it is and skipped.
+ */
+function homeWord(word: string, home: string | undefined): string {
+  if (!home) return word;
+  const m = /^(?:~|\$HOME|\$\{HOME\})\//.exec(word);
+  return m ? join(home, word.slice(m[0].length)) : word;
+}
+
+/** What an agent's command does without a session, by its first words; any other call of it starts or continues one. */
+const UPKEEP = {
+  claude: /^(?:--version|-v|--help|-h|mcp|doctor|logs|plugin (?:list|validate))(?= |$)/,
+  opencode: /^(?:--version|-v|--help|-h|mcp|models|stats)(?= |$)/,
+  other: /^(?:--version|--help|-h)(?= |$)/,
+};
+/** The commands that start an agent, of the runtimes the crew installs in and others a machine often has, by command and by package. */
+const AGENTS = new Map<string, RegExp>([
+  ["claude", UPKEEP.claude],
+  ["claude-code", UPKEEP.claude],
+  ["opencode", UPKEEP.opencode],
+  ["opencode-ai", UPKEEP.opencode],
+  ["copilot", UPKEEP.other],
+  ["codex", UPKEEP.other],
+  ["gemini", UPKEEP.other],
+  ["gemini-cli", UPKEEP.other],
+  ["cursor-agent", UPKEEP.other],
+]);
+/** Beside the readers above, programs that search, list, move or name what they are given and run none of it. */
+const NAMES_ONLY = new Set(
+  "rg egrep fgrep ag ls bat less more file stat echo printf cd mkdir rmdir touch cp mv rm ln chmod sed tree du df find test [ [[ for export which type whereis man ps pgrep pkill kill killall brew".split(
+    " ",
+  ),
+);
+/** The package managers, and what each does with a package without running it. */
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn"]);
+const INSTALLS = /^(?:i|install|add|remove|rm|uninstall|update|upgrade|up|view|info|why|ls|list)$/;
+/** An interpreter's words are a script's own arguments. */
+const INTERPRETERS = /^(?:python[\d.]*|ruby|php|perl|pytest|awk)$/;
+/** git's commands that run a command they are given or keep one to run later. */
+const GIT_RUNS = new Set(["bisect", "rebase", "submodule", "config"]);
+/** What parts the words of a text that may hold a command of its own. */
+const WORD_BREAK = /[\s;&|()'"`=!\\]+/;
+/** Whether a word of a text names an agent, by command, path or package with its version, and starts or continues its session; an address and a folder name none. */
+function startsAgent(text: string, cwd: string): boolean {
+  const words = text.split(WORD_BREAK).filter((word) => word && !word.includes("://"));
+  return words.some((word, i) => {
+    const upkeep = AGENTS.get(basename(word).replace(/@[^@]*$/, ""));
+    if (!upkeep || upkeep.test(words.slice(i + 1).join(" "))) return false;
+    return !(i > 0 && word.includes("/") && isFolder(isAbsolute(word) ? word : join(cwd, word)));
+  });
+}
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+/** A shell that takes its commands from its input (`… | sh`), which the hook cannot read. */
+const shellFromInput = ({ words, handed }: Found): boolean =>
+  handed === null &&
+  INTERPRETER_STDIN.test(words.join(" ")) &&
+  !words.some((word) => /^--(?:version|help)$/.test(word));
+/** Whether a command only reads, names or records its words, and runs none of them. */
+function runsNoWord({ piece, program, words }: Found): boolean {
+  if (/^\s*command\s+-[vV]/.test(piece)) return true;
+  if (program === "gh") return words.find((w, i) => i > 0 && !w.startsWith("-")) !== "copilot";
+  if (program === "fd") return !words.some((w) => /^(?:-x|-X|--exec|--exec-batch)$/.test(w));
+  if (program === "git")
+    return !words.some((w) => GIT_RUNS.has(w) || w === "-c" || w === "--config-env");
+  return DATA_READERS.has(program) || NAMES_ONLY.has(program);
+}
+/** The runtime's hook run by a session (`crew hook prompt`), whatever program is given it. */
+const HOOK_RUN = new RegExp(
+  `(?:^|[\\s'"])hook\\s(?:.*\\s)?(?:${ENGINE_EVENTS.join("|")})(?![\\w-])`,
+);
+function runsHook(found: Found): boolean {
+  const crew = crewArgs(found.words);
+  if (crew) return crew[0] === "hook";
+  return !runsNoWord(found) && HOOK_RUN.test(found.words.join(" "));
+}
+/**
+ * Whether a command starts or continues an agent's session. The agent is looked for in every word
+ * and text of every program, so a launcher nobody listed is read too, but for what is known not to
+ * run it: a reader's words, a package installed, a script's own arguments, the crew's own words.
+ */
+function runsAgent(found: Found, cwd: string): boolean {
+  const { program, words } = found;
+  if (runsNoWord(found) || crewArgs(words) || INTERPRETERS.test(program)) return false;
+  const [, first = ""] = words.filter((w, i) => i === 0 || !w.startsWith("-"));
+  if (PACKAGE_MANAGERS.has(program) && INSTALLS.test(first)) return false;
+  // git with a configuration of its own, whose value may be an alias that runs a command.
+  if (program === "git" && !words.some((w) => GIT_RUNS.has(w)))
+    return words.some(
+      (w, i) => /^(?:-c|--config-env)$/.test(words[i - 1] ?? "") && startsAgent(w, cwd),
+    );
+  const runner = runnerTarget(words);
+  // `bun x` and `bun exec` are given a command, `bun run` a script's name or a program's; any other
+  // form of a JavaScript runner is given a script, whose words are its own.
+  if (runner?.kind === "js") {
+    const verb = words[runner.at] ?? "";
+    const target =
+      verb === "run" ? (words[runnerOptions(words, "js", runner.at + 1).end] ?? "") : verb;
+    if (verb !== "x" && verb !== "exec" && !AGENTS.has(basename(target))) return false;
+  }
+  return startsAgent(words.join(" "), cwd);
+}
+
+/** Claude Code's tools that schedule a prompt of the session's own. */
+const SCHEDULERS = new Set(["CronCreate", "ScheduleWakeup"]);
+/** Code for OpenCode 2's `execute` tool that can reach its session tools or its schedules: the two names they hang from, however the code takes them apart. */
+const SESSIONS_IN_CODE = /\b(?:opencode|automation)\b/;
+
+/**
+ * The Persistent mode's denials (item 2026-12-18-001), in every session of the checkout while the
+ * index names a mode on: publishing, writes to the files that run the hook, the neighbour's writes
+ * and branch commands, a person's commands in any turn that is not a person's, what would open a
+ * person's turn elsewhere (a scheduled prompt, an agent's session from the shell, `execute` code
+ * that names one, the runtime's own hook), and the block round's commands outside the owner. Read by the payload's session id alone. Null when nothing is denied.
+ */
+function persistentDenial(
+  ctx: HookContext,
+  tool: string,
+  input: Record<string, unknown>,
+  cwd: string,
+): HookResponse | null {
+  const index = readIndex(ctx.paths);
+  if (!index?.on) return null;
+  const owner = index.owner === ctx.sessionId;
+  const mode = `Crew: the Persistent mode of ${index.item} is on`;
+  const off = `a person runs it once the mode is off (crew persistent ${index.item} off)`;
+  const files = protectedFiles({
+    root: ctx.paths.root,
+    home: ctx.env.HOME,
+    plugin: pluginRoot(),
+    pathEnv: ctx.env.PATH,
+  });
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const hookFile = (path: string) =>
+    `${mode}: ${path} decides whether the crew's hook runs, so it is not written while the mode is on; ${off}`;
+  // The owner is out of a person's turn once a hold opened it; any other session is in one only
+  // after a person's prompt, which a child session of OpenCode 2 never gets (AC-43).
+  const unattended = notAPersonsTurn(ctx.paths, index, ctx.sessionId);
+  // What would open a person's turn with nobody there: denied to the owner in any turn, and to any
+  // other session in a turn that is not a person's.
+  const opensNoTurn = owner || unattended;
+  const who = owner ? "its owner" : "a session with no person's prompt";
+  // A scheduled prompt fires with nothing that tells it from the person's (measured on Claude Code
+  // 2.1.354).
+  if (opensNoTurn && SCHEDULERS.has(tool))
+    return answer(
+      "deny",
+      `${mode}: ${who} schedules no prompt, since a scheduled prompt would read as the person's; go on with the item in this turn`,
+    );
+  if (opensNoTurn && tool === "execute" && SESSIONS_IN_CODE.test(String(input.code ?? "")))
+    return answer(
+      "deny",
+      `${mode}: ${who} starts, prompts and schedules no session from code, since what that session is told would pass for the person's word; go on with the item in this turn`,
+    );
+  // A write tool alone: every runtime's patch tool reaches here as Write or Edit, and reading,
+  // a search or a listing stays allowed in every session (spec, "Denials while the mode is on").
+  if (WRITE_TOOLS.has(tool)) {
+    for (const path of pathsFromInput(input)) {
+      const abs = canonical(isAbsolute(path) ? path : join(cwd, path));
+      const file = byPath.get(abs);
+      if (file) {
+        if (!file.keys) return answer("deny", hookFile(path));
+        const current = readText(abs);
+        const after = writtenText(tool, input, current ?? "");
+        if (
+          after === null ||
+          protectedKeys(after, file.keys) !== protectedKeys(current ?? "{}", file.keys)
+        )
+          return answer("deny", hookFile(path));
+      }
+      if (!owner) {
+        const rel = relative(ctx.paths.root, abs).replace(/\\/g, "/");
+        if (rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && isWatched(rel, ctx.profile))
+          return answer(
+            "deny",
+            `${mode} in session ${index.owner ?? "(not bound yet)"}; this session is read-only while it is on: ${path} is a watched file`,
+          );
+      }
+    }
+    return null;
+  }
+  if (tool !== "Bash") return null;
+  const command = typeof input.command === "string" ? input.command : "";
+  const walked = walk(command, true);
+  // A session continued from the owner's shell takes a prompt under the owner's id, and a fresh
+  // one reads what it is told as a person's prompt (AC-43).
+  if (
+    opensNoTurn &&
+    (walked.found.some((f) => runsAgent(f, cwd)) ||
+      (walked.found.some((f) => unreadProgram(f.words) !== null || shellFromInput(f)) &&
+        startsAgent(command, cwd)))
+  )
+    return answer(
+      "deny",
+      `${mode}: ${who} starts and continues no agent session from its shell, since what that session is told would pass for the person's word; go on with the item in this turn, its roles through the runtime's own tool`,
+    );
+  for (const { words } of walked.found) {
+    const text = normalizeTool(words.join(" "));
+    const what = text ? judgeCommand(text, null) : null;
+    if (what) return answer("deny", `${mode}: ${what} is denied; ${off}`);
+  }
+  for (const f of walked.found)
+    for (const { word, kind } of writtenPaths(f)) {
+      if (kind === "value" || !word) continue;
+      const path = homeWord(word, ctx.env.HOME);
+      if (/[$`~]|\{\}/.test(path)) continue;
+      const abs = canonical(isAbsolute(path) ? path : join(cwd, path));
+      if (byPath.has(abs)) return answer("deny", hookFile(word));
+    }
+  if (!owner) {
+    const neighbour = `${mode} in session ${index.owner ?? "(not bound yet)"}; this session is read-only while it is on`;
+    if (writesWatched(ctx, cwd, walked.found))
+      return answer("deny", `${neighbour}: the command writes a watched file`);
+    for (const f of walked.found) {
+      const git = neighbourGit(f);
+      if (git) return answer("deny", `${neighbour}: ${git} is denied`);
+    }
+  }
+  // Run by a session, the runtime's hook could mark its turn as a person's.
+  if (walked.found.some(runsHook)) return answer("deny", HOOK_VERB_REASON);
+  const crew = crewCommandsOf(walked.found);
+  for (const { args } of crew) {
+    const parsed = parse(args);
+    const [verb, , sub] = parsed.positional;
+    if (
+      !owner &&
+      verb === "debate" &&
+      ((sub === "open" && parsed.flags.block !== undefined) ||
+        (sub === "close" && parsed.flags.ruling !== undefined))
+    )
+      return answer(
+        "deny",
+        `${mode}: a block round is run by the mode's owner session (${index.owner ?? "not bound yet"}) alone`,
+      );
+  }
+  if (unattended) {
+    const here = owner ? "this is a held turn, not a person's" : "this is no person's turn";
+    // A program the hook cannot read could be any command, a person's among them: with nobody
+    // watching it is denied (D-12).
+    const unread = walked.found
+      .map((f) => unreadProgram(f.words) ?? (shellFromInput(f) ? `${f.program} is given` : null))
+      .find((w) => w !== null);
+    if (unread)
+      return answer(
+        "deny",
+        `${mode} and ${here}: the hook cannot read the program ${unread}; run the command by its name`,
+      );
+    for (const { args } of crew) {
+      const held = heldTurnCommand(ctx, args);
+      if (held)
+        return answer(
+          "deny",
+          `${mode} and ${here}: ${held} is a person's command; go on with the item, and say what needs the person in the account`,
+        );
+    }
+  }
+  return null;
+}
+
+/**
+ * `crew decide … --reason` (item 2026-12-18-001): let through for the Persistent mode's owner, by
+ * the payload's session id, never by the command line's variables; denied in any other session and
+ * with the mode off. Null for any other command.
+ */
+function persistentDecision(ctx: HookContext, args: string[]): Decision | "allow" | null {
+  const parsed = parse(args);
+  if (parsed.positional[0] !== "decide" || parsed.flags.reason === undefined) return null;
+  let index: ReturnType<typeof readIndex> = null;
+  try {
+    index = readIndex(ctx.paths);
+  } catch {
+    index = null;
+  }
+  if (index?.on && index.owner === ctx.sessionId && parsed.positional[1] === index.item)
+    return "allow";
+  return [
+    "deny",
+    "Crew: crew decide --reason records an agent's decision under the Persistent mode, from its owner session alone: relay the person's answer without --reason",
+  ];
+}
+
+/**
+ * The permission mode the call carried, kept on the session when it changed (item 2026-12-18-001):
+ * the owner's Stop reads it when the Stop's own payload names none. A write only on a change.
+ */
+function notePermissionMode(ctx: HookContext, mode: string | undefined): void {
+  if (mode === undefined) return;
+  try {
+    if (loadState(ctx.paths).sessions[ctx.sessionId]?.permissionMode === mode) return;
+    updateSession(ctx.paths, ctx.sessionId, (session) => {
+      session.permissionMode = mode;
+    });
+  } catch {
+    // no mode recorded: the Stop reads its own payload's
+  }
+}
+
 export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookResponse {
+  notePermissionMode(ctx, payload.permission_mode);
   const tool = payload.tool_name ?? "";
   const input = payload.tool_input ?? {};
+  // The Persistent mode's index, read first on every call: the read rewrites an index left on
+  // beside its ended item (item 2026-12-18-001), so no failed write keeps the denials on; a mode
+  // on denies what its rules deny, before any other rule lets the call through.
+  try {
+    const denied = persistentDenial(ctx, tool, input, payload.cwd ?? ctx.paths.root);
+    if (denied) return denied;
+  } catch {
+    // no index read: no mode applies to this call
+  }
   // A Playwright MCP server's tool (item 2026-12-03-002): the sources' terms for every caller, and the
   // researcher's allowlist; any other caller's browser call is no concern of the hook's.
   const browser = browserTool(tool);
@@ -2392,10 +2990,16 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
           "deny",
           "Crew: a crew command whose words come from xargs' input cannot be read; write the command out",
         );
+      // An agent's decision under the Persistent mode (item 2026-12-18-001): the owner's, by the
+      // payload's session id, under any policy and permission mode; anyone else's is denied.
+      const agentDecision = persistentDecision(ctx, args);
+      if (agentDecision === "allow") continue;
+      if (agentDecision) return answer(...agentDecision);
       const userOnly = userOnlyCommand(args) ?? resumeDecision(ctx, args);
       if (!userOnly) continue;
       const decided =
         auditApproval(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
+        persistentSwitch(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
         knowledgeUnmark(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
         specReviewSigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
         journeySigned(userOnly.parsed, payload.permission_mode, ctx.headless, ctx.policy) ??
@@ -2501,6 +3105,22 @@ export function onPreToolUse(ctx: HookContext, payload: HookPayload): HookRespon
         });
       } catch {
         // no time recorded: the start claims no item
+      }
+    }
+    // A crew persistent on let through records its time, which the PostToolUse reads the mode's
+    // start against before it binds the owner (item 2026-12-18-001).
+    if (
+      crewCommands.some((c) => {
+        const [verb, , sub] = parse(c.args).positional;
+        return verb === "persistent" && sub === "on";
+      })
+    ) {
+      try {
+        updateSession(ctx.paths, ctx.sessionId, (session) => {
+          session.persistentAt = nowIso();
+        });
+      } catch {
+        // no time recorded: the command binds no owner
       }
     }
     if (asked) return answer(...asked);

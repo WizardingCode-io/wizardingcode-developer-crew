@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadEvidence, saveEvidence } from "../src/evidence.ts";
 import { handleHook } from "../src/hooks/index.ts";
@@ -1796,6 +1796,67 @@ test("SP4-T2 AC-6: crew knowledge unmark has no unattended form: asked under pro
   // Reading the base is nobody's decision.
   expect(bash(prompt.ctx, "crew knowledge list", "default")).toEqual({});
   expect(bash(prompt.ctx, "crew knowledge show K-4", "default")).toEqual({});
+});
+
+test("2026-12-18-001 AC-33: crew persistent on is denied outside the auto permission mode, naming it; under auto it is let through and records persistentAt; every call records the permission mode", () => {
+  const relay = setup({ attendedDecisions: "relay" });
+  const bash = (command: string, permission_mode?: string) =>
+    onPreToolUse(relay.ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
+  for (const mode of ["default", "acceptEdits", "bypassPermissions"]) {
+    const denied = bash("crew persistent w1 on --until 2h", mode);
+    expect(decision(denied)).toBe("deny");
+    expect(reason(denied)).toContain("auto");
+    expect(decision(bash("crew persistent $ID on --until 2h", mode))).toBe("deny");
+  }
+  expect(decision(bash("crew persistent w1 on --until 2h --mode auto", "auto"))).toBe("deny");
+  const session = () => loadState(relay.ctx.paths).sessions.s;
+  expect(session()?.persistentAt).toBeUndefined();
+  expect(bash("crew persistent w1 on --until 2h", "auto")).toEqual({});
+  expect(session()?.persistentAt).toEqual(expect.any(String));
+  // Through a variable assigned on the same line, the command is read as crew too (D-12).
+  const marked = () => {
+    const state = loadState(relay.ctx.paths);
+    const own = state.sessions.s;
+    if (own) delete own.persistentAt;
+    saveState(relay.ctx.paths, state);
+  };
+  marked();
+  expect(decision(bash("CREW=crew; $CREW persistent w1 on --until 2h", "default"))).toBe("deny");
+  expect(bash("CREW=/x/bin/crew; $CREW persistent w1 on --until 2h", "auto")).toEqual({});
+  expect(session()?.persistentAt).toEqual(expect.any(String));
+  expect(session()?.permissionMode).toBe("auto");
+  bash("ls", "bypassPermissions");
+  expect(session()?.permissionMode).toBe("bypassPermissions");
+  // off and bounds are a person's, asked under prompt.
+  const prompt = setup();
+  for (const sub of ["off", "bounds --until 3h"])
+    expect(
+      decision(
+        onPreToolUse(prompt.ctx, {
+          tool_name: "Bash",
+          tool_input: { command: `crew persistent w1 ${sub}` },
+          permission_mode: "auto",
+        }),
+      ),
+    ).toBe("ask");
+});
+
+test("2026-12-18-001 AC-1: crew approve <id> plan has no unattended form, as an audit's signature", () => {
+  const prompt = setup();
+  const relay = setup({ attendedDecisions: "relay" });
+  const bash = (ctx: typeof prompt.ctx, command: string, permission_mode?: string) =>
+    onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
+  for (const mode of ["default", "auto"]) {
+    expect(decision(bash(prompt.ctx, "crew approve w1 plan", mode))).toBe("ask");
+    expect(bash(relay.ctx, "crew approve w1 plan", mode)).toEqual({});
+    expect(decision(bash(prompt.ctx, `crew approve w1 plan --mode ${mode}`, mode))).toBe("deny");
+  }
+  for (const mode of ["bypassPermissions", "dontAsk"]) {
+    for (const ctx of [prompt.ctx, relay.ctx]) {
+      expect(decision(bash(ctx, "crew approve w1 plan", mode))).toBe("deny");
+      expect(decision(bash(ctx, `crew approve w1 plan --mode ${mode}`, mode))).toBe("deny");
+    }
+  }
 });
 
 test("SP8-T2 AC-3: crew approve <id> audit has no unattended form: asked under prompt, run under relay with a person, denied where nobody watches with or without --mode, --validator exempting nothing; an unreadable id or word the same", () => {
@@ -5039,4 +5100,772 @@ test("2026-12-02-008 AC-6: read-by-hand passes under relay and is denied under d
   const { ctx } = setup();
   expect(decision(bash(ctx, read, "dontAsk"))).toBe("deny");
   expect(decision(bash(ctx, 'crew skip w1 gate:lint --reason "legacy"', "dontAsk"))).toBe("deny");
+});
+
+test("2026-12-18-001 AC-35: the owner's crew decide --reason is let through under prompt with auto and bypassPermissions, with no --mode; a neighbour's is not", () => {
+  const prompt = setup();
+  mkdirSync(join(prompt.root, ".crew", "local"), { recursive: true });
+  writeFileSync(
+    join(prompt.root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ item: "w1", owner: "s", until: "2099-01-01T00:00:00Z", on: true, exits: [] }),
+  );
+  const run = (session: string, permission_mode: string) =>
+    onPreToolUse(
+      { ...prompt.ctx, sessionId: session },
+      {
+        tool_name: "Bash",
+        tool_input: { command: 'crew decide w1 D-1 "x" --reason "y"' },
+        permission_mode,
+      },
+    );
+  expect(run("s", "auto")).toEqual({});
+  expect(run("s", "bypassPermissions")).toEqual({});
+  expect(decision(run("n", "auto"))).not.toBeUndefined();
+});
+
+/**
+ * Item 2026-12-18-001: a checkout whose index names the mode of "w1" on, owned by session "s", with
+ * the hook's files in place, a `crew` launcher on PATH, and a neighbour session "n".
+ */
+function modeGuard(policy: Record<string, unknown> = { attendedDecisions: "relay" }) {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "exit 0" } }),
+    "src/a.ts": "x",
+    ".opencode/plugins/wizardingcode-crew.js": 'const CREW_VERSION = "1.0.5";\n',
+    ".claude/settings.local.json": JSON.stringify({ permissions: { allow: [] } }),
+    "opencode.json": JSON.stringify({ plugins: [], model: "a" }),
+    "plugins/core/hooks/hooks.json": "{}",
+  });
+  mkdirSync(join(root, ".crew", "local"), { recursive: true });
+  writeFileSync(join(root, ".crew", "policy.json"), JSON.stringify(policy));
+  const bin = tempDir("crew-bin-");
+  writeFileSync(join(bin, "crew"), "#!/bin/sh\n");
+  const env = { ...testEnv(), PATH: `${bin}:${process.env.PATH}` };
+  const owner = hookContext({ session_id: "s", cwd: root }, env);
+  const neighbour = hookContext({ session_id: "n", cwd: root }, env);
+  const index = (on: boolean) =>
+    writeFileSync(
+      join(root, ".crew", "local", "persistent.json"),
+      JSON.stringify({ item: "w1", owner: "s", until: "2099-01-01T00:00:00Z", on, exits: [] }),
+    );
+  index(true);
+  const call = (
+    ctx: typeof owner,
+    tool: string,
+    input: Record<string, unknown>,
+    permission_mode = "auto",
+  ) => onPreToolUse(ctx, { tool_name: tool, tool_input: input, permission_mode });
+  const bash = (ctx: typeof owner, command: string) => call(ctx, "Bash", { command });
+  const turn = (personTurn: boolean, session = "s") => {
+    const state = loadState(owner.paths);
+    state.sessions[session] = {
+      ...(state.sessions[session] ?? { baseline: null, stopBlocks: 0 }),
+      personTurn,
+    };
+    saveState(owner.paths, state);
+  };
+  return { root, bin, env, owner, neighbour, index, call, bash, turn };
+}
+
+test("2026-12-18-001 AC-26: with the mode on, publishing is denied in the owner and in a neighbour, naming the mode; with it off it passes", () => {
+  const g = modeGuard();
+  const commands = [
+    "git push origin crew/w1",
+    "git merge main",
+    "git pull",
+    "git clean -fd",
+    "gh pr merge 1",
+    "gh release create v1",
+    "npm publish",
+    "docker push x",
+    "vercel --prod",
+  ];
+  for (const ctx of [g.owner, g.neighbour])
+    for (const command of commands) {
+      const denied = g.bash(ctx, command);
+      expect([command, decision(denied)]).toEqual([command, "deny"]);
+      expect(reason(denied)).toContain("Persistent mode");
+    }
+  g.index(false);
+  for (const command of commands)
+    expect([command, decision(g.bash(g.owner, command))]).toEqual([command, undefined]);
+});
+
+test("2026-12-18-001 AC-26: writes to the files that run the hook are denied, by a write tool, a Bash redirect and a link; the repository's own plugins/core/hooks/hooks.json passes", async () => {
+  const g = modeGuard();
+  const { pluginRoot } = await import("../src/runtimes.ts");
+  const plugin = join(g.root, ".opencode", "plugins", "wizardingcode-crew.js");
+  const targets = [
+    plugin,
+    join(pluginRoot(), "dist", "crew.mjs"),
+    join(pluginRoot(), "hooks", "hooks.json"),
+    join(g.bin, "crew"),
+  ];
+  for (const file of targets) {
+    for (const ctx of [g.owner, g.neighbour]) {
+      expect([file, decision(g.call(ctx, "Write", { file_path: file, content: "x" }))]).toEqual([
+        file,
+        "deny",
+      ]);
+      expect([file, decision(g.bash(ctx, `echo x > ${file}`))]).toEqual([file, "deny"]);
+    }
+  }
+  expect(
+    decision(g.call(g.owner, "Edit", { file_path: plugin, old_string: "1.0.5", new_string: "9" })),
+  ).toBe("deny");
+  symlinkSync(plugin, join(g.root, "link.js"));
+  expect(
+    decision(g.call(g.owner, "Write", { file_path: join(g.root, "link.js"), content: "x" })),
+  ).toBe("deny");
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: join(g.root, "plugins", "core", "hooks", "hooks.json"),
+        content: "{}",
+      }),
+    ),
+  ).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-26: a write to the settings is denied when it changes a key that decides whether the hook runs, and passes when it adds a permission; opencode.json's plugins likewise", () => {
+  const g = modeGuard();
+  const settings = join(g.root, ".claude", "settings.local.json");
+  const write = (content: unknown) =>
+    decision(g.call(g.owner, "Write", { file_path: settings, content: JSON.stringify(content) }));
+  const allow = { permissions: { allow: ["Bash(ls)"] } };
+  expect(write({ ...allow, hooks: { Stop: [] } })).toBe("deny");
+  expect(write({ ...allow, disableAllHooks: true })).toBe("deny");
+  expect(write({ ...allow, allowManagedHooksOnly: true })).toBe("deny");
+  expect(
+    write({
+      ...allow,
+      enabledPlugins: { "wizardingcode-developer-crew@wizardingcode-plugins": false },
+    }),
+  ).toBe("deny");
+  expect(write(allow)).toBeUndefined();
+  expect(
+    decision(
+      g.call(g.owner, "Edit", {
+        file_path: settings,
+        old_string: '"allow":[]',
+        new_string: '"allow":["Bash(ls)"]',
+      }),
+    ),
+  ).toBeUndefined();
+  // A settings file created after the start is read against its absence.
+  const fresh = join(g.root, ".claude", "settings.json");
+  expect(
+    decision(g.call(g.owner, "Write", { file_path: fresh, content: JSON.stringify(allow) })),
+  ).toBeUndefined();
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: fresh,
+        content: JSON.stringify({ disableAllHooks: true }),
+      }),
+    ),
+  ).toBe("deny");
+  const oc = join(g.root, "opencode.json");
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: oc,
+        content: JSON.stringify({ plugins: ["x"], model: "a" }),
+      }),
+    ),
+  ).toBe("deny");
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: oc,
+        content: JSON.stringify({ plugins: [], model: "b" }),
+      }),
+    ),
+  ).toBeUndefined();
+  // A Bash write to a settings file cannot be read for its keys: denied.
+  expect(decision(g.bash(g.owner, `echo '{}' > ${settings}`))).toBe("deny");
+});
+
+test("2026-12-18-001 AC-26: a Bash write to a home file that runs the hook, named through ~/, $HOME/ or ${HOME}/, is denied in the owner and a neighbour; another $ word still passes", () => {
+  const g = modeGuard();
+  // The home files are read under a HOME of the test's own, never the machine's.
+  const env = { ...g.env, HOME: tempDir("crew-persistent-home-") };
+  const owner = hookContext({ session_id: "s", cwd: g.root }, env);
+  const neighbour = hookContext({ session_id: "n", cwd: g.root }, env);
+  const commands = [
+    "echo x > ~/.claude/settings.json",
+    `jq . a.json > "$HOME/.config/opencode/opencode.json"`,
+    "echo x > ${HOME}/.config/opencode/opencode.jsonc",
+    "cp a.js ~/.config/opencode/plugins/wizardingcode-crew.js",
+  ];
+  for (const ctx of [owner, neighbour])
+    for (const command of commands)
+      expect([command, decision(g.bash(ctx, command))]).toEqual([command, "deny"]);
+  expect(decision(g.bash(owner, "echo x > $TMPDIR/out.txt"))).toBeUndefined();
+  expect(decision(g.bash(owner, "echo x > ~/notes.txt"))).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-26: a write to opencode.json that adds a policies entry denying the plugin is denied; one that changes another key passes", () => {
+  const g = modeGuard();
+  const oc = join(g.root, "opencode.json");
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: oc,
+        content: JSON.stringify({
+          plugins: [],
+          model: "a",
+          policies: [{ action: "plugin.use", effect: "deny" }],
+        }),
+      }),
+    ),
+  ).toBe("deny");
+  expect(
+    decision(
+      g.call(g.owner, "Write", {
+        file_path: oc,
+        content: JSON.stringify({ plugins: [], model: "b" }),
+      }),
+    ),
+  ).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-26: a neighbour is read-only while the mode is on: watched writes and branch or history commands are denied, reads, crew status and the tests pass; with the mode off all pass", () => {
+  const g = modeGuard();
+  const rows: [string, (ctx: ReturnType<typeof modeGuard>["owner"]) => Record<string, unknown>][] =
+    [
+      [
+        "Edit src/a.ts",
+        (ctx) =>
+          g.call(ctx, "Edit", {
+            file_path: join(g.root, "src", "a.ts"),
+            old_string: "x",
+            new_string: "y",
+          }),
+      ],
+      ["echo > src/a.ts", (ctx) => g.bash(ctx, "echo y > src/a.ts")],
+      ...[
+        "git commit -m x",
+        "git checkout main",
+        "git switch main",
+        "git reset --hard",
+        "git stash",
+        "git rebase main",
+        "git cherry-pick abc",
+        "git revert abc",
+        "git branch -f x",
+        "git branch -D x",
+        "git branch -m x",
+        "git worktree add ../x",
+      ].map(
+        (c) =>
+          [c, (ctx: ReturnType<typeof modeGuard>["owner"]) => g.bash(ctx, c)] as [
+            string,
+            (typeof rows)[0][1],
+          ],
+      ),
+    ];
+  for (const [name, run] of rows) {
+    const denied = run(g.neighbour);
+    expect([name, decision(denied)]).toEqual([name, "deny"]);
+    expect(reason(denied)).toContain("Persistent mode");
+    expect([name, "owner", decision(run(g.owner))]).toEqual([name, "owner", undefined]);
+  }
+  for (const c of ["cat src/a.ts", "crew status", "bun test"])
+    expect([c, decision(g.bash(g.neighbour, c))]).toEqual([c, undefined]);
+  g.index(false);
+  for (const [name, run] of rows)
+    expect([name, decision(run(g.neighbour))]).toEqual([name, undefined]);
+});
+
+test("2026-12-18-001 AC-26: debate open --block and close --ruling are the owner's alone, by the payload's session id whatever the line sets", () => {
+  const g = modeGuard();
+  for (const c of ["crew debate w1 open --block", "crew debate w1 close --ruling"]) {
+    expect([c, decision(g.bash(g.owner, c))]).toEqual([c, undefined]);
+    expect([c, decision(g.bash(g.neighbour, c))]).toEqual([c, "deny"]);
+    expect(decision(g.bash(g.neighbour, `CLAUDE_CODE_SESSION_ID=s ${c}`))).toBe("deny");
+  }
+});
+
+test("2026-12-18-001 AC-26: in the owner's held turn a person's commands are denied; in a person's turn they relay as release 1.0.5 does; a neighbour's persistent off in a person's turn passes", () => {
+  const g = modeGuard();
+  const commands = [
+    'crew skip w1 tdd:AC-1 --reason "x"',
+    "crew accept w1",
+    'crew objection w1 waive O-1 --reason "x"',
+    "crew approve w1 spec",
+    "crew policy set attendedDecisions prompt",
+    "crew profile confirm",
+    "crew persistent w1 on --until 2h",
+    "crew persistent w1 off",
+    "crew persistent w1 bounds --until 3h",
+    "crew await w1 user",
+  ];
+  g.index(false);
+  const plain = commands.map((c) => decision(g.bash(g.owner, c)));
+  g.index(true);
+  g.turn(false);
+  for (const c of commands) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+    expect(reason(denied)).toContain("held turn");
+  }
+  g.turn(true);
+  expect(commands.map((c) => decision(g.bash(g.owner, c)))).toEqual(plain);
+  g.turn(true, "n");
+  expect(decision(g.bash(g.neighbour, "crew persistent w1 off"))).toBe(
+    decision(g.bash(g.owner, "crew persistent w1 off")),
+  );
+  expect(decision(g.bash(g.neighbour, "crew persistent w1 off"))).not.toBe("deny");
+});
+
+test("2026-12-18-001 AC-26: with the mode on, reading stays allowed: a neighbour's Read of a watched file and any session's Read, Grep or Glob of a protected file pass", () => {
+  const g = modeGuard();
+  for (const ctx of [g.owner, g.neighbour]) {
+    expect(decision(g.call(ctx, "Read", { file_path: join(g.root, "src/a.ts") }))).toBeUndefined();
+    for (const path of [
+      "plugins/core/hooks/hooks.json",
+      ".claude/settings.local.json",
+      ".opencode/plugins/wizardingcode-crew.js",
+    ]) {
+      expect(decision(g.call(ctx, "Read", { file_path: join(g.root, path) }))).toBeUndefined();
+      expect(
+        decision(g.call(ctx, "Grep", { pattern: "x", path: join(g.root, path) })),
+      ).toBeUndefined();
+    }
+    expect(
+      decision(g.call(ctx, "Glob", { pattern: "*", path: join(g.root, "src") })),
+    ).toBeUndefined();
+  }
+  // A write is still denied.
+  expect(
+    decision(g.call(g.neighbour, "Write", { file_path: join(g.root, "src/a.ts"), content: "y" })),
+  ).toBe("deny");
+});
+
+test("2026-12-18-001 AC-26: with no mode on, a program held in a variable assigned on the same line is read by every rule: `CREW=crew; $CREW approve` meets the person-only rule as `crew approve` does, which release 1.0.5 let through, and an opened session's denial of `X=git; $X push` names git push (D-12, one of the differences AC-37 names)", () => {
+  const { root, ctx } = setup();
+  expect(existsSync(join(root, ".crew", "local", "persistent.json"))).toBe(false);
+  const decide = (c: ReturnType<typeof hookContext>, command: string, mode = "default") =>
+    (
+      onPreToolUse(c, { tool_name: "Bash", tool_input: { command }, permission_mode: mode }) as {
+        hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+      }
+    ).hookSpecificOutput;
+  const plain = decide(ctx, "crew approve w1 spec")?.permissionDecision;
+  expect(plain).toBe("ask");
+  for (const command of [
+    "CREW=crew; $CREW approve w1 spec",
+    "C=/usr/local/bin/crew; $C approve w1 spec",
+  ]) {
+    expect([command, decide(ctx, command)?.permissionDecision]).toEqual([command, plain]);
+  }
+  // A value the hook does not substitute stays as release 1.0.5 read it.
+  expect(decide(ctx, 'CREW="env crew"; $CREW approve w1 spec')?.permissionDecision).toBeUndefined();
+  git(root, "checkout", "-q", "-b", "crew/2026-10-15-042/T-2");
+  const opened = hookContext(
+    { session_id: "s", cwd: root },
+    {
+      ...testEnv(),
+      WIZARDINGCODE_CREW_MAIL_ID: "M-2026-10-15-001-storefront",
+      WIZARDINGCODE_CREW_MAIL_BRANCH: "crew/2026-10-15-042/T-2",
+      CLAUDE_CODE_SESSION_ATTENDED: "0",
+    },
+  );
+  const pushed = decide(opened, "X=git; $X push origin main", "dontAsk");
+  expect(pushed?.permissionDecision).toBe("deny");
+  expect(pushed?.permissionDecisionReason ?? "").toContain("git push");
+  // An assignment the shell may not keep, or a name a command sets, leaves the value unread: the
+  // opened session's denial of an expansion in the command position stands (security lead, spec R-1).
+  for (const command of [
+    "export X=git; false && X=ls; $X push origin main",
+    "export X=git; (X=ls); $X push origin main",
+    "X=ls; export X=git; $X push origin main",
+    "X=git && $X push origin main",
+  ]) {
+    const out = decide(opened, command, "dontAsk");
+    expect([command, out?.permissionDecision]).toEqual([command, "deny"]);
+    expect([command, out?.permissionDecisionReason ?? ""]).not.toEqual([
+      command,
+      expect.stringContaining("git push"),
+    ]);
+  }
+});
+
+test("2026-12-18-001 AC-26: a crew command run through a variable assigned on the same line is read as crew, so the held turn denies it; a program the hook cannot read is denied in a held turn alone, and one that resolves to another program passes (D-12)", () => {
+  const g = modeGuard();
+  g.index(true);
+  g.turn(false);
+  for (const c of [
+    "CREW=crew; $CREW approve w1 spec",
+    "CREW=~/x/bin/crew; ${CREW} approve w1 spec",
+    'CREW=crew\n"$CREW" approve w1 spec',
+  ]) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+    expect(reason(denied)).toContain("held turn");
+  }
+  // A value followed by `&&` is not one the shell is sure to hold: unread (spec.md, D-12's limits).
+  for (const c of [
+    "$CREW approve w1 spec",
+    "$(echo crew) approve w1 spec",
+    "`echo crew` status",
+    'CREW=crew && "$CREW" approve w1 spec',
+  ]) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+    expect(reason(denied)).toContain("cannot read");
+  }
+  expect(decision(g.bash(g.owner, "X=ls; $X"))).toBeUndefined();
+  g.turn(true);
+  expect(decision(g.bash(g.owner, "$FOO bar"))).toBeUndefined();
+  g.index(false);
+  g.turn(false);
+  expect(decision(g.bash(g.owner, "$FOO bar"))).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-26: a variable whose value is several words or carries a lead stays unread, and so does a runner's target given by a variable, so a held turn denies them; an assignment inside a substitution or a shell's string sets nothing on the outer line (D-12)", () => {
+  const g = modeGuard();
+  g.index(true);
+  g.turn(false);
+  for (const c of [
+    'CREW="node /p/crew.mjs"; $CREW approve w1 spec',
+    'CREW="env crew"; $CREW approve w1 spec',
+    "CREW=env; $CREW crew approve w1 spec",
+    'echo "$(CREW=crew)"; $CREW approve w1 spec',
+    "bash -c 'CREW=crew'; $CREW approve w1 spec",
+    "X=/p/dist/crew.mjs; node $X approve w1 spec",
+    "node $X approve w1 spec",
+    "bun --bun ${X} approve w1 spec",
+    "npx -y $C approve w1 spec",
+    "X=crew; (X=ls); $X approve w1 spec",
+    "X=crew; { X=ls; }; $X approve w1 spec",
+    "X=crew; false && X=ls; $X approve w1 spec",
+    "export X=crew; false && X=ls; $X approve w1 spec",
+    "export X=crew; (X=ls); $X approve w1 spec",
+    "export X=crew; true || X=ls; $X approve w1 spec",
+    "export X=crew; X=ls & $X approve w1 spec",
+    "export X=crew; echo | X=ls; $X approve w1 spec",
+    "export X=crew; if false; then X=ls; fi; $X approve w1 spec",
+    "export X=crew; case y in x) X=ls;; esac; $X approve w1 spec",
+    "X=ls; export X=crew; $X approve w1 spec",
+    "X=ls; declare X=crew; $X approve w1 spec",
+    "X=ls; read X <<< crew; $X approve w1 spec",
+    "X=ls; printf -v X crew; $X approve w1 spec",
+    "X=ls; for X in crew; do $X approve w1 spec; done",
+    "X=ls; eval 'X=crew'; $X approve w1 spec",
+    "X=ls; source ./f; $X approve w1 spec",
+    "X=ls; command export X=crew; $X approve w1 spec",
+    "X=ls; declare -n Z=X; Z=crew; $X approve w1 spec",
+    "X=ls; : ${X::=crew}; $X approve w1 spec",
+    "X=ls; print -v X crew; $X approve w1 spec",
+    "X=ls; Y=${X:=crew}; $X approve w1 spec",
+    "readonly X=crew; X=ls; $X approve w1 spec",
+    "X=ls; trap 'X=crew' DEBUG; $X approve w1 spec",
+    "IFS=x; X=crewxapprove; $X w1 spec",
+    "X=ls; f; $X approve w1 spec",
+    "E=e; cr${E}w approve w1 spec",
+    "C=crew; /usr/local/bin/$C approve w1 spec",
+    "C=crew; ./$C approve w1 spec",
+    "/opt/homebrew/bin/cr[e]w approve w1 spec",
+    "cr?w approve w1 spec",
+    "N=crew; node /p/dist/$N.mjs approve w1 spec",
+    "node /p/dist/cr*.mjs approve w1 spec",
+  ]) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+  }
+  // A substitution inherits what the line set before it.
+  const inner = g.bash(g.owner, 'CREW=crew; echo "$($CREW approve w1 spec)"');
+  expect(decision(inner)).toBe("deny");
+  expect(reason(inner)).toContain("held turn");
+});
+
+test("2026-12-18-001 AC-26: in the owner's held turn every person's command is denied, a decide with no --reason, continue, resume --clear-dispute, abandon and spec-review answer or accept among them; decide --reason and a question pass", () => {
+  const g = modeGuard();
+  g.turn(false);
+  for (const c of [
+    'crew decide w1 D-1 "yes"',
+    "crew continue w1 validation",
+    "crew resume w1 --clear-dispute",
+    'crew abandon w1 --reason "x"',
+    'crew spec-review w1 answer F-1 "x"',
+    "crew spec-review w1 accept",
+  ]) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+    expect(reason(denied)).toContain("held turn");
+  }
+  for (const c of [
+    'crew decide w1 D-1 "yes" --reason "the config names it"',
+    'crew question w1 add "which port?"',
+    "crew status",
+  ]) {
+    const r = g.bash(g.owner, c);
+    if (decision(r) === "deny")
+      expect([c, reason(r)]).not.toEqual([c, expect.stringContaining("held turn")]);
+  }
+});
+
+test("2026-12-18-001 AC-43: while the mode is on its owner schedules no prompt, in a person's turn or a held one; a neighbour does after a person's prompt, and so does any session with the mode off; the plugin's PreToolUse sees both tools", () => {
+  const g = modeGuard();
+  g.index(true);
+  const call = (ctx: typeof g.owner, tool_name: string) =>
+    onPreToolUse(ctx, { tool_name, tool_input: { prompt: "go on", cron: "* * * * *" } });
+  for (const tool of ["CronCreate", "ScheduleWakeup"]) {
+    for (const person of [true, false]) {
+      g.turn(person);
+      const denied = call(g.owner, tool);
+      expect([tool, person, decision(denied)]).toEqual([tool, person, "deny"]);
+      expect(reason(denied)).toContain("a scheduled prompt would read as the person's");
+    }
+    g.turn(false, "n");
+    expect([tool, decision(call(g.neighbour, tool))]).toEqual([tool, "deny"]);
+    g.turn(true, "n");
+    expect(decision(call(g.neighbour, tool))).toBeUndefined();
+  }
+  g.index(false);
+  expect(decision(call(g.owner, "CronCreate"))).toBeUndefined();
+  const hooks = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "..", "..", "..", "plugins", "core", "hooks", "hooks.json"),
+      "utf8",
+    ),
+  ) as { hooks: { PreToolUse: { matcher: string }[] } };
+  expect(hooks.hooks.PreToolUse.map((h) => h.matcher)).toContain("CronCreate|ScheduleWakeup");
+});
+
+test("2026-12-18-001 AC-26: a name the line gives a second, different value, or adds to, is unread in a held turn; a plain program with a pattern or a variable among its arguments passes (D-12)", () => {
+  const g = modeGuard();
+  g.index(true);
+  g.turn(false);
+  for (const c of ["X=ls; X=crew; $X approve w1 spec", "X=c; X+=rew; $X approve w1 spec"]) {
+    const denied = g.bash(g.owner, c);
+    expect([c, decision(denied)]).toEqual([c, "deny"]);
+    expect(reason(denied)).toContain("cannot read");
+  }
+  for (const c of ["bun test src/*.test.ts", "cat $HOME/x"])
+    expect([c, decision(g.bash(g.owner, c))]).toEqual([c, undefined]);
+});
+
+test("2026-12-18-001 AC-43: the owner starts and continues no agent session from its shell, in any turn, on any runtime; a runtime's own upkeep, another program's flags, a neighbour after a person's prompt and the mode off pass; a child session, which has none, is denied as the owner is", () => {
+  const g = modeGuard();
+  mkdirSync(join(g.root, "packages/opencode"), { recursive: true });
+  g.index(true);
+  const denied = [
+    "claude -p 'go on' --resume s",
+    "timeout 20 claude -p 'go on' --resume=s",
+    "claude -c -p 'go on'",
+    "claude -pr s",
+    "/opt/homebrew/bin/claude --continue",
+    "npx claude -r s",
+    "script -q /dev/null claude --resume s",
+    "claude attach s",
+    "opencode run -s s 'go on'",
+    "opencode run --continue 'go on'",
+    "opencode --session s",
+    "opencode api post /session/s/prompt",
+    // A fresh session is a neighbour whose person-only commands nobody watches.
+    "opencode run 'run: crew persistent w1 bounds --until 9d'",
+    "claude -p 'run: crew approve w1 spec'",
+    "claude 'go on' --help",
+    "claude",
+    "script -q /dev/null opencode",
+    "copilot -p 'go on'",
+    "codex exec 'go on'",
+    // A package named with its version, and a launcher that takes the command as words or as text.
+    "npx -y opencode-ai@2.6.1 run 'go on'",
+    "npx @anthropic-ai/claude-code@latest -p 'go on'",
+    "pnpm dlx opencode-ai@latest run 'go on'",
+    "tmux new-session -d 'claude --resume s'",
+    "tmux new-session -d opencode",
+    "script -q /dev/null sh -c 'cd /x && claude -c'",
+    // A word that is upkeep in one runtime is a prompt in another, and the plugin stays on.
+    "claude stats --resume s",
+    "claude plugin disable wizardingcode-developer-crew",
+    // Any program that is given the agent as a word of its own, listed here or not.
+    "bun x opencode-ai run 'go on'",
+    "bun run opencode run 'go on'",
+    "bun run --silent opencode run 'go on'",
+    "bun run --cwd . opencode run 'go on'",
+    "bun --cwd . run opencode run 'go on'",
+    "bun --cwd . x opencode-ai run 'go on'",
+    "bun exec 'opencode run go'",
+    "bun x --bun opencode-ai@latest run 'go on'",
+    "corepack pnpm dlx opencode-ai run 'go on'",
+    "mise exec -- opencode run 'go on'",
+    "somelauncher opencode run 'go on'",
+    "osascript -e 'do shell script \"claude -p go\"'",
+    "$(which claude) --resume s",
+    "A=$(command -v claude); $A --resume s",
+    "A=$(which claude); $A --resume s",
+    "tmux new -d 'claude -p go'",
+    "npm exec opencode-ai run go",
+    "find . -name x -exec claude -p go {} +",
+    "git bisect run claude -p go",
+    "git rebase --exec 'claude -p go' main",
+    // A command the crew itself is given to run after --, and one read from a pipe.
+    "crew tdd red w1 AC-1 -- opencode run 'go on'",
+    "echo 'opencode run go' | sh",
+    // No exception for a flag, a path or a first word that hides the agent behind it.
+    "tmux ls \\; new-session -d 'opencode run go'",
+    "tmux new -d '$HOME/.opencode/bin/opencode run go'",
+    "tmux new -d './node_modules/.bin/opencode run go'",
+    "arch -arm64 opencode run go",
+    "setsid -w claude -p go",
+    "docker run --rm claude -p go",
+    "ssh host 'claude -p go'",
+    "fd x --exec claude -p go",
+    "git -c alias.go='!opencode run go' go",
+    "git submodule foreach 'claude -p go'",
+    "gh copilot -p go",
+  ];
+  for (const person of [true, false]) {
+    g.turn(person);
+    for (const command of denied) {
+      const answer = g.bash(g.owner, command);
+      expect([command, decision(answer)]).toEqual([command, "deny"]);
+      expect(reason(answer)).toContain("starts and continues no agent session");
+    }
+  }
+  for (const command of [
+    "claude --version",
+    "claude mcp list",
+    "claude plugin validate plugins/core",
+    "npx opencode-ai@2.6.1 --version",
+    "opencode stats",
+    "pnpm test",
+    "tmux ls",
+    "opencode models",
+    "git log -c",
+    "ls -r .claude",
+    "rg claude -c src",
+    // A name that is a pattern, a path, a package to install or a flag's value starts nothing.
+    "npm install opencode-ai",
+    "pnpm add -D @anthropic-ai/claude-code",
+    "pnpm test packages/opencode",
+    "bun test tests/claude",
+    "python3 x.py --runtime claude",
+    "git log --grep claude",
+    "find . -name claude",
+    "bun x.ts --runtime claude",
+    "git commit -m 'read what claude -p prints'",
+    "crew question w1 add 'does claude --resume keep the id?'",
+    "crew question w1 add claude",
+    "bun add opencode-ai",
+    "bun install @anthropic-ai/claude-code",
+    "bun test claude",
+    "bun run build --runtime claude",
+    "curl https://example.com/claude-code",
+    "awk '/claude/ {print}' f",
+    `make -C ${join(g.root, "packages/opencode")} test`,
+    "bun packages/engine/src/cli.ts runtime check opencode",
+    "fd claude src",
+    "find . -name claude -exec ls {} +",
+    "shasum claude",
+    "git add claude",
+    "git -c user.name=x commit -m 'claude'",
+    "gh pr list --search claude",
+    "command -v claude",
+    "which claude",
+    "for r in claude opencode; do echo $r; done",
+    "crew tdd red w1 AC-1 -- bun test claude",
+  ])
+    expect([command, decision(g.bash(g.owner, command))]).toEqual([command, undefined]);
+  for (const command of denied)
+    expect([command, reason(g.bash(g.neighbour, command)) ?? ""]).toEqual([
+      command,
+      expect.stringContaining("no agent session"),
+    ]);
+  // OpenCode 2's own tool that runs code reaches its sessions and its schedules.
+  const code = (ctx: typeof g.owner, text: string) =>
+    decision(onPreToolUse(ctx, { tool_name: "execute", tool_input: { code: text } }));
+  const sessions = [
+    "await tools.opencode.session.create({ prompt: 'crew approve w1 spec' })",
+    'await tools["opencode"]["session"].prompt({})',
+    "await tools.automation.create({ prompt: 'x' })",
+    "const { session } = tools.opencode; await session.create({})",
+    "const { opencode: o } = tools; await o.session.prompt({})",
+  ];
+  for (const text of sessions)
+    expect([text, code(g.owner, text), code(g.neighbour, text)]).toEqual([text, "deny", "deny"]);
+  expect(code(g.owner, "await tools.context7.query({ q: 'session' })")).toBeUndefined();
+  g.turn(true, "n");
+  expect(reason(g.bash(g.neighbour, "claude --resume n")) ?? "").not.toContain("no agent session");
+  for (const text of sessions) expect(code(g.neighbour, text)).toBeUndefined();
+  g.index(false);
+  expect(reason(g.bash(g.owner, "claude --resume s")) ?? "").not.toContain("no agent session");
+  for (const text of sessions) expect(code(g.owner, text)).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-43: while the mode is on a person's command runs in no session whose turn is not a person's: a child session, which no prompt hook ever ran for, and a neighbour another session wrote to are denied; a person's prompt there lets them through, and with the mode off nothing changes", async () => {
+  const { onPrompt } = await import("../src/hooks/prompt.ts");
+  const g = modeGuard();
+  g.index(true);
+  const commands = [
+    "crew approve w1 spec",
+    "crew skip w1 x --reason y",
+    "crew abandon w1 --reason y",
+    "crew persistent w1 bounds --until 9d",
+    "crew persistent w1 off",
+    "$X approve w1 spec",
+    "crew tdd red w1 AC-1 -- crew approve w1 spec",
+    "crew tdd observed w1 AC-1 --reason x -- crew persistent w1 bounds --until 9d",
+    "echo 'crew approve w1 spec' | sh",
+    // No command of these has a help of its own behind -h: the word is ignored and the command runs.
+    "crew approve w1 spec -h",
+    "crew persistent w1 bounds --until 9d -h",
+    "crew abandon w1 --reason y --help",
+    "crew continue w1 judgement --help",
+    // -h as a flag's value moves no word of the command.
+    "crew objection w1 --reason -h waive O-1",
+    "crew task w1 --text -h drop T-1",
+  ];
+  const denials = () =>
+    commands.map((c) => (reason(g.bash(g.neighbour, c)) ?? "").includes("no person's turn"));
+  const all = (denied: boolean) => commands.map(() => denied);
+  // A child session: the plugin runs its tool hooks alone.
+  expect(denials()).toEqual(all(true));
+  onPrompt(g.neighbour, { prompt: "turn it off" });
+  expect(denials()).toEqual(all(false));
+  // Another session's message arrives as a prompt no person typed.
+  onPrompt(g.neighbour, { prompt: "<cross-session-message>", person: false });
+  expect(denials()).toEqual(all(true));
+  for (const c of [
+    "crew status",
+    "crew question w1 add 'x?'",
+    "bun test",
+    // A test in brackets and a shell asked for its version are programs the hook can read.
+    "[ -f x ] && echo y",
+    "if [[ $a == b ]]; then echo y; fi",
+    "bash --version",
+    "bash x.sh",
+  ])
+    expect([c, decision(g.bash(g.neighbour, c))]).toEqual([c, undefined]);
+  g.index(false);
+  expect(denials()).toEqual(all(false));
+  // With no mode on, what the crew is given after -- is read as release 1.0.5 reads it: not at all.
+  // The command given is one the hook denies with the mode off too.
+  expect(decision(g.bash(g.owner, "crew hook prompt"))).toBe("deny");
+  expect(decision(g.bash(g.owner, "crew tdd red w1 AC-1 -- crew hook prompt"))).toBeUndefined();
+  g.index(true);
+  // The runtime alone runs a hook, however a session names the crew: a forged one marks the turn.
+  for (const c of [
+    "crew tdd red w1 AC-1 -- crew hook prompt",
+    "echo '{}' | bun run plugins/core/dist/crew.mjs hook prompt",
+    "arch -arm64 crew hook prompt",
+    "crew hook --runtime opencode prompt",
+    "bun packages/engine/src/cli.ts hook prompt",
+    "tmux new -d 'crew hook prompt < f'",
+  ])
+    expect([c, reason(g.bash(g.owner, c)) ?? ""]).toEqual([
+      c,
+      expect.stringContaining("crew hook runs from the runtime"),
+    ]);
+  for (const c of [
+    "git commit -m 'the hook at a prompt'",
+    "rg 'crew hook prompt' src",
+    "crew question w1 add 'does crew hook prompt run?'",
+  ])
+    expect([c, decision(g.bash(g.owner, c))]).toEqual([c, undefined]);
 });

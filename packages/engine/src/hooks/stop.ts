@@ -1,15 +1,41 @@
 import { loadEvidence } from "../evidence.ts";
-import { changedWatchedPaths, computeFingerprint, isGitRepo, UNAVAILABLE } from "../fingerprint.ts";
+import {
+  changedWatchedPaths,
+  computeFingerprint,
+  gitStatusEntries,
+  isGitRepo,
+  UNAVAILABLE,
+} from "../fingerprint.ts";
 import { nowIso } from "../fs.ts";
 import { assess } from "../gates.ts";
 import { emptyInboxSummary, inboxSummary, markNoticed, subjectQuoted } from "../mail.ts";
+import {
+  asksForRound,
+  blockRoundAsk,
+  noteExit,
+  progress,
+  roundOpen,
+  stalledRound,
+  stalledText,
+  updateMode,
+} from "../persistent.ts";
 import { releasePermit, runPermit } from "../running.ts";
 import { loadState, sessionState, updateSession } from "../state.ts";
 import { takeReplies } from "../tasks.ts";
+import type { BlockRound, WorkItem } from "../types.ts";
 import { rolesOut, rolesOutText } from "../witness.ts";
-import { activeWork, noItemTurnEnds, noteUnprovenEnd, saveWork, waitingPhrase } from "../work.ts";
+import {
+  activeWork,
+  loadWork,
+  noItemTurnEnds,
+  noteUnprovenEnd,
+  saveWork,
+  waitingPhrase,
+} from "../work.ts";
+import { gitRun } from "../worktree.ts";
 import { mailQuietly, refreshMail, sweepLines } from "./context.ts";
 import { takeNotices } from "./notices.ts";
+import { INDEX_BUSY_HOLD, type OwnerGate, ownerGate } from "./persistent-stop.ts";
 // The guard's rule for who watches, read where it is defined: exported and not moved, so the
 // guard's own rows stay as they were (item 2026-11-13-003).
 import { unwatched } from "./pre-tool-use.ts";
@@ -27,6 +53,24 @@ export function asksUserToTypeCrew(message: string | undefined): boolean {
   return message !== undefined && TYPED_CREW.test(message);
 }
 
+const TYPED_CREW_REASON =
+  "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.";
+
+/** What a block says of a judgement gate among what is missing: its roles clear it, not a gate run. */
+function judgementAsk(id: string, missing: string[]): string {
+  return missing.some((m) => m.startsWith("judgement gate"))
+    ? ` A judgement gate is cleared by its roles, not by the gate run: run the planned reviewers and the judge, then crew judgement ${id} record --ruling .crew/work/${id}/review/ruling.json.`
+    : "";
+}
+
+/** The prompts of a Stop's `session_crons`, the ones that are text. */
+function scheduledPrompts(crons: unknown): string[] {
+  if (!Array.isArray(crons)) return [];
+  return crons
+    .map((c) => (c as { prompt?: unknown } | null)?.prompt)
+    .filter((p): p is string => typeof p === "string");
+}
+
 /**
  * The Stop rule (spec, section 12). It compares fingerprints and reads evidence; it never runs gates.
  * 1. nothing changed: allow. 2. changed and proven: allow. 3. changed, unproven, waiting (for the
@@ -38,7 +82,9 @@ export function asksUserToTypeCrew(message: string | undefined): boolean {
  * Beside the cases, two permits: an engine run of this session (finding 146, one turn per run,
  * with an item) and a release marker of this session (2026-11-01-003, every turn while it holds,
  * with no item). With no item, the decision is `noItemTurnEnds`, shared with the release's start
- * record (finding 141's `learnedHolds` is part of it).
+ * record (finding 141's `learnedHolds` is part of it). Under a Persistent mode (item 2026-12-18-001)
+ * the owner's Stop runs `ownerGate` first and then its own holds, with no cap
+ * (`hooks/persistent-stop.ts`).
  */
 export function onStop(ctx: HookContext, payload: HookPayload = {}): HookResponse {
   // Read for the rule's decisions; written once, at the end, by `done`.
@@ -49,27 +95,48 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
   // The session's state is written under the lock every writer takes, with what this run decided
   // (its count of blocks) and, for a blocked turn end, the notices the roles' stops left, taken as
   // they stand then rather than as they were read above, so one left meanwhile is not written away.
+  // The owner's marks (item 2026-12-18-001): a hold writes heldOpen true and personTurn false, a
+  // Stop that lets the owner's turn end writes heldOpen false; any other Stop writes neither.
+  let heldOpen: boolean | undefined;
   const done = (response: HookResponse, withNotices = false): HookResponse =>
     updateSession(ctx.paths, ctx.sessionId, (fresh) => {
       fresh.stopBlocks = session.stopBlocks;
       if (session.runPermits) fresh.runPermits = session.runPermits;
+      if (heldOpen !== undefined) fresh.heldOpen = heldOpen;
+      if (heldOpen === true) fresh.personTurn = false;
+      if (owner) fresh.scheduled = scheduledPrompts(payload.session_crons);
       if (!withNotices) return response;
       const notices = takeNotices(fresh)
         .map((n) => ` ${n}`)
         .join("");
       return { ...response, reason: `${response.reason}${notices}` };
     });
+  // The Persistent mode (item 2026-12-18-001): steps 1 to 4 of its rule, each of which may end the
+  // mode, decide whether this Stop is the owner's. A gate that cannot be read leaves release
+  // 1.0.5's rule, as hooks fail open.
+  let ownerAt: OwnerGate = { kind: "none" };
+  try {
+    ownerAt = ownerGate(ctx, payload, session, ctx.now?.() ?? new Date());
+  } catch {
+    ownerAt = { kind: "none" };
+  }
+  const owner = ownerAt.kind === "owner" || ownerAt.kind === "busy" ? ownerAt : null;
+  if (ownerAt.kind === "ended") {
+    // After any exit, release 1.0.5's rule starts a new count.
+    session.stopBlocks = 0;
+    heldOpen = false;
+  }
   // A message that tells the user to type a crew command is a turn that must not end: the user
   // never runs crew, the agent does, and the permission prompt is the signature (finding 22: a
   // stale memory beat rule 4 of the skill). It shares the cap, so a repeated ask cannot loop the
   // session, and it spends no wait, since the user was asked for the wrong thing.
-  if (asksUserToTypeCrew(payload.last_assistant_message) && session.stopBlocks < MAX_STOP_BLOCKS) {
+  if (
+    !owner &&
+    asksUserToTypeCrew(payload.last_assistant_message) &&
+    session.stopBlocks < MAX_STOP_BLOCKS
+  ) {
     session.stopBlocks += 1;
-    return done({
-      decision: "block",
-      reason:
-        "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.",
-    });
+    return done({ decision: "block", reason: TYPED_CREW_REASON });
   }
   // The mail is read before the rule and never in its way: a mailbox this run cannot use is
   // named in the response, and the Stop rule below runs as if there were no mail.
@@ -77,9 +144,11 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
   // What the turn end has to say about the mail: the mailbox off, or what the sweep of the sessions
   // this project opened settled (SP2c §10).
   const notes = mail.failed ? [`mail is off for this turn: ${mail.failed}`] : sweepLines(ctx);
+  if (ownerAt.kind === "ended") notes.push(ownerAt.note);
   // Read when a line is built: the noticed pass below adds to the notes (round 19 ruling).
   const mailNote = () => (notes.length ? ` (${notes.join("; ")})` : "");
-  const active = activeWork(ctx.paths);
+  // The owner's item is the mode's, which has left the active slot once it was learned.
+  const active = ownerAt.kind === "owner" ? loadWork(ctx.paths, ownerAt.id) : activeWork(ctx.paths);
   const work = active?.work ?? null;
   // A task's reply that landed fills the lead's record (SP2c §7).
   if (active?.work && !mail.failed)
@@ -89,11 +158,24 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
   const clearWait = (pause?: string): void => {
     if (!work || work.awaiting === null || active?.tampered) return;
     const kind = work.awaiting;
-    work.awaiting = null;
-    delete work.awaitingMessage;
-    if (pause !== undefined)
-      work.pauses = [...(work.pauses ?? []), { at: nowIso(), reason: pause, kind }];
-    saveWork(ctx.paths, work);
+    const spend = (item: WorkItem) => {
+      item.awaiting = null;
+      delete item.awaitingMessage;
+      if (pause !== undefined)
+        item.pauses = [...(item.pauses ?? []), { at: nowIso(), reason: pause, kind }];
+    };
+    spend(work);
+    if (!owner) {
+      saveWork(ctx.paths, work);
+      return;
+    }
+    // Under the mode the copy in hand is older than the holds, ticks and exits this Stop wrote: the
+    // wait alone is changed, on a fresh read under the lock, so no exit is written over.
+    try {
+      updateMode(ctx.paths, work.id, (_mode, fresh) => spend(fresh));
+    } catch {
+      // a busy lock: the wait is spent at the next Stop
+    }
   };
   // The turn ends.
   const release = (response: HookResponse, pause?: string): HookResponse => {
@@ -106,7 +188,74 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
     session.stopBlocks += 1;
     return done({ decision: "block", reason: `${reason}${mailNote()}` }, true);
   };
-  if (!mail.failed && session.stopBlocks < MAX_STOP_BLOCKS) {
+  // The owner's hold: no cap; it counts in holds (a busy lock leaves that count to the next hold,
+  // the hold stands) and marks the turn held (spec, "Counters").
+  const ownerHold = (reason: string): HookResponse => {
+    session.stopBlocks += 1;
+    heldOpen = true;
+    if (owner?.kind === "owner")
+      try {
+        updateMode(ctx.paths, owner.id, (mode) => {
+          mode.holds += 1;
+        });
+      } catch {
+        // the count is information; the hold stands without it
+      }
+    return done({ decision: "block", reason: `${reason}${mailNote()}` }, true);
+  };
+  if (owner?.kind === "busy") return ownerHold(owner.reason);
+  let assessed: ReturnType<typeof assess> | null | undefined;
+  const assessment = () => {
+    if (assessed === undefined)
+      assessed = work
+        ? assess(ctx.paths, work, ctx.profile, ctx.policy, ctx.tampered || !!active?.tampered)
+        : null;
+    return assessed;
+  };
+  if (owner && work) {
+    // Steps 5 and 6: the branch, then a proven item committed on it.
+    let branch: string | null;
+    try {
+      branch = gitRun(ctx.paths.root, "rev-parse", "--abbrev-ref", "HEAD");
+    } catch {
+      branch = null;
+    }
+    if (branch !== owner.branch)
+      return ownerHold(
+        `Crew: return to ${owner.branch}: the mode commits there alone (git checkout ${owner.branch}), then go on with work ${owner.id}.`,
+      );
+    if (assessment()?.verdict === "proven") {
+      let dirty: string[];
+      try {
+        dirty = gitStatusEntries(ctx.paths.root)
+          .map((e) => e.path)
+          .filter((p) => p !== ".crew" && !p.startsWith(".crew/"));
+      } catch {
+        dirty = ["(git status could not be read)"];
+      }
+      if (dirty.length)
+        return ownerHold(
+          `Crew: work ${owner.id} is proven: commit the proven work on ${owner.branch} (${dirty.slice(0, 5).join(", ")}${dirty.length > 5 ? ", …" : ""}), and the Persistent mode ends at the next Stop.`,
+        );
+      if (
+        !noteExit(ctx.paths, owner.id, {
+          at: nowIso(),
+          kind: "done",
+          reason: "proven and committed",
+        })
+      )
+        return ownerHold(INDEX_BUSY_HOLD);
+      session.stopBlocks = 0;
+      heldOpen = false;
+      return release({
+        systemMessage: `Crew: work ${owner.id} is proven and committed on ${owner.branch}; the Persistent mode ended (done).${mailNote()}`,
+      });
+    }
+    // Step 7, the four holds, with no cap: the typed-command hold first.
+    if (asksUserToTypeCrew(payload.last_assistant_message)) return ownerHold(TYPED_CREW_REASON);
+  }
+  const mailHold = owner ? ownerHold : hold;
+  if (!mail.failed && (owner !== null || session.stopBlocks < MAX_STOP_BLOCKS)) {
     // One read of the inbox serves the landed reply and the blockers.
     const inbox = mailQuietly(() => inboxSummary(ctx.mail), emptyInboxSummary());
     // A reply the item waited for has landed: the wait is over, and the turn is held so the reply
@@ -115,7 +264,7 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
       const landed = inbox.messages.find((m) => m.replyTo === work.awaitingMessage);
       if (landed) {
         clearWait();
-        return hold(
+        return mailHold(
           `Crew: the reply to ${landed.replyTo} has landed (${landed.id} from ${landed.from.project}): read it with crew mail read ${landed.id} and go on; the wait is over.`,
         );
       }
@@ -124,16 +273,29 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
     const blocker = inbox.blockers.find((b) => !b.noticedAt);
     if (blocker) {
       mailQuietly(() => markNoticed(ctx.mail, blocker.id, notes), undefined, notes);
-      return hold(
+      return mailHold(
         `Crew: blocker ${blocker.id} from ${blocker.from.project}: ${subjectQuoted(blocker.subject)}. Read it (crew mail read ${blocker.id}) and say it to the user before anything else.`,
       );
     }
+  }
+  // The owner's role hold runs whether or not anyone watches (item 2026-12-18-001).
+  if (owner && work && work.awaiting === "role" && !active?.tampered) {
+    const out = rolesOut(
+      ctx.paths,
+      ctx.sessionId,
+      loadEvidence(ctx.paths, work.id).evidence.roles ?? [],
+    );
+    if (out.length)
+      return ownerHold(
+        `Crew: the Persistent mode holds this turn while the roles it launched have not all answered: ${rolesOutText(out)}. Wait for them inside this turn with crew await ${work.id} role --here, then read their answers and go on.`,
+      );
   }
   // Where nobody watches, a role wait does not end the turn while a role this session launched has
   // not answered (finding 183): no next turn would come for its answer. One more hold under the
   // cap, after the mail's, asked only inside a role wait, so it replaces an end of the turn and
   // never a block; a log the engine cannot trust reads as no role out, and the turn ends as before.
   if (
+    !owner &&
     work &&
     work.awaiting === "role" &&
     !active?.tampered &&
@@ -151,10 +313,50 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
       );
   }
   const current = computeFingerprint(ctx.paths.root, ctx.profile, work);
-  const result = work
-    ? assess(ctx.paths, work, ctx.profile, ctx.policy, ctx.tampered || !!active?.tampered)
-    : null;
+  const result = assessment();
   const proven = result?.verdict === "proven";
+  if (owner && work && result) {
+    // A wait does not end the owner's turn: one with nothing out is spent with its pause, a reply
+    // still due by mail is kept, and the rule's hold follows, the tree changed or not.
+    const reason = result.unproven[0] ?? "not proven";
+    if (work.awaiting !== null && work.awaiting !== "mail") clearWait(reason);
+    const judgement = judgementAsk(work.id, result.unproven);
+    // Step 8: the ticks, on the missing list this hold names and the tree's fingerprint. A round
+    // asked for on a block a round already solved, with nothing changed since, ends the mode (D-13).
+    let step: { ask: string; round: BlockRound | null } | null = null;
+    if (owner.kind === "owner")
+      try {
+        step = updateMode(ctx.paths, owner.id, (mode) => {
+          mode.idle = progress(mode.idle, result.unproven, current, roundOpen(mode)).idle;
+          if (!asksForRound(mode)) return { ask: "", round: null };
+          const round = stalledRound(mode, result.unproven, current);
+          return { ask: round ? "" : blockRoundAsk(owner.id, mode, result.unproven), round };
+        });
+      } catch {
+        // the counts are written at the next hold; this hold stands without them
+      }
+    const round = step?.round;
+    if (round) {
+      const missing = result.unproven.join("; ");
+      const exit = {
+        at: nowIso(),
+        kind: "needs the person" as const,
+        reason: `${stalledText(round)}; missing: ${missing}`,
+      };
+      if (!noteExit(ctx.paths, owner.id, exit)) return ownerHold(INDEX_BUSY_HOLD);
+      session.stopBlocks = 0;
+      heldOpen = false;
+      return release(
+        {
+          systemMessage: `Crew: the Persistent mode of ${owner.id} ended (needs the person): ${stalledText(round)}, which found: ${round.ruling?.rootCause}. The work is not proven. Missing: ${missing}. Once that is solved and the tree is committed, the person may turn the mode on again.${mailNote()}`,
+        },
+        result.unproven[0] ?? "not proven",
+      );
+    }
+    return ownerHold(
+      `Crew: the Persistent mode holds work ${work.id} until it is proven and committed on ${owner.branch}. Missing: ${result.unproven.join("; ")}. Run crew gate run ${work.id} and fix what fails: a red is traced to its origin, never skipped, and a workaround is refused.${judgement}${step?.ask ?? ""}`,
+    );
+  }
   // With an active item whose base is known, the change is the item's own (finding 198): a
   // session's earlier item, proven and committed, counts nothing against the next. Where the base
   // cannot be read (no base commit, no git, an unavailable fingerprint) the rules below stand. A
@@ -243,10 +445,7 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
     : "";
   // A judgement reason is not cleared by another gate run, and a judgement gate is not skipped by
   // default: the way out is the roles and the record (review of SP2b, finding 2).
-  const judgement =
-    work && missing.some((m) => m.startsWith("judgement gate"))
-      ? ` A judgement gate is cleared by its roles, not by the gate run: run the planned reviewers and the judge, then crew judgement ${work.id} record --ruling .crew/work/${work.id}/review/ruling.json.`
-      : "";
+  const judgement = work ? judgementAsk(work.id, missing) : "";
   // A blocked turn end is read by the model: what a role's stop could not save goes with it (`done`).
   return done(
     {

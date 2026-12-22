@@ -2271,3 +2271,63 @@ test("finding 271 keeps the filing of the other shapes: an answer wholly in a fe
     ["conclave/tech-lead-2.md", undefined],
   ]);
 });
+
+test("2026-12-18-001 AC-25: with a block round open the hook files the round's roles under conclave/block-<n>/, a gates ruling and a reviewer where they go today, a second judge archived; with no round open as today", async () => {
+  const { root, ctx, work } = session();
+  const { newMode } = await import("../src/persistent.ts");
+  const dir = join(root, ".crew", "work", work.id);
+  const stop = (agentId: string, role: string, answer: string) =>
+    onSubagentStop(ctx, {
+      agent_id: agentId,
+      agent_type: `${PLUGIN}:${role}`,
+      last_assistant_message: answer,
+    });
+  // No round: as today.
+  stop("e0", "expert", "# Proposal\nA");
+  expect(existsSync(join(dir, "conclave", "expert-1.md"))).toBe(true);
+  const fresh = loadWork(ctx.paths, work.id).work as WorkItem;
+  fresh.persistent = newMode({
+    runtime: "claude-code",
+    now: new Date(),
+    until: "2099-01-01T00:00:00.000Z",
+    hashes: {},
+    branch: `crew/${work.id}`,
+    engine: "1.0.5",
+  });
+  fresh.persistent.rounds.push({
+    n: 1,
+    openedAt: new Date().toISOString(),
+    missing: ["gates have not run"],
+    personalities: ["conservative", "creative"],
+  });
+  saveWork(ctx.paths, fresh);
+  stop("e1", "expert", "# Proposal\nB");
+  expect(readFileSync(join(dir, "conclave", "block-1", "expert-2.md"), "utf8")).toContain("B");
+  stop("f1", "fault-finder", "- O: x");
+  expect(existsSync(join(dir, "conclave", "block-1", "fault-finder.md"))).toBe(true);
+  stop("d1", "devils-advocate", "- the opposite");
+  expect(existsSync(join(dir, "conclave", "block-1", "devils-advocate.md"))).toBe(true);
+  stop(
+    "j1",
+    "judge",
+    '# Ruling\n```json\n{"noSolution": "nothing holds", "inputs": "sha256:x"}\n```',
+  );
+  const judge = join(dir, "conclave", "block-1", "judge.md");
+  expect(readFileSync(judge, "utf8")).toContain("nothing holds");
+  const record = loadEvidence(ctx.paths, work.id)
+    .evidence.roles?.filter((r) => r.file === "conclave/block-1/judge.md")
+    .at(-1);
+  expect(record).toMatchObject({ agent: "judge", fileHash: fileHash(readFileSync(judge, "utf8")) });
+  expect(record?.filedBy).not.toBe("session");
+  // A second judge answer archives the first.
+  stop("j2", "judge", "# Ruling\nsecond");
+  expect(readFileSync(join(dir, "conclave", "block-1", "judge.round2.md"), "utf8")).toContain(
+    "nothing holds",
+  );
+  expect(readFileSync(judge, "utf8")).toContain("second");
+  // A gates ruling and a reviewer go where they go today.
+  stop("j3", "judge", '```json\n{"rulings":[]}\n```');
+  expect(existsSync(join(dir, "review", "ruling.json"))).toBe(true);
+  stop("r1", "review-security", "no findings");
+  expect(existsSync(join(dir, "review", "security.findings.md"))).toBe(true);
+});

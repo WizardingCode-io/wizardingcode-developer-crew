@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { exists, GIT_OUTPUT_BYTES, sha256 } from "./fs.ts";
 import { matchesAny } from "./glob.ts";
 import { isDesignContractPath } from "./paths-kind.ts";
@@ -360,7 +360,8 @@ function hashFile(abs: string): string {
 /** The content hashes of these paths now; a missing file hashes as DELETED. */
 export function hashPaths(root: string, paths: string[]): Record<string, string> {
   const hashes: Record<string, string> = {};
-  for (const path of paths) hashes[path] = hashFile(join(root, path));
+  // An absolute path is hashed where it is (the Persistent mode's protected files, item 2026-12-18-001).
+  for (const path of paths) hashes[path] = hashFile(isAbsolute(path) ? path : join(root, path));
   return hashes;
 }
 

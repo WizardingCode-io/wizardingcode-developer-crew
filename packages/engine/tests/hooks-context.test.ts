@@ -637,3 +637,117 @@ test("2026-11-30-007 AC-3: every start context holds the method sentence directl
     `Engine: crew ${VERSION}. ${"Where another plugin's skill of method, superpowers' among them, speaks of a step the crew's method holds (understanding the request, planning, the test first, review, finishing), the crew skill and its commands win: such a skill may inform the work, never stand in for a crew command, phase or file, and its own artefacts (a brainstorm's design file, a plan file) are not written inside a crew item."} No work item is active.`,
   );
 });
+
+/** An item with the Persistent mode on, owned by "s1" until `until`, that owner seen `seen` ms ago. */
+async function modeOn(until: string, seen = 0) {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const env = testEnv();
+  const ctx = context(root, env);
+  onSessionStart(ctx);
+  const { newMode, writeIndex, readIndex } = await import("../src/persistent.ts");
+  const { loadWork } = await import("../src/work.ts");
+  const work = createWork(ctx.paths, "fix");
+  work.persistent = newMode({
+    runtime: "claude-code",
+    now: new Date(),
+    until,
+    hashes: {},
+    branch: `crew/${work.id}`,
+    engine: VERSION,
+  });
+  work.persistent.owner = "s1";
+  saveWork(ctx.paths, work);
+  writeIndex(ctx.paths, () => ({ item: work.id, owner: "s1", until, on: true, exits: [] }));
+  const state = loadState(ctx.paths);
+  const s = state.sessions.s1 ?? { baseline: null, stopBlocks: 0 };
+  s.seenAt = new Date(Date.now() - seen).toISOString();
+  state.sessions.s1 = s;
+  saveState(ctx.paths, state);
+  const neighbour = hookContext({ session_id: "n", cwd: root }, env);
+  const mode = () => loadWork(ctx.paths, work.id).work?.persistent;
+  const text = (r: { hookSpecificOutput?: unknown }) =>
+    String(
+      (r.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? "",
+    );
+  return { root, env, ctx, neighbour, id: work.id, mode, index: () => readIndex(ctx.paths), text };
+}
+
+test("2026-12-18-001 AC-9: the owner's prompt after a held turn records runtime ended a held turn with late, and clears heldOpen", async () => {
+  const m = await modeOn(new Date(Date.now() + 3_600_000).toISOString());
+  const state = loadState(m.ctx.paths);
+  const s = state.sessions.s1;
+  if (s) s.heldOpen = true;
+  saveState(m.ctx.paths, state);
+  onPrompt(m.ctx, {});
+  expect(m.mode()?.exits.at(-1)).toMatchObject({
+    kind: "runtime ended a held turn",
+    late: expect.any(String),
+  });
+  expect(m.mode()?.on).toBe(true);
+  expect(loadState(m.ctx.paths).sessions.s1?.heldOpen).toBe(false);
+});
+
+test("2026-12-18-001 AC-8: a prompt after the deadline records deadline with late, from the owner and from a neighbour", async () => {
+  for (const who of ["owner", "neighbour"] as const) {
+    const m = await modeOn(new Date(Date.now() + 3_600_000).toISOString());
+    const later = {
+      ...(who === "owner" ? m.ctx : m.neighbour),
+      now: () => new Date(Date.now() + 7_200_000),
+    };
+    onPrompt(later, {});
+    expect([who, m.mode()?.exits.at(-1)?.kind]).toEqual([who, "deadline"]);
+    expect(m.mode()?.exits.at(-1)?.late).toEqual(expect.any(String));
+    expect(m.index()?.on).toBe(false);
+  }
+});
+
+test("2026-12-18-001 AC-8: a neighbour's start past the deadline records it; one before it is told the mode is on; a start and a prompt with the owner not live say how long it was not seen", async () => {
+  const past = await modeOn(new Date(Date.now() + 3_600_000).toISOString());
+  onSessionStart(
+    { ...past.neighbour, now: () => new Date(Date.now() + 7_200_000) },
+    { source: "startup" },
+  );
+  expect(past.mode()?.exits.at(-1)).toMatchObject({ kind: "deadline", late: expect.any(String) });
+  const m = await modeOn(new Date(Date.now() + 3_600_000).toISOString());
+  const told = m.text(onSessionStart(m.neighbour, { source: "startup" }));
+  expect(told).toContain(`a Persistent mode is on for ${m.id}, owned by session s1`);
+  expect(told).toContain("cannot write watched files, commit or switch branch");
+  const gone = await modeOn(new Date(Date.now() + 3_600_000).toISOString(), 25 * 60_000);
+  expect(gone.text(onSessionStart(gone.neighbour, { source: "startup" }))).toMatch(
+    /owner not seen for 2\d minutes: the person may turn the mode off or take it over/,
+  );
+  expect(gone.text(onPrompt(gone.neighbour, {}))).toContain("owner not seen for");
+});
+
+test("2026-12-18-001 AC-30: a prompt payload with person false leaves personTurn false, and one with no key sets it true", () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const ctx = context(root);
+  onSessionStart(ctx);
+  onPrompt(ctx, { person: false });
+  expect(loadState(ctx.paths).sessions.s1?.personTurn).toBe(false);
+  onPrompt(ctx, {});
+  expect(loadState(ctx.paths).sessions.s1?.personTurn).toBe(true);
+});
+
+test("2026-12-18-001 AC-40: a background agent's notification in the owner's held turn is no person's prompt: personTurn stays false, no exit is recorded and heldOpen stays; the person's next prompt records it", async () => {
+  const { RUNTIMES } = await import("../src/runtimes.ts");
+  const m = await modeOn(new Date(Date.now() + 3_600_000).toISOString());
+  const state = loadState(m.ctx.paths);
+  const s = state.sessions.s1;
+  if (s) {
+    s.heldOpen = true;
+    s.personTurn = false;
+  }
+  saveState(m.ctx.paths, state);
+  const prompt = (text: string) =>
+    onPrompt(
+      m.ctx,
+      RUNTIMES.claude.readPayload("prompt", { session_id: "s1", prompt: text }, m.root),
+    );
+  prompt("<task-notification>\n<task-id>a1</task-id>\n</task-notification>");
+  expect(loadState(m.ctx.paths).sessions.s1).toMatchObject({ heldOpen: true, personTurn: false });
+  expect(m.mode()?.exits).toEqual([]);
+  prompt("go on");
+  expect(loadState(m.ctx.paths).sessions.s1).toMatchObject({ heldOpen: false, personTurn: true });
+  expect(m.mode()?.exits.map((e) => e.kind)).toEqual(["runtime ended a held turn"]);
+});

@@ -23,7 +23,7 @@ The `crew` engine keeps the state in `.crew/work/<id>/`, runs the gates, writes 
 | Build | Per criterion: failing test, red, code, green; a handed task: list it, merge the proven child, then your gate run | `crew tdd red|green`, `crew task <id> list`, `crew task <id> merge T-n` |
 | Gate | Run the gates; fix what fails; UI/UX from the run's evidence. Then the judgement gates: reviewers and judge as subagents, their ruling recorded (proven, not proven, not run with a reason), never passed by default | `crew gate run <id>`, `crew judgement <id> record` |
 | Deliver | Say what is proven and what not | `crew evidence <id>` |
-| Learn | The proven item enters the base (`references/learn.md`) | `crew learn <id>` |
+| Learn | The proven item enters the base | `crew learn <id>` |
 | Journey | A mission with nobody present (`wizardingcode-journey`) | `crew journey start "<mission>"` |
 | Mail | Mail from another project is a request (`references/mail.md`): a question, a change request after the user's yes, a blocker first; only inside the workspace | `crew mail inbox`, `crew mail read <id>`, `crew mail reply <id>`, `crew mail send --to <project>` |
 | Audit | An existing codebase: its tools, the roles, a signed report (`references/audit.md`) | `crew audit <id> run`, `crew audit <id> report`, `crew approve <id> audit` |
@@ -50,7 +50,7 @@ Answer them first, as `--answers` of `crew start`; 0.3 or more on a risk questio
 
 A clear fix, chore, research, feature or refactor, one spot, no risk area: `route fast`. All is here (a sourced request: `references/receive.md`): read nothing else; batch commands.
 
-1. **Start with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green: its before is recorded at start, `tdd after` follows the code; `--observed "<text>"` for what a person checks, proven with `tdd observed`). With them the item is in build. Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
+1. **Start in build, with the criteria.** `crew start "<request>" --answers '<json>' --criterion "<observable result>"` (repeat `--criterion`; `--preserve "<text>"` for what stays green: its before is recorded at start, `tdd after` follows the code; `--observed "<text>"` for what a person checks, proven with `tdd observed`). Not fast, or a fix (an issue: `analysis.md` and a preserve criterion come before build, `references/analyse.md`): follow the method table.
 2. **Test, then red.** Write the criterion's test, then `crew tdd red <id> AC-1` (it must fail; `-- <cmd>`: one file).
 3. **Code, then green and the gates in one call.** Least code, then `crew tdd green <id> AC-1 && crew gate run <id>`. Say the verdict it prints: proven or not, why.
 
@@ -68,6 +68,7 @@ No `crew status` between steps, no brief, spec or plan. A request in several par
 | Gate | `references/gate.md` |
 | Deliver | `references/deliver.md` |
 | Learn | `references/learn.md` |
+| Persistent | `references/persistent.md` |
 | Packs | `references/packs.md` |
 | Runtimes | `references/runtimes.md` |
 | Rules | `references/rules.md` |

@@ -11,8 +11,9 @@ import {
 import { basename, join } from "node:path";
 import { loadEvidence, renderReport } from "../src/evidence.ts";
 import * as fingerprint from "../src/fingerprint.ts";
-import { runGates } from "../src/gates.ts";
+import { assess, runGates } from "../src/gates.ts";
 import { handleHook } from "../src/hooks/index.ts";
+import { onPreToolUse } from "../src/hooks/pre-tool-use.ts";
 import { onPrompt } from "../src/hooks/prompt.ts";
 import { onSessionStart } from "../src/hooks/session-start.ts";
 import { MAX_STOP_BLOCKS, onStop } from "../src/hooks/stop.ts";
@@ -23,6 +24,7 @@ import { saveProfile } from "../src/profile.ts";
 import { addQuestion } from "../src/questions.ts";
 import { loadState, updateSession } from "../src/state.ts";
 import type { WorkItem } from "../src/types.ts";
+import { recordSpawn, spendWitness } from "../src/witness.ts";
 import {
   addCriterion,
   addSkip,
@@ -1008,3 +1010,766 @@ test("2026-12-18-002 AC-19: with the work folder's lock held, the fourth Stop st
   }
   expect(loadWork(ctx.paths, id).work?.unprovenEnds).toBeUndefined();
 }, 30_000);
+
+/**
+ * Item 2026-12-18-001: a ready item on crew/<id> with the Persistent mode on and the session "s" its
+ * owner. `files` are written and committed before the protected files' hashes are taken.
+ */
+async function ownerFixture(files: Record<string, string> = {}) {
+  const { root, ctx, env } = session();
+  const { indexFor, newMode, protectedFiles, protectedHashes, writeIndex, readIndex } =
+    await import("../src/persistent.ts");
+  const { pluginRoot } = await import("../src/runtimes.ts");
+  const work = createWork(ctx.paths, "fix");
+  work.route = "fast";
+  addCriterion(work, "x");
+  addSkip(work, "tdd:AC-1", "manual");
+  saveWork(ctx.paths, work);
+  for (const [rel, text] of Object.entries(files)) write(root, rel, text);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "ready");
+  git(root, "checkout", "-q", "-b", `crew/${work.id}`);
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  const mode = newMode({
+    runtime: "claude-code",
+    now: new Date(),
+    until,
+    hashes: protectedHashes(
+      protectedFiles({ root, home: env.HOME, plugin: pluginRoot(), pathEnv: env.PATH }),
+    ),
+    branch: `crew/${work.id}`,
+    engine: "1.0.5",
+  });
+  mode.owner = "s";
+  const fresh = loadWork(ctx.paths, work.id).work as WorkItem;
+  fresh.persistent = mode;
+  saveWork(ctx.paths, fresh);
+  writeIndex(ctx.paths, () => ({ ...indexFor(work.id, mode), owner: "s" }));
+  const stop = (payload: Record<string, unknown> = {}) =>
+    onStop(ctx, { permission_mode: "auto", ...payload }) as {
+      decision?: string;
+      reason?: string;
+      systemMessage?: string;
+    };
+  const mine = () => loadWork(ctx.paths, work.id).work as WorkItem;
+  const state = () => loadState(ctx.paths).sessions.s;
+  const prove = async () => {
+    const w = mine();
+    const outcome = await runGates(ctx.paths, w, ctx.profile, ctx.policy);
+    saveWork(ctx.paths, w);
+    expect(outcome.verdict).toBe("proven");
+  };
+  return {
+    root,
+    ctx,
+    env,
+    id: work.id,
+    stop,
+    mine,
+    state,
+    prove,
+    index: () => readIndex(ctx.paths),
+  };
+}
+
+test("2026-12-18-001 AC-23: the owner's Stops of a changed unproven tree all block past the cap, the first on an unchanged tree too, holds counts each, heldOpen and personTurn are written; a neighbour is released at the cap", async () => {
+  const o = await ownerFixture();
+  // The first Stop after on, on an unchanged unproven tree, blocks.
+  const first = o.stop();
+  expect(first.decision).toBe("block");
+  expect(first.reason).toContain(`crew/${o.id}`);
+  write(o.root, "src/a.ts", "changed");
+  for (let n = 2; n <= MAX_STOP_BLOCKS + 2; n++)
+    expect([n, o.stop().decision]).toEqual([n, "block"]);
+  expect(o.mine().persistent?.holds).toBe(MAX_STOP_BLOCKS + 2);
+  expect(o.state()).toMatchObject({ heldOpen: true, personTurn: false });
+  // A neighbour of the same checkout runs release 1.0.5's rule, and its fourth Stop ends.
+  const n = hookContext({ session_id: "s2", cwd: o.root }, o.env);
+  onSessionStart(n, { source: "startup" });
+  for (let i = 1; i <= MAX_STOP_BLOCKS; i++) expect(onStop(n).decision).toBe("block");
+  expect(onStop(n).decision).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-23: the typed-command message, an unread blocker and a role out under auto each hold the owner past the cap; a role wait with nothing out is cleared with its pause and the rule's hold follows", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  for (let i = 0; i < MAX_STOP_BLOCKS; i++) o.stop();
+  const typed = o.stop({ last_assistant_message: "Run !crew gate run x yourself" });
+  expect(typed.decision).toBe("block");
+  expect(typed.reason).toContain("type a crew command");
+  // A role out, the item waiting for the roles, in a watched session (auto).
+  const w = o.mine();
+  w.awaiting = "role";
+  saveWork(o.ctx.paths, w);
+  recordSpawn(o.ctx.paths, "lead-1", "tech-lead", "s");
+  const role = o.stop();
+  expect(role.decision).toBe("block");
+  expect(role.reason).toContain(`crew await ${o.id} role --here`);
+  expect(o.mine().awaiting).toBe("role");
+  // The role answered (its end recorded): the wait is cleared with its pause, and the rule holds.
+  spendWitness(o.ctx.paths, "lead-1", "tech-lead");
+  const after = o.stop();
+  expect(after.decision).toBe("block");
+  expect(after.reason).toContain("Persistent mode");
+  expect(o.mine().awaiting).toBeNull();
+  expect(o.mine().pauses?.at(-1)).toMatchObject({ kind: "role" });
+  // A user wait does not end the owner's turn either.
+  const u = o.mine();
+  u.awaiting = "user";
+  saveWork(o.ctx.paths, u);
+  expect(o.stop().decision).toBe("block");
+});
+
+test("2026-12-18-001 AC-23: an unread blocker holds the owner past the cap", async () => {
+  const { ctx, id } = blockerFixture();
+  const { newMode, writeIndex } = await import("../src/persistent.ts");
+  const work = createWork(ctx.paths, "fix");
+  addCriterion(work, "x");
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  git(ctx.paths.root, "checkout", "-q", "-b", `crew/${work.id}`);
+  work.persistent = newMode({
+    runtime: "claude-code",
+    now: new Date(),
+    until,
+    hashes: {},
+    branch: `crew/${work.id}`,
+    engine: "1.0.5",
+  });
+  work.persistent.owner = "sb";
+  saveWork(ctx.paths, work);
+  writeIndex(ctx.paths, () => ({ item: work.id, owner: "sb", until, on: true, exits: [] }));
+  updateSession(ctx.paths, "sb", (s) => {
+    s.stopBlocks = MAX_STOP_BLOCKS;
+  });
+  const held = onStop(ctx, { permission_mode: "auto" }) as { decision?: string; reason?: string };
+  expect(held.decision).toBe("block");
+  expect(held.reason).toContain(`Crew: blocker ${id}`);
+});
+
+test("2026-12-18-001 AC-7: proven with an uncommitted change holds with commit; off the branch holds with return; proven, clean and on the branch records done, turns the mode off, sets stopBlocks to 0 and heldOpen false", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  await o.prove();
+  const dirty = o.stop();
+  expect(dirty.decision).toBe("block");
+  expect(dirty.reason).toContain(`commit the proven work on crew/${o.id}`);
+  git(o.root, "add", "-A");
+  git(o.root, "commit", "-q", "-m", "proven");
+  git(o.root, "checkout", "-q", "main");
+  const away = o.stop();
+  expect(away.decision).toBe("block");
+  expect(away.reason).toContain(`return to crew/${o.id}: the mode commits there alone`);
+  git(o.root, "checkout", "-q", `crew/${o.id}`);
+  const done = o.stop();
+  expect(done.decision).toBeUndefined();
+  expect(o.mine().persistent).toMatchObject({ on: false, endedAt: expect.any(String) });
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "done" });
+  expect(o.index()?.on).toBe(false);
+  expect(o.state()).toMatchObject({ stopBlocks: 0, heldOpen: false });
+});
+
+test("2026-12-18-001 AC-23: an ending exit with the index's lock held keeps the hold, says the index is busy and leaves the item on; the next Stop records it", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  await o.prove();
+  git(o.root, "add", "-A");
+  git(o.root, "commit", "-q", "-m", "proven");
+  const lock = join(o.root, ".crew", "local", "persistent.lock", ".lock");
+  mkdirSync(lock, { recursive: true });
+  const busy = o.stop();
+  expect(busy.decision).toBe("block");
+  expect(busy.reason).toContain("the mode's index is busy");
+  expect(o.mine().persistent?.on).toBe(true);
+  rmdirSync(lock);
+  expect(o.stop().decision).toBeUndefined();
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "done" });
+});
+
+test("2026-12-18-001 AC-23: with the work folder's and the index's locks held the owner's Stop still blocks, and the next Stop writes the counters", async () => {
+  const o = await ownerFixture();
+  const locks = [
+    join(o.root, ".crew", "local", "persistent.lock", ".lock"),
+    join(o.root, ".crew", "work", o.id, ".lock"),
+  ];
+  for (const l of locks) mkdirSync(l, { recursive: true });
+  expect(o.stop().decision).toBe("block");
+  for (const l of locks) rmdirSync(l);
+  expect(o.stop().decision).toBe("block");
+  expect(o.mine().persistent?.holds).toBeGreaterThanOrEqual(1);
+});
+
+test("2026-12-18-001 AC-23: a hand-edited item writes tampered, the item, to the index alone, turns it off and runs release 1.0.5's rule", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  const file = join(o.root, ".crew", "work", o.id, "work.json");
+  const edited = readFileSync(file, "utf8").replace('"route": "fast"', '"route": "full"');
+  writeFileSync(file, edited);
+  const r = o.stop();
+  expect(o.index()).toMatchObject({ on: false });
+  expect(o.index()?.exits.at(-1)).toMatchObject({ kind: "tampered", reason: "the item" });
+  expect(readFileSync(file, "utf8")).toBe(edited);
+  expect(r.decision).toBe("block");
+  for (let i = 1; i < MAX_STOP_BLOCKS; i++) o.stop();
+  expect(o.stop().decision).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-23: a protected file changed after on records tampered with the file and ends the mode; a permission added to the settings does not", async () => {
+  const PLUGIN_FILE = ".opencode/plugins/wizardingcode-crew.js";
+  const SETTINGS = ".claude/settings.local.json";
+  const base = { permissions: { allow: [] as string[] } };
+  const cases: [string, (root: string) => void][] = [
+    ["plugin changed", (root) => write(root, PLUGIN_FILE, 'const CREW_VERSION = "9";\n')],
+    ["plugin deleted", (root) => rmSync(join(root, PLUGIN_FILE))],
+    ["hooks", (root) => write(root, SETTINGS, JSON.stringify({ ...base, hooks: { Stop: [] } }))],
+    [
+      "disableAllHooks",
+      (root) => write(root, SETTINGS, JSON.stringify({ ...base, disableAllHooks: true })),
+    ],
+    [
+      "allowManagedHooksOnly",
+      (root) => write(root, SETTINGS, JSON.stringify({ ...base, allowManagedHooksOnly: true })),
+    ],
+    [
+      "enabledPlugins",
+      (root) =>
+        write(
+          root,
+          SETTINGS,
+          JSON.stringify({
+            ...base,
+            enabledPlugins: { "wizardingcode-developer-crew@wizardingcode-plugins": false },
+          }),
+        ),
+    ],
+  ];
+  for (const [name, change] of cases) {
+    const o = await ownerFixture({
+      [PLUGIN_FILE]: 'const CREW_VERSION = "1.0.5";\n',
+      [SETTINGS]: JSON.stringify(base),
+    });
+    // A permission saved by "don't ask again" changes no protected key.
+    write(o.root, SETTINGS, JSON.stringify({ permissions: { allow: ["Bash(ls)"] } }));
+    expect([name, o.stop().decision, o.mine().persistent?.on]).toEqual([name, "block", true]);
+    change(o.root);
+    o.stop();
+    expect([name, o.mine().persistent?.on]).toEqual([name, false]);
+    const exit = o.mine().persistent?.exits.at(-1);
+    expect([name, exit?.kind]).toEqual([name, "tampered"]);
+    expect(exit?.reason).toContain(
+      name.startsWith("plugin") ? "wizardingcode-crew.js" : "settings.local.json",
+    );
+    expect(o.state()?.stopBlocks).toBeLessThanOrEqual(1);
+  }
+});
+
+test("2026-12-18-001 AC-23: a policies entry added to opencode.json after on records tampered with the file and ends the mode", async () => {
+  const o = await ownerFixture({ "opencode.json": JSON.stringify({ model: "a" }) });
+  expect(o.stop().decision).toBe("block");
+  write(
+    o.root,
+    "opencode.json",
+    JSON.stringify({ model: "a", policies: [{ action: "plugin.use", effect: "deny" }] }),
+  );
+  o.stop();
+  expect(o.mine().persistent?.on).toBe(false);
+  const exit = o.mine().persistent?.exits.at(-1);
+  expect(exit?.kind).toBe("tampered");
+  expect(exit?.reason).toContain("opencode.json");
+});
+
+test("2026-12-18-001 AC-23: a Stop under default records permission mode and ends the mode; bypassPermissions holds; a Stop with no mode reads the session's", async () => {
+  const o = await ownerFixture();
+  expect(o.stop({ permission_mode: "bypassPermissions" }).decision).toBe("block");
+  expect(o.mine().persistent?.on).toBe(true);
+  updateSession(o.ctx.paths, "s", (s) => {
+    s.permissionMode = "default";
+  });
+  o.stop({ permission_mode: undefined });
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({
+    kind: "permission mode",
+    reason: "default",
+  });
+  expect(o.mine().persistent?.on).toBe(false);
+  expect(o.state()?.stopBlocks).toBeLessThanOrEqual(1);
+  const p = await ownerFixture();
+  p.stop({ permission_mode: "default" });
+  expect(p.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "permission mode" });
+});
+
+test("2026-12-18-001 AC-23: a deadline passed at the Stop records deadline and ends the mode, and the next Stops follow release 1.0.5's rule", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  const later = { ...o.ctx, now: () => new Date(Date.now() + 2 * 3_600_000) };
+  const r = onStop(later, { permission_mode: "auto" });
+  expect(r.decision).toBe("block");
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "deadline" });
+  for (let i = 1; i < MAX_STOP_BLOCKS; i++) expect(o.stop().decision).toBe("block");
+  expect(o.stop().decision).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-23: an index on beside its item off with an endedAt is rewritten off by the next PreToolUse", async () => {
+  const o = await ownerFixture();
+  const w = o.mine();
+  if (w.persistent) {
+    w.persistent.on = false;
+    w.persistent.endedAt = new Date().toISOString();
+  }
+  saveWork(o.ctx.paths, w);
+  expect(
+    JSON.parse(readFileSync(join(o.root, ".crew", "local", "persistent.json"), "utf8")).on,
+  ).toBe(true);
+  onPreToolUse(o.ctx, { tool_name: "Bash", tool_input: { command: "ls" } });
+  expect(
+    JSON.parse(readFileSync(join(o.root, ".crew", "local", "persistent.json"), "utf8")).on,
+  ).toBe(false);
+});
+
+test("2026-12-18-001 AC-34: an owner editing without converging spends six free holds and ticks three times, and the third tick's hold asks for the block round", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed 0");
+  expect(o.stop().reason).not.toContain("--block");
+  for (let i = 1; i <= 6; i++) {
+    write(o.root, "src/a.ts", `changed ${i}`);
+    expect(o.stop().reason).not.toContain("--block");
+  }
+  expect(o.mine().persistent?.idle).toMatchObject({ ticks: 0, free: 6 });
+  expect(o.stop().reason).not.toContain("--block");
+  expect(o.stop().reason).not.toContain("--block");
+  const third = o.stop();
+  expect(o.mine().persistent?.idle.ticks).toBe(3);
+  expect(third.reason).toContain(`crew debate ${o.id} open --block`);
+  expect(third.reason).toContain("workaround");
+});
+
+test("2026-12-18-001 AC-25: after a noSolution ruling the owner's next hold asks for another round at once, and an open round asks for none", async () => {
+  const o = await ownerFixture();
+  const w = o.mine();
+  w.persistent?.rounds.push({
+    n: 1,
+    openedAt: new Date().toISOString(),
+    missing: ["gates have not run"],
+    personalities: ["conservative", "creative"],
+  });
+  saveWork(o.ctx.paths, w);
+  expect(o.stop().reason).not.toContain("--block");
+  const r = o.mine();
+  const round = r.persistent?.rounds[0];
+  if (round) round.ruling = { at: new Date().toISOString(), noSolution: "nothing held" };
+  saveWork(o.ctx.paths, r);
+  const next = o.stop();
+  expect(next.reason).toContain(`crew debate ${o.id} open --block`);
+  expect(next.reason).toContain("adventurous");
+});
+
+test("2026-12-18-001 AC-44: an owner held on the block a solved round was opened on ends the mode with needs the person and its turn; after an edit the hold asks for a round", async () => {
+  const solvedOn = (o: Awaited<ReturnType<typeof ownerFixture>>) => {
+    write(o.root, "src/a.ts", "changed");
+    // Three ticks ask for the round; it is recorded as open --block records it, with its ruling.
+    for (let i = 0; i < 3; i++) expect(o.stop().reason).not.toContain("--block");
+    expect(o.stop().reason).toContain(`crew debate ${o.id} open --block`);
+    const w = o.mine();
+    const tree = fingerprint.computeFingerprint(o.ctx.paths.root, o.ctx.profile, w);
+    const { unproven } = assess(o.ctx.paths, w, o.ctx.profile, o.ctx.policy, false);
+    if (w.persistent) {
+      w.persistent.idle = {
+        ticks: 0,
+        free: 0,
+        minMissing: Number.MAX_SAFE_INTEGER,
+        seen: [],
+      };
+      w.persistent.rounds.push({
+        n: 1,
+        openedAt: new Date().toISOString(),
+        missing: [...unproven].reverse(),
+        fingerprint: tree,
+        personalities: ["conservative", "creative"],
+        ruling: {
+          at: new Date().toISOString(),
+          rootCause: "the feed file does not exist",
+          solution: "wait for the feed job",
+        },
+      });
+    }
+    saveWork(o.ctx.paths, w);
+    return unproven;
+  };
+  const o = await ownerFixture();
+  const unproven = solvedOn(o);
+  for (let i = 0; i < 3; i++) expect(o.stop().decision).toBe("block");
+  const last = o.stop();
+  expect(last.decision).toBeUndefined();
+  expect(last.systemMessage).toContain("the feed file does not exist");
+  for (const m of unproven) expect(last.systemMessage).toContain(m);
+  expect(o.mine().persistent).toMatchObject({ on: false });
+  const exit = o.mine().persistent?.exits.at(-1);
+  expect(exit?.kind).toBe("needs the person");
+  expect(exit?.reason).toContain("nothing changed since block round 1");
+  expect(exit?.reason).toContain(unproven[0] as string);
+  expect(o.index()?.on).toBe(false);
+  expect(o.state()).toMatchObject({ stopBlocks: 0, heldOpen: false });
+  // The same round, the tree edited after it: the block is another one.
+  const p = await ownerFixture();
+  solvedOn(p);
+  write(p.root, "src/a.ts", "changed again");
+  for (let i = 0; i < 3; i++) expect(p.stop().reason).not.toContain("--block");
+  expect(p.stop().reason).toContain(`Open block round 2`);
+  expect(p.mine().persistent?.on).toBe(true);
+});
+
+test("2026-12-18-001 AC-44: an exit recorded at a Stop stays on the item with a wait pending, for done and for an unchanged block, and the wait is spent", async () => {
+  const pending = (o: Awaited<ReturnType<typeof ownerFixture>>) => {
+    const w = o.mine();
+    w.awaiting = "mail";
+    w.awaitingMessage = "m-not-landed";
+    saveWork(o.ctx.paths, w);
+  };
+  const o = await ownerFixture();
+  write(o.root, "src/a.ts", "changed");
+  await o.prove();
+  git(o.root, "add", "-A");
+  git(o.root, "commit", "-q", "-m", "proven");
+  pending(o);
+  expect(o.stop().decision).toBeUndefined();
+  expect(o.mine().persistent).toMatchObject({ on: false, endedAt: expect.any(String) });
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "done" });
+  expect(o.mine().awaiting).toBeNull();
+  const p = await ownerFixture();
+  write(p.root, "src/a.ts", "changed");
+  const w = p.mine();
+  w.persistent?.rounds.push({
+    n: 1,
+    openedAt: new Date().toISOString(),
+    missing: assess(p.ctx.paths, w, p.ctx.profile, p.ctx.policy, false).unproven,
+    fingerprint: fingerprint.computeFingerprint(p.ctx.paths.root, p.ctx.profile, w),
+    personalities: ["conservative", "creative"],
+    ruling: { at: new Date().toISOString(), rootCause: "src/a.ts:1", solution: "s" },
+  });
+  saveWork(p.ctx.paths, w);
+  pending(p);
+  for (let i = 0; i < 3; i++) expect(p.stop().decision).toBe("block");
+  expect(p.stop().decision).toBeUndefined();
+  expect(p.mine().persistent).toMatchObject({ on: false, endedAt: expect.any(String) });
+  expect(p.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "needs the person" });
+  expect(p.mine().awaiting).toBeNull();
+  expect(p.mine().pauses?.at(-1)).toMatchObject({ kind: "mail" });
+});
+
+test("2026-12-18-001 AC-8: a token sum at the ceiling records token ceiling and ends the mode; a reader that throws records no exit, keeps the sum and sets unreadableSince", async () => {
+  const o = await ownerFixture();
+  const w = o.mine();
+  if (w.persistent) w.persistent.maxTokens = 1000;
+  saveWork(o.ctx.paths, w);
+  const at = (n: number | (() => number)) => ({
+    ...o.ctx,
+    tokens: () => (typeof n === "function" ? n() : n),
+  });
+  expect(onStop(at(400), { permission_mode: "auto" }).decision).toBe("block");
+  expect(o.mine().persistent?.tokens).toEqual({ sum: 400 });
+  const throwing = at(() => {
+    throw new Error("unreadable");
+  });
+  expect(onStop(throwing, { permission_mode: "auto" }).decision).toBe("block");
+  expect(o.mine().persistent?.tokens).toMatchObject({
+    sum: 400,
+    unreadableSince: expect.any(String),
+  });
+  expect(o.mine().persistent?.exits).toEqual([]);
+  onStop(at(1000), { permission_mode: "auto" });
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "token ceiling" });
+  expect(o.mine().persistent?.on).toBe(false);
+});
+
+test("2026-12-18-001 AC-27: the owner's tokens are the transcript's from the start, the subagents' beside it but a crew role's, and the roles' recorded since the start", async () => {
+  const o = await ownerFixture();
+  const { saveEvidence } = await import("../src/evidence.ts");
+  const started = o.mine().persistent?.startedAt as string;
+  const later = new Date(Date.parse(started) + 1000).toISOString();
+  const earlier = new Date(Date.parse(started) - 60_000).toISOString();
+  const dir = tempDir("crew-projects-");
+  const usage = (requestId: string, n: number) =>
+    JSON.stringify({
+      type: "assistant",
+      requestId,
+      timestamp: later,
+      message: { usage: { input_tokens: n, output_tokens: 0, cache_creation_input_tokens: 0 } },
+    });
+  const transcript = join(dir, "sess.jsonl");
+  writeFileSync(transcript, `${usage("a", 100)}\n`);
+  mkdirSync(join(dir, "sess", "subagents"), { recursive: true });
+  writeFileSync(join(dir, "sess", "subagents", "agent-x1.jsonl"), `${usage("b", 20)}\n`);
+  writeFileSync(join(dir, "sess", "subagents", "agent-role1.jsonl"), `${usage("c", 5000)}\n`);
+  const evidence = loadEvidence(o.ctx.paths, o.id).evidence;
+  evidence.roles = [
+    {
+      agent: "judge",
+      agentId: "role1",
+      at: later,
+      tokens: 7,
+      tokensFrom: "transcript",
+      file: null,
+    },
+    {
+      agent: "judge",
+      agentId: "role0",
+      at: earlier,
+      tokens: 900,
+      tokensFrom: "transcript",
+      file: null,
+    },
+  ];
+  saveEvidence(o.ctx.paths, o.id, evidence);
+  o.stop({ transcript_path: transcript });
+  expect(o.mine().persistent?.tokens).toEqual({ sum: 100 + 20 + 7 });
+});
+
+test("2026-12-18-001 AC-23: off the mode's branch the owner's Stop still checks, from the index, the protected files, the token ceiling with OpenCode's session_tokens, and the permission mode, each ending the mode with its exit in the index", async () => {
+  const { writeIndex } = await import("../src/persistent.ts");
+  const away = async () => {
+    const o = await ownerFixture({ ".claude/settings.json": JSON.stringify({ hooks: {} }) });
+    git(o.root, "add", "-A");
+    git(o.root, "commit", "-q", "-m", "on the branch");
+    git(o.root, "checkout", "-q", "main");
+    return o;
+  };
+  // A protected key changed while the owner is away.
+  const t = await away();
+  write(t.root, ".claude/settings.json", JSON.stringify({ hooks: { Stop: [] } }));
+  const tampered = t.stop();
+  expect(tampered.decision).toBeUndefined();
+  expect(t.index()).toMatchObject({ on: false });
+  expect(t.index()?.exits.at(-1)).toMatchObject({ kind: "tampered" });
+  // OpenCode's token sum over the ceiling.
+  const c = await away();
+  writeIndex(c.ctx.paths, (i) => (i?.guard ? { ...i, guard: { ...i.guard, maxTokens: 100 } } : i));
+  expect(c.stop({ session_tokens: 150 }).decision).toBeUndefined();
+  expect(c.index()?.exits.at(-1)).toMatchObject({ kind: "token ceiling", reason: "150 of 100" });
+  // Under the ceiling: held to return, the sum kept in the index.
+  const u = await away();
+  writeIndex(u.ctx.paths, (i) => (i?.guard ? { ...i, guard: { ...i.guard, maxTokens: 1000 } } : i));
+  const held = u.stop({ session_tokens: 150 });
+  expect(held.reason).toContain(`return to crew/${u.id}`);
+  expect(u.index()?.guard?.tokens).toEqual({ sum: 150 });
+  // A permission mode that can stall the run.
+  const p = await away();
+  expect(p.stop({ permission_mode: "default" }).decision).toBeUndefined();
+  expect(p.index()?.exits.at(-1)).toMatchObject({ kind: "permission mode", reason: "default" });
+});
+
+test("2026-12-18-001 AC-27: on its branch the owner's Stop takes OpenCode's session_tokens as the sum and ends the mode at the ceiling", async () => {
+  const o = await ownerFixture();
+  const { updateMode } = await import("../src/persistent.ts");
+  updateMode(o.ctx.paths, o.id, (m) => {
+    m.maxTokens = 100;
+  });
+  expect(o.stop({ session_tokens: 40 }).decision).toBe("block");
+  expect(o.mine().persistent?.tokens).toEqual({ sum: 40 });
+  expect(o.stop({ session_tokens: 120 }).decision).toBeUndefined();
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({
+    kind: "token ceiling",
+    reason: "120 of 100",
+  });
+});
+
+test("2026-12-18-001 AC-8: on OpenCode 2 the ceiling counts from the mode's start: what the session had spent when it became the owner is taken off, on the branch and off it", async () => {
+  const { updateMode, writeIndex } = await import("../src/persistent.ts");
+  const { onPostToolUse } = await import("../src/hooks/post-tool-use.ts");
+  const { RUNTIMES } = await import("../src/runtimes.ts");
+  const start = async (session_tokens: number | null, sum = 0) => {
+    const o = await ownerFixture();
+    updateMode(o.ctx.paths, o.id, (m) => {
+      m.owner = null;
+      m.runtime = "opencode";
+      m.maxTokens = 100;
+      m.tokens = { sum };
+    });
+    writeIndex(o.ctx.paths, (i) =>
+      i?.guard
+        ? { ...i, owner: null, guard: { ...i.guard, runtime: "opencode", maxTokens: 100 } }
+        : i,
+    );
+    updateSession(o.ctx.paths, "s", (s) => {
+      s.persistentAt = o.mine().persistent?.startedAt ?? "";
+    });
+    const output = `persistent on ${o.id} until ${o.mine().persistent?.until}\n`;
+    const read = (event: "post-tool-use" | "stop", raw: Record<string, unknown>) =>
+      RUNTIMES.opencode.readPayload(event, { session_id: "s", ...raw }, o.root);
+    onPostToolUse(
+      o.ctx,
+      read("post-tool-use", {
+        tool_name: "shell",
+        tool_input: { command: `crew persistent ${o.id} on --until 1h` },
+        tool_response: { output: { output } },
+        session_tokens,
+      }),
+    );
+    expect(o.index()?.owner).toBe("s");
+    const stop = (tokens: number | null | undefined) =>
+      onStop(o.ctx, read("stop", { session_tokens: tokens })) as { decision?: string };
+    return { ...o, stop };
+  };
+  const a = await start(5000);
+  expect(a.stop(5040).decision).toBe("block");
+  expect(a.mine().persistent?.tokens).toEqual({ sum: 40 });
+  // A sum the plugin could not read keeps the last one and says since when.
+  expect(a.stop(null).decision).toBe("block");
+  expect(a.mine().persistent?.tokens).toEqual({ sum: 40, unreadableSince: expect.any(String) });
+  // A stop with no sum at all, from a plugin that found no index, is no reading either.
+  expect(a.stop(5050).decision).toBe("block");
+  expect(a.stop(undefined).decision).toBe("block");
+  expect(a.mine().persistent?.tokens).toEqual({ sum: 50, unreadableSince: expect.any(String) });
+  expect(a.stop(5120).decision).toBeUndefined();
+  expect(a.mine().persistent?.exits.at(-1)).toMatchObject({
+    kind: "token ceiling",
+    reason: "120 of 100",
+  });
+  // Off the branch the index's guard carries the starting point.
+  const b = await start(5000);
+  git(b.root, "add", "-A");
+  git(b.root, "commit", "-q", "-m", "on the branch");
+  git(b.root, "checkout", "-q", "main");
+  expect(b.stop(5040).decision).toBe("block");
+  expect(b.index()?.guard?.tokens).toEqual({ sum: 40 });
+  // Another session takes the mode over: what the earlier owner spent still counts.
+  const c = await start(900, 60);
+  expect(c.stop(910).decision).toBe("block");
+  expect(c.mine().persistent?.tokens).toEqual({ sum: 70 });
+  // No starting point read: the whole sum counts, which ends the mode earlier, never later.
+  const d = await start(null);
+  expect(d.stop(120).decision).toBeUndefined();
+  expect(d.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "token ceiling" });
+  // Nor on a takeover: the earlier owner's sum is kept on top of it.
+  const e = await start(null, 60);
+  expect(e.stop(50).decision).toBeUndefined();
+  expect(e.mine().persistent?.exits.at(-1)).toMatchObject({
+    kind: "token ceiling",
+    reason: "110 of 100",
+  });
+});
+
+test("2026-12-18-001 AC-43: a prompt the owner's session had scheduled is no person's: the Stop keeps what Claude Code lists as scheduled, and a prompt equal to one leaves personTurn false and records no exit", async () => {
+  const o = await ownerFixture();
+  const long = "go on ".repeat(300);
+  const cron = (prompt: string) => ({ id: "1", schedule: "* * * * *", recurring: true, prompt });
+  const held = o.stop({
+    session_crons: [
+      cron("tick"),
+      cron(`${long.slice(0, 1000)}… [+${long.length - 1000} chars]`),
+      7,
+    ],
+  });
+  expect(held.decision).toBe("block");
+  for (const prompt of ["tick", long]) {
+    onPrompt(o.ctx, { prompt });
+    expect([prompt.slice(0, 9), o.state()?.personTurn, o.state()?.heldOpen]).toEqual([
+      prompt.slice(0, 9),
+      false,
+      true,
+    ]);
+  }
+  expect(o.mine().persistent?.exits).toEqual([]);
+  onPrompt(o.ctx, { prompt: "tick, and approve the spec" });
+  expect(o.state()?.personTurn).toBe(true);
+  // A Stop with none scheduled forgets them.
+  o.stop({ session_crons: [] });
+  onPrompt(o.ctx, { prompt: "tick" });
+  expect(o.state()?.personTurn).toBe(true);
+});
+
+test("2026-12-18-001 AC-42: an item the owner learned leaves the active slot, and the owner's Stop still judges it: held while it is not committed, done once it is; an abandoned one is nobody's (AC-31's fourth observation)", async () => {
+  const { updateState } = await import("../src/state.ts");
+  const learned = async () => {
+    const o = await ownerFixture();
+    updateState(o.ctx.paths, (s) => {
+      s.active = null;
+    });
+    return o;
+  };
+  const o = await learned();
+  const unproven = o.stop();
+  expect(unproven.decision).toBe("block");
+  expect(unproven.reason).toContain("holds work");
+  await o.prove();
+  write(o.root, "src/late.ts", "late");
+  expect(o.stop().decision).toBe("block");
+  rmSync(join(o.root, "src", "late.ts"));
+  const done = o.stop();
+  expect(done.decision).toBeUndefined();
+  expect(o.mine().persistent?.exits.at(-1)).toMatchObject({ kind: "done" });
+  expect(o.index()?.on).toBe(false);
+  const a = await learned();
+  const work = a.mine();
+  work.abandoned = { at: new Date().toISOString(), reason: "x" } as never;
+  saveWork(a.ctx.paths, work);
+  expect(a.stop().reason ?? "").not.toContain("Persistent mode holds");
+});
+
+test("2026-12-18-001 AC-43: a prompt in a headless process of the owner's session is no person's: personTurn stays false and no exit is recorded", async () => {
+  const o = await ownerFixture();
+  expect(o.stop().decision).toBe("block");
+  onPrompt({ ...o.ctx, headless: true }, { prompt: "go on" });
+  expect([o.state()?.personTurn, o.state()?.heldOpen]).toEqual([false, true]);
+  expect(o.mine().persistent?.exits).toEqual([]);
+  onPrompt({ ...o.ctx, headless: false }, { prompt: "go on" });
+  expect(o.state()?.personTurn).toBe(true);
+});
+
+test("2026-12-18-001 AC-23: with another item active the owner's Stop is release 1.0.5's, whatever the mode's item misses", async () => {
+  const { updateState } = await import("../src/state.ts");
+  const o = await ownerFixture();
+  const other = createWork(o.ctx.paths, "another");
+  updateState(o.ctx.paths, (s) => {
+    s.active = other.id;
+  });
+  expect(o.stop().reason ?? "").not.toContain("Persistent mode");
+  expect(o.mine().persistent?.holds).toBe(0);
+});
+
+test("2026-12-18-001 AC-23: whoever ends the mode, the owner's count of blocks starts anew: the exit of a ruling, one by the person or a late deadline between two Stops leaves release 1.0.5's rule its three; a turn the runtime ended does not", async () => {
+  const { lateDeadline, noteExit } = await import("../src/persistent.ts");
+  const ended = async (end: (o: Awaited<ReturnType<typeof ownerFixture>>) => unknown) => {
+    const o = await ownerFixture();
+    write(o.root, "src/late.ts", "late");
+    updateSession(o.ctx.paths, "s", (s) => {
+      s.stopBlocks = 7;
+    });
+    expect(end(o)).toBeTruthy();
+    return { count: o.state()?.stopBlocks, next: o.stop().decision, after: o.state()?.stopBlocks };
+  };
+  const exit = (kind: "needs the person" | "off" | "runtime ended a held turn") => {
+    return (o: Awaited<ReturnType<typeof ownerFixture>>) =>
+      noteExit(o.ctx.paths, o.id, { at: new Date().toISOString(), kind, reason: "x" });
+  };
+  const anew = { count: 0, next: "block", after: 1 };
+  expect(await ended(exit("needs the person"))).toEqual(anew as never);
+  expect(await ended(exit("off"))).toEqual(anew as never);
+  expect(await ended((o) => lateDeadline(o.ctx.paths, new Date(Date.now() + 7_200_000)))).toEqual(
+    anew as never,
+  );
+  expect((await ended(exit("runtime ended a held turn"))).count).toBe(7);
+});
+
+test("2026-12-18-001 AC-33: with the index busy the PostToolUse binds nobody on the item either, and the same command run again binds the owner on both", async () => {
+  const { updateMode, writeIndex } = await import("../src/persistent.ts");
+  const { onPostToolUse } = await import("../src/hooks/post-tool-use.ts");
+  const o = await ownerFixture();
+  updateMode(o.ctx.paths, o.id, (m) => {
+    m.owner = null;
+  });
+  writeIndex(o.ctx.paths, (i) => (i ? { ...i, owner: null } : i));
+  const claim = () => {
+    updateSession(o.ctx.paths, "s", (s) => {
+      s.persistentAt = o.mine().persistent?.startedAt ?? "";
+    });
+    onPostToolUse(o.ctx, {
+      tool_name: "Bash",
+      tool_input: { command: `crew persistent ${o.id} on --until 1h` },
+      tool_response: { stdout: `persistent on ${o.id} until ${o.mine().persistent?.until}\n` },
+    });
+    return [o.mine().persistent?.owner, o.index()?.owner];
+  };
+  const lock = join(o.root, ".crew", "local", "persistent.lock", ".lock");
+  mkdirSync(lock, { recursive: true });
+  expect(claim()).toEqual([null, null]);
+  rmSync(lock, { recursive: true });
+  expect(claim()).toEqual(["s", "s"]);
+});

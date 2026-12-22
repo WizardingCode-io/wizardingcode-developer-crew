@@ -282,8 +282,9 @@ test("2026-11-13-003 AC-17 (finding 183): crew await <id> role --here reads the 
   const before = files();
   const here = (more: NodeJS.ProcessEnv = {}, ...flags: string[]) =>
     t.run(["await", t.work.id, "role", "--here", ...flags], "", more);
-  // The suite may itself run inside a session: the variable is taken out, not left to the process's own.
-  const ABSENT = { CLAUDE_CODE_SESSION_ID: undefined };
+  // The suite may itself run inside a session: the variables are taken out, not left to the
+  // process's own (OpenCode 2's names the calling session too, item 2026-12-18-001 AC-29).
+  const ABSENT = { CLAUDE_CODE_SESSION_ID: undefined, OPENCODE_SESSION_ID: undefined };
   // This session has no role out: another session's entry does not make it wait.
   const mine = await here({ CLAUDE_CODE_SESSION_ID: "s" }, "--seconds", "30");
   expect(mine).toEqual({ code: 0, out: `${t.work.id}: no role is out\n`, err: "" });

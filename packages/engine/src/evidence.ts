@@ -8,6 +8,7 @@ import { LockBusy, withLock } from "./lock.ts";
 import { decidedPriority, mailStatus, readContracts, threadOf } from "./mail-status.ts";
 import { blockingObjections, objectionStatus } from "./objections.ts";
 import { type CrewPaths, workDir } from "./paths.ts";
+import { EXITS_KEPT, rulingText, shownMode } from "./persistent.ts";
 import { decisionCounts, type StandingState, standingWhy } from "./policy.ts";
 import { triageSummary } from "./priorities.ts";
 import { questionChannelsCell } from "./questions.ts";
@@ -36,6 +37,7 @@ import type {
   Mailbox,
   ObjectionLedger,
   PermissionMode,
+  PersistentIndex,
   PlannedJudgement,
   Policy,
   Stack,
@@ -515,6 +517,8 @@ export function learnedText(entries: readonly string[], confirmed: readonly stri
 
 /** What the report may carry beside the item, its evidence and the policy (SP6 Task 1 AC-5), each optional. */
 export interface ReportOptions {
+  /** The checkout's index of the Persistent mode, read first by the report's section (item 2026-12-18-001). */
+  persistentIndex?: PersistentIndex | null;
   ledger?: ObjectionLedger;
   /** The item's copy of its messages (`mail.json`). */
   mail?: { box: Mailbox; tampered: boolean };
@@ -1089,6 +1093,7 @@ export function renderReport(
     lines.push("", "## Turns that ended unproven", "");
     for (const e of work.unprovenEnds) lines.push(`- at the cap of blocks (${e.at}): ${e.reason}`);
   }
+  if (work.persistent) lines.push("", ...persistentSection(work, options.persistentIndex ?? null));
   if (ledger?.objections.length) {
     lines.push("", "## Objections", "");
     for (const o of ledger.objections) {
@@ -1110,4 +1115,44 @@ export function renderReport(
 function decisionMarks(d: GapDecision, policy: Policy): string {
   const text = decisionMarkText(d.jev, policy);
   return text ? ` · ${text}` : "";
+}
+
+/**
+ * The report's `## Persistent mode` (item 2026-12-18-001, spec "Status and report"): the mode's
+ * bounds and counts, the newest 50 exits, each block round's ruling and each decision the agent
+ * answered with its reason.
+ */
+function persistentSection(work: WorkItem, index: PersistentIndex | null): string[] {
+  if (!work.persistent) return [];
+  const mode = shownMode(work.persistent, index, work.id);
+  const lines = ["## Persistent mode", ""];
+  lines.push(
+    mode.on ? `- on since ${mode.startedAt}` : `- off since ${mode.endedAt ?? mode.startedAt}`,
+    `- owner ${mode.owner ?? "not bound"}, branch \`${mode.branch}\`, deadline ${mode.until}`,
+    `- tokens ${mode.tokens.sum}${mode.maxTokens !== undefined ? ` of ${mode.maxTokens}` : ""}${mode.tokens.unreadableSince ? `, unreadable since ${mode.tokens.unreadableSince}` : ""}`,
+    `- holds ${mode.holds}, ticks ${mode.idle.ticks}, rounds ${mode.rounds.length}`,
+  );
+  if (mode.exits.length) {
+    lines.push("", "Exits:", "");
+    for (const e of mode.exits.slice(-EXITS_KEPT))
+      lines.push(
+        `- ${e.kind} (${e.at}): ${e.reason}${e.late ? `, recorded late at ${e.late}` : ""}`,
+      );
+  }
+  if (mode.rounds.length) {
+    lines.push("", "Block rounds:", "");
+    for (const r of mode.rounds) {
+      const ruling = r.ruling;
+      lines.push(`- round ${r.n}: ${ruling ? rulingText(ruling) : "open"}`);
+    }
+  }
+  const agent = (work.decisions ?? []).filter((d) => d.persistent && d.answer !== undefined);
+  if (agent.length) {
+    lines.push("", "Decisions the agent answered:", "");
+    for (const d of agent)
+      lines.push(
+        `- ${d.id} answered by the agent: ${d.answer}, because ${d.reason ?? "[no reason]"}`,
+      );
+  }
+  return lines;
 }

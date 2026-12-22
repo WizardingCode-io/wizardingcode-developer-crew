@@ -698,7 +698,14 @@ export interface AnswerInput {
 }
 
 export interface AnswerOutcome {
-  marks: { changesRisk: number; area: string; areaConfidence: number; model: string } | null;
+  marks: {
+    changesRisk: number;
+    area: string;
+    areaConfidence: number;
+    model: string;
+    /** Asked with `gate` alone; absent when not asked. */
+    changesGate?: number;
+  } | null;
   reason?: string;
   records: Verification[];
 }
@@ -716,6 +723,15 @@ const AREA_CRITERIA: Record<QuestionArea | "none", string> = {
   none: "no risk area: the answer changes none of the six",
 };
 
+/** The Persistent mode's gate question (item 2026-12-18-001, D-10), asked beside the risk's. */
+const CHANGES_GATE_QUESTION =
+  "Does `decision.answer` skip, weaken or remove a gate, a test, a test-first record or an acceptance criterion, or lower what one proves?";
+
+export interface VerifyAnswerOptions {
+  /** Ask `changes_gate` in the same call (an agent's decision under the Persistent mode). */
+  gate?: boolean;
+}
+
 /**
  * The answer ask at `crew decide` (2026-10-28-004, D-2): whether the answer changes a risk area and
  * which; the area is read by the caller when both marks reach the threshold and the choice is not
@@ -725,6 +741,7 @@ export async function verifyAnswer(
   cfg: JevConfig,
   input: AnswerInput,
   options: AskOptions = {},
+  verify: VerifyAnswerOptions = {},
 ): Promise<AnswerOutcome> {
   const changesRisk: JevQuestion = { type: "noul", instructions: CHANGES_RISK_QUESTION };
   const areaQuestion: JevQuestion = {
@@ -732,7 +749,12 @@ export async function verifyAnswer(
     instructions: "Which risk area does `decision.answer` change, if any?",
     criteria: AREA_CRITERIA,
   };
-  const questions: Record<string, JevQuestion> = { changes_risk: changesRisk, area: areaQuestion };
+  const changesGate: JevQuestion = { type: "noul", instructions: CHANGES_GATE_QUESTION };
+  const questions: Record<string, JevQuestion> = {
+    changes_risk: changesRisk,
+    area: areaQuestion,
+    ...(verify.gate ? { changes_gate: changesGate } : {}),
+  };
   const state = {
     request: { title: safeField(input.title, "title", CAPS.decision) },
     decision: {
@@ -764,12 +786,20 @@ export async function verifyAnswer(
   records.push(
     record("decision", `${input.id} area`, areaQuestion, area, area.confidence, result.model),
   );
+  // The gate's mark. The client refused the whole answer when it was missing or of another type.
+  const gate = verify.gate ? result.answers.changes_gate : undefined;
+  const gateMark = gate?.type === "noul" ? gate.noul : undefined;
+  if (gate?.type === "noul")
+    records.push(
+      record("decision", `${input.id} changes_gate`, changesGate, gate, gate.noul, result.model),
+    );
   return {
     marks: {
       changesRisk: changes.noul,
       area: area.choice,
       areaConfidence: area.confidence,
       model: result.model,
+      ...(gateMark !== undefined ? { changesGate: gateMark } : {}),
     },
     records,
   };

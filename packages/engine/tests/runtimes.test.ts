@@ -39,6 +39,7 @@ import {
   runtimeOf,
   TIMEOUTS,
 } from "../src/runtimes.ts";
+import { VERSION } from "../src/version.ts";
 import { git, makeRepo, tempDir, write } from "./helpers.ts";
 
 // SP6 Task 4: the runtime adapters over the recorded payloads (AC-1, AC-4, AC-8's unit rows).
@@ -2296,6 +2297,7 @@ type OcExec = (
 ) => Promise<string>;
 type OcSeams = {
   pause?: (ms: number) => Promise<void>;
+  tokensWait?: number;
   bounds?: Record<string, number>;
   ctxWait?: number;
   formWait?: number;
@@ -2322,6 +2324,8 @@ const untilTrue = async (what: () => boolean, ms = 2000) => {
   while (!what() && Date.now() - from < ms) await tick(5);
   expect(what()).toBe(true);
 };
+/** How many children the fixture lists on a page. */
+const LIST_PAGE = 2;
 /** An OpenCode 2 context in the shapes 2.6.1 showed (the item's probes): every call recorded, each able to fail or never settle, the stream fed while the plugin runs. */
 const oc = (
   directory: string,
@@ -2361,6 +2365,20 @@ const oc = (
         return messages;
       }),
     synthetic: (args: Obj) => op("session.synthetic", args, () => ({ type: "synthetic" })),
+    // The children of a session, as the plugin's context of 2.6.1 lists them (probed on
+    // 2026-12-22): a page of `data` and a `cursor` whose `next` asks for the page after it.
+    list: (args: { parentID?: string; cursor?: string }) =>
+      op("session.list", args, () => {
+        const all = Object.entries(sessions)
+          .filter(([, v]) => (v.info as Obj | undefined)?.parentID === args.parentID)
+          .map(([id, v]) => ({ id, ...(v.info as Obj) }));
+        const from = Number(args.cursor ?? 0);
+        const data = all.slice(from, from + LIST_PAGE);
+        return {
+          data,
+          cursor: { previous: null, next: data.length ? String(from + LIST_PAGE) : null },
+        };
+      }),
     instructions: {
       entry: {
         put: (args: Obj) => op("session.instructions.entry.put", args, () => undefined),
@@ -2529,6 +2547,45 @@ test("2026-12-17-003 AC-48: the OpenCode plugin hands its runner each event's bo
   expect(bound("prompt")).toBe(5000);
   expect(bound("stop")).toBe(10000);
   expect(bound("subagent-stop")).toBe(10000);
+  cleanup();
+});
+
+test("2026-12-18-001 AC-33: on OpenCode 2 the plugin hands the engine a tool's result after it ran, and the engine reads what the shell printed, so the PostToolUse finds `persistent on <id> until <time>` and binds the owner (AC-31's second observation)", async () => {
+  // The shape OpenCode 2.6.1 gives `execute.after`, recorded by a probe plugin on 2026-12-21.
+  const result = {
+    output: {
+      exitCode: 0,
+      truncated: false,
+      output: "persistent on w1 until 2026-12-21T18:13:55.710Z\n",
+    },
+    content: [{ type: "text", text: "persistent on w1 until 2026-12-21T18:13:55.710Z\n" }],
+    metadata: { status: "completed", truncated: false, exit: 0 },
+  };
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  const input = { command: "crew persistent w1 on --until 1h" };
+  await c.after({ tool: "shell", sessionID: "top", input, status: "completed", result });
+  await untilTrue(() => runs.some((r) => r.event === "post-tool-use"));
+  const sent = runs.find((r) => r.event === "post-tool-use")?.payload ?? {};
+  expect(sent.tool_response).toEqual(result);
+  const read = RUNTIMES.opencode.readPayload("post-tool-use", sent, "/work");
+  expect(read.tool_name).toBe("Bash");
+  expect(read.tool_response).toEqual({
+    output: "persistent on w1 until 2026-12-21T18:13:55.710Z\n",
+  });
+  // A result with no output object is read from its text parts; one with neither gives no response.
+  const texts = {
+    content: [{ type: "text", text: "a\n" }, { type: "image" }, { type: "text", text: "b\n" }],
+  };
+  expect(
+    RUNTIMES.opencode.readPayload("post-tool-use", { ...sent, tool_response: texts }, "/work")
+      .tool_response,
+  ).toEqual({ output: "a\nb\n" });
+  expect(
+    RUNTIMES.opencode.readPayload("post-tool-use", { ...sent, tool_response: 7 }, "/work")
+      .tool_response,
+  ).toBeUndefined();
   cleanup();
 });
 
@@ -3929,4 +3986,300 @@ test("2026-12-18-002 AC-25: a check asked for no trace prints no trace line and 
   const t = traceCheck();
   mkdirSync(t.path);
   expect(t.last({ trace: false })).toEqual([]);
+});
+
+test("2026-12-18-001 AC-27: the plugin's stop carries session_tokens, the session's and its children's input, output, reasoning and cache written, the cache reads left out; a get that fails or passes the bound sends null, so the engine knows the sum was not read", async () => {
+  const usage = (input: number, output: number, reasoning: number, write: number) => ({
+    input,
+    output,
+    reasoning,
+    cache: { read: 9999, write },
+  });
+  // The mode on in the plugin's directory: the index the engine writes.
+  const dir = realpathSync(tempDir("opencode-mode-"));
+  mkdirSync(join(dir, ".crew", "local"), { recursive: true });
+  const index = join(dir, ".crew", "local", "persistent.json");
+  writeFileSync(
+    index,
+    JSON.stringify({
+      item: "w1",
+      owner: "top",
+      until: "2099-01-01T00:00:00Z",
+      on: true,
+      exits: [],
+    }),
+  );
+  const tree = () => ({
+    top: { info: { ...TOP(dir), tokens: usage(10, 5, 2, 3) }, messages: said("done") },
+    kid: {
+      info: {
+        parentID: "top",
+        agent: "crew-judge",
+        location: { directory: dir },
+        tokens: usage(1, 1, 0, 1),
+      },
+      messages: said("the ruling"),
+    },
+    other: {
+      info: {
+        parentID: "top",
+        agent: "general",
+        location: { directory: dir },
+        tokens: usage(100, 0, 0, 0),
+      },
+      messages: said("x"),
+    },
+  });
+  const stopOf = async (c: ReturnType<typeof oc>, seams: OcSeams = {}) => {
+    const runs: OcCall[] = [];
+    const { cleanup } = await ocSetup(c, runs, {}, seams);
+    await c.prompt("top");
+    c.push(ocEnded("top"));
+    await untilTrue(() => runs.some((r) => r.event === "stop"));
+    cleanup();
+    return runs.find((r) => r.event === "stop")?.payload ?? {};
+  };
+  const c = oc(dir, tree());
+  expect((await stopOf(c)).session_tokens).toBe(20 + 3 + 100);
+  // The children were listed by the parent's id, page after page.
+  expect(c.named("session.list")).toEqual([{ parentID: "top" }, { parentID: "top", cursor: "2" }]);
+  // A child's get that fails (a listed child the server has no record of): the sum is null.
+  const withGhost = oc(dir, tree());
+  const listOf = withGhost.ctx as unknown as { session: { list: (a: Obj) => Promise<unknown> } };
+  const realList = listOf.session.list;
+  listOf.session.list = async (a: Obj) => {
+    const page = (await realList(a)) as { data: Obj[]; cursor: unknown };
+    return a.cursor ? page : { ...page, data: [...page.data, { id: "ghost" }] };
+  };
+  expect((await stopOf(withGhost)).session_tokens).toBeNull();
+  // Past the bound: null.
+  const slow = oc(dir, tree());
+  const slowCtx = slow.ctx as unknown as { session: { list: (a: Obj) => Promise<unknown> } };
+  slowCtx.session.list = () => new Promise(() => {});
+  const payload = await stopOf(slow, { tokensWait: 30 });
+  expect(payload.session_tokens).toBeNull();
+  expect(payload.session_id).toBe("top");
+  // With the mode off nothing is read and no sum is sent (AC-32).
+  writeFileSync(
+    index,
+    JSON.stringify({
+      item: "w1",
+      owner: "top",
+      until: "2099-01-01T00:00:00Z",
+      on: false,
+      exits: [],
+    }),
+  );
+  const off = oc(dir, tree());
+  expect("session_tokens" in (await stopOf(off))).toBe(false);
+  // The one get classifies the session, which the stream never showed created; no token read.
+  expect(off.named("session.get")).toEqual([{ sessionID: "top" }]);
+  expect(off.named("session.list")).toEqual([]);
+});
+
+test("2026-12-18-001 AC-30: a prompt whose text is the plugin's last synthetic message is sent with person false and leaves the turn's bookkeeping, so the next end continues the block; another sends no person key", async () => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("done") } });
+  const runs: OcCall[] = [];
+  const reason = "Crew: the Persistent mode holds work w1 until it is proven.";
+  const { cleanup } = await ocSetup(c, runs, { stop: [{ decision: "block", reason }, {}] });
+  const prompt = (text: string) =>
+    (async () => c.hooks.prompt?.({ sessionID: "top", prompt: { text } }))();
+  await prompt("do the task");
+  c.push(ocEnded("top"));
+  await untilTrue(() => c.named("session.synthetic").length === 1);
+  await prompt(reason);
+  const prompts = runs.filter((r) => r.event === "prompt");
+  expect(prompts.at(-1)?.payload.person).toBe(false);
+  expect("person" in (prompts[0]?.payload ?? {})).toBe(false);
+  c.push(ocEnded("top"));
+  await untilTrue(() => runs.filter((r) => r.event === "stop").length === 2);
+  expect(runs.filter((r) => r.event === "stop")[1]?.payload.stop_hook_active).toBe(true);
+  await prompt("a person's next words");
+  expect("person" in (runs.filter((r) => r.event === "prompt").at(-1)?.payload ?? {})).toBe(false);
+  cleanup();
+});
+
+test("2026-12-18-001 AC-30: the generated plugin carries CREW_VERSION, and crew runtime check prints it, stale when older than the engine", () => {
+  expect(opencodePlugin("/opt/crew", TIMEOUTS)).toContain(`const CREW_VERSION = "${VERSION}";`);
+  const root = fakeRoot();
+  const dirs = { project: realpathSync(tempDir("crew-project-")), home: tempDir("crew-home-") };
+  expect("files" in installRuntime(RUNTIMES.opencode, "project", dirs, root)).toBe(true);
+  expect(checkRuntime(RUNTIMES.opencode, "project", dirs, root).lines).toContain(
+    `version: ${VERSION}`,
+  );
+  const plugin = join(dirs.project, ".opencode", "plugins", "wizardingcode-crew.js");
+  writeFileSync(plugin, readFileSync(plugin, "utf8").replace(`"${VERSION}"`, '"0.0.1"'));
+  expect(checkRuntime(RUNTIMES.opencode, "project", dirs, root).lines).toContain(
+    `version: 0.0.1 stale (the engine is ${VERSION})`,
+  );
+});
+
+test("2026-12-18-001 AC-27: the engine reads the session_tokens the OpenCode 2 plugin sends at a stop, and drops a value that is no number (AC-31's third observation)", () => {
+  const read = (session_tokens: unknown) =>
+    RUNTIMES.opencode.readPayload("stop", { session_id: "ses_01", session_tokens }, "/work");
+  expect(read(129_559).session_tokens).toBe(129_559);
+  expect(read(0).session_tokens).toBe(0);
+  // Null is the plugin's word that it could not read the sum.
+  expect(read(null).session_tokens).toBeNull();
+  for (const bad of ["12", Number.NaN, undefined])
+    expect("session_tokens" in read(bad), String(bad)).toBe(false);
+});
+
+/** A directory whose index names a Persistent mode on, with the owner given. */
+const modeDir = (owner: string | null, on = true) => {
+  const dir = realpathSync(tempDir("opencode-mode-"));
+  mkdirSync(join(dir, ".crew", "local"), { recursive: true });
+  writeFileSync(
+    join(dir, ".crew", "local", "persistent.json"),
+    JSON.stringify({ item: "w1", owner, until: "2099-01-01T00:00:00Z", on, exits: [] }),
+  );
+  return dir;
+};
+const spent = (input: number) => ({ input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+const KID = (dir: string, input: number) => ({
+  info: { parentID: "top", agent: "general", location: { directory: dir }, tokens: spent(input) },
+  messages: said("x"),
+});
+
+test("2026-12-18-001 AC-27: the plugin sums the children of every page of the list, and a list in a shape it does not know is a sum it could not read, traced and asked for again at the next stop", async () => {
+  const dir = modeDir("top");
+  const tree = {
+    top: { info: { ...TOP(dir), tokens: spent(1) }, messages: said("done") },
+    k1: KID(dir, 10),
+    k2: KID(dir, 100),
+    k3: KID(dir, 1000),
+    k4: KID(dir, 10_000),
+    k5: KID(dir, 100_000),
+  };
+  const c = oc(dir, tree);
+  const runs: OcCall[] = [];
+  const { cleanup, path } = await ocSetup(c, runs);
+  const real = (c.ctx as unknown as { session: { list: unknown } }).session;
+  const list = real.list;
+  real.list = async () => ({ sessions: [] });
+  const stops = () => runs.filter((r) => r.event === "stop");
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => stops().length === 1);
+  expect(stops()[0]?.payload.session_tokens).toBeNull();
+  expect(readFileSync(path, "utf8")).toContain('"outcome":"session.tokens"');
+  real.list = list;
+  await c.prompt("top");
+  c.push(ocEnded("top"));
+  await untilTrue(() => stops().length === 2);
+  expect(stops()[1]?.payload.session_tokens).toBe(111_111);
+  cleanup();
+});
+
+test("2026-12-18-001 AC-27: the shell call that turned the mode on carries the session's sum to the engine, for the mode's starting point; no other tool call reads one", async () => {
+  const after = async (owner: string | null, tool = "shell", on = true) => {
+    const dir = modeDir(owner, on);
+    const c = oc(dir, { top: { info: { ...TOP(dir), tokens: spent(70) }, messages: said("x") } });
+    const runs: OcCall[] = [];
+    const { cleanup } = await ocSetup(c, runs);
+    await c.after({ tool, sessionID: "top", input: { command: "x" }, result: {} });
+    await untilTrue(() => runs.some((r) => r.event === "post-tool-use"));
+    cleanup();
+    return runs.find((r) => r.event === "post-tool-use")?.payload ?? {};
+  };
+  const binding = await after(null);
+  expect(binding.session_tokens).toBe(70);
+  expect(RUNTIMES.opencode.readPayload("post-tool-use", binding, "/w").session_tokens).toBe(70);
+  expect("session_tokens" in (await after("top"))).toBe(false);
+  expect("session_tokens" in (await after(null, "read"))).toBe(false);
+  expect("session_tokens" in (await after(null, "shell", false))).toBe(false);
+});
+
+test("2026-12-18-001 AC-40: a message another Claude Code session sent is read with person false", () => {
+  // The payload Claude Code 2.1.354 gave its UserPromptSubmit hook, recorded on 2026-12-22.
+  const prompt =
+    '<cross-session-message from="uds:/tmp/cc-socks/69103.sock" from-name="x" from-mode="bypass">\nsay pong\n</cross-session-message>';
+  expect(RUNTIMES.claude.readPayload("prompt", { session_id: "s", prompt }, "/w").person).toBe(
+    false,
+  );
+});
+
+test("2026-12-18-001 AC-30: the engine reads person false from the OpenCode 2 plugin's prompt, and no person key from any other", () => {
+  const read = (extra: Record<string, unknown>) =>
+    RUNTIMES.opencode.readPayload("prompt", { session_id: "ses_01", ...extra }, "/work");
+  expect(read({ person: false }).person).toBe(false);
+  expect("person" in read({})).toBe(false);
+  expect("person" in read({ person: true })).toBe(false);
+});
+
+test("2026-12-18-001 AC-40: on Claude Code a prompt the runtime wrote itself is read with person false, and a person's with no person key", () => {
+  const read = (prompt: unknown) =>
+    RUNTIMES.claude.readPayload("prompt", { session_id: "s", prompt }, "/work");
+  // The payload Claude Code 2.1.354 gave its UserPromptSubmit hook, recorded on 2026-12-22.
+  const notification =
+    "<task-notification>\n<task-id>a2037af1249648dac</task-id>\n<status>completed</status>\n</task-notification>";
+  expect(read(notification).person).toBe(false);
+  expect(
+    read('<agent-message from="ab5840d68b9819999">\nThe report\n</agent-message>').person,
+  ).toBe(false);
+  for (const own of ["aprovo", `why does it say ${notification}?`, "<task-notifications> how?", 7])
+    expect("person" in read(own), String(own)).toBe(false);
+});
+
+test("2026-12-18-001 AC-27: a child of any kind started after the first read is counted at the next stop, and a list that repeats a cursor is a sum not read", async () => {
+  const dir = modeDir("top");
+  const tree: Record<string, { info?: unknown; messages?: unknown }> = {
+    top: { info: { ...TOP(dir), tokens: spent(1) }, messages: said("done") },
+  };
+  const c = oc(dir, tree);
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  const stops = () => runs.filter((r) => r.event === "stop");
+  const end = async (n: number) => {
+    await c.prompt("top");
+    c.push(ocEnded("top"));
+    await untilTrue(() => stops().length === n);
+    return stops()[n - 1]?.payload.session_tokens;
+  };
+  expect(await end(1)).toBe(1);
+  tree.late = KID(dir, 40);
+  expect(await end(2)).toBe(41);
+  let pages = 0;
+  (c.ctx as unknown as { session: { list: unknown } }).session.list = async () => {
+    pages += 1;
+    return { data: [{ id: "late" }], cursor: { previous: null, next: "same" } };
+  };
+  expect(await end(3)).toBeNull();
+  expect(pages).toBe(2);
+  cleanup();
+});
+
+test("2026-12-18-001 AC-27: a session opened in a subfolder of the project finds the project's index and sends its sum; a folder that is a repository of its own is its own project", async () => {
+  const sum = async (dir: string) => {
+    const c = oc(dir, { top: { info: { ...TOP(dir), tokens: spent(70) }, messages: said("x") } });
+    const runs: OcCall[] = [];
+    const { cleanup } = await ocSetup(c, runs);
+    await c.prompt("top");
+    c.push(ocEnded("top"));
+    await untilTrue(() => runs.some((r) => r.event === "stop"));
+    cleanup();
+    return runs.find((r) => r.event === "stop")?.payload.session_tokens;
+  };
+  const root = modeDir("top");
+  mkdirSync(join(root, ".git"));
+  const deep = join(root, "packages", "a");
+  mkdirSync(deep, { recursive: true });
+  expect(await sum(deep)).toBe(70);
+  mkdirSync(join(deep, ".git"));
+  expect(await sum(deep)).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-43: OpenCode 2's execute tool reaches the engine's PreToolUse under its own name, with its code", async () => {
+  const dir = modeDir("top");
+  const c = oc(dir, { top: { info: TOP(dir), messages: said("x") } });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  await c.before({ tool: "execute", sessionID: "top", input: { code: "tools.opencode" } });
+  const raw = runs.find((r) => r.event === "pre-tool-use")?.payload ?? {};
+  cleanup();
+  expect(RUNTIMES.opencode.readPayload("pre-tool-use", raw, dir)).toMatchObject({
+    session_id: "top",
+    tool_name: "execute",
+    tool_input: { code: "tools.opencode" },
+  });
 });

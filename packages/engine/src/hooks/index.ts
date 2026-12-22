@@ -47,7 +47,7 @@ export function handleHook(
       case "session-start":
         return onSessionStart(ctx, payload);
       case "prompt":
-        return onPrompt(ctx);
+        return onPrompt(ctx, payload);
       case "pre-tool-use":
         return onPreToolUse(ctx, payload);
       case "post-tool-use":

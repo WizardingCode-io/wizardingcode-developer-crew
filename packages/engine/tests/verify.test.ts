@@ -734,3 +734,41 @@ test("2026-10-28-004 round 1 (code-quality): one place for the marks' rules: the
   expect(answerArea({ changesRisk: 0.9, area: "secrets", areaConfidence: 1 }, policy)).toBeNull();
   expect(answerArea(undefined, policy)).toBeNull();
 });
+
+test("2026-12-18-001 AC-35: verifyAnswer with gate asks the third question in the same call and records changes_gate; a malformed changes_gate refuses the whole answer; without the option two questions", async () => {
+  const input = {
+    title: "Checkout",
+    id: "D-1",
+    question: "Which store?",
+    answer: "the file store",
+    riskAreas: [] as const,
+  };
+  const answers = {
+    changes_risk: { type: "noul", noul: 0.1 },
+    area: { type: "choice", choice: "none", probabilities: { none: 0.9 }, confidence: 0.9 },
+    changes_gate: { type: "noul", noul: 0.2 },
+  };
+  const { fetch: f, bodies } = capturing(answers);
+  const marked = await verifyAnswer(keyed(), input, { fetch: f }, { gate: true });
+  expect(bodies).toHaveLength(1);
+  expect(Object.keys(JSON.parse(bodies[0] as string).questions)).toEqual([
+    "changes_risk",
+    "area",
+    "changes_gate",
+  ]);
+  expect(marked.marks?.changesGate).toBe(0.2);
+  expect(marked.records.map((r) => r.ref)).toEqual([
+    "D-1 changes_risk",
+    "D-1 area",
+    "D-1 changes_gate",
+  ]);
+  const { fetch: bad } = capturing({ ...answers, changes_gate: { type: "choice", choice: "x" } });
+  // The client takes no answer of the wrong type: the marks are null, and the command waits with
+  // "a mark missing" (cli.test.ts).
+  const malformed = await verifyAnswer(keyed(), input, { fetch: bad }, { gate: true });
+  expect(malformed.marks).toBeNull();
+  expect(malformed.reason).toContain("malformed answer");
+  const { fetch: plain, bodies: two } = capturing(answers);
+  await verifyAnswer(keyed(), input, { fetch: plain });
+  expect(Object.keys(JSON.parse(two[0] as string).questions)).toEqual(["changes_risk", "area"]);
+});

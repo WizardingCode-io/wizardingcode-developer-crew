@@ -747,3 +747,11 @@ test("2026-11-04-001 AC-34: the loader keeps a well-formed standingE2eSkip", () 
     expect(loadPolicy(paths).policy.standingE2eSkip).toBeNull();
   }
 });
+
+test("2026-12-18-001 AC-35: decisionCounts counts an agent's decision under the Persistent mode whatever unattendedDecisions says, and not a plain agent's under wait", () => {
+  const wait = { ...DEFAULT_POLICY, unattendedDecisions: "wait" as const };
+  expect(decisionCounts(wait, { by: "agent", persistent: true })).toBe(true);
+  expect(decisionCounts(wait, { by: "agent" })).toBe(false);
+  const validator = { ...DEFAULT_POLICY, unattendedDecisions: "validator" as const };
+  expect(decisionCounts(validator, { by: "agent", persistent: true })).toBe(true);
+});

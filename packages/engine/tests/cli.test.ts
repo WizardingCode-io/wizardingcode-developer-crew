@@ -26,6 +26,7 @@ import { handLockWait } from "../src/adapters.ts";
 import { markPath, noteUpdated } from "../src/adapters-uncommitted.ts";
 import { ROUTE_QUESTIONS } from "../src/classify.ts";
 import { type CliIo, main } from "../src/cli.ts";
+import { loadConfig } from "../src/config.ts";
 import { appendDecision, listDecisions } from "../src/decisions.ts";
 import { envRecordPath } from "../src/environment.ts";
 import {
@@ -37,6 +38,7 @@ import {
 } from "../src/evidence.ts";
 import { jsonText, nowIso, writeJson } from "../src/fs.ts";
 import { onSessionStart } from "../src/hooks/session-start.ts";
+import { jevSeal, modeJev } from "../src/jev.ts";
 import { readReviewInputs } from "../src/judgement.ts";
 import { readBase } from "../src/knowledge.ts";
 import { COMMAND_LOCK_WAIT_MS } from "../src/lock.ts";
@@ -90,6 +92,7 @@ import {
   leadAnswerText,
   registerFiled,
   repoPaths,
+  seeded,
   spyMailReads,
   tempDir,
   testEnv,
@@ -1308,6 +1311,293 @@ test("ADR 0005: crew policy set writes the two decision keys through the engine 
   const bare = io(makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) }));
   expect((await bare.run("policy", "set", "attendedDecisions", "relay")).code).toBe(0);
   expect((await bare.json("status")).code).toBe(0);
+});
+
+test("2026-12-18-001 AC-1: crew approve <id> plan records the plan's hash beside a spec approval, refuses without one, without plan.md and with --mode, and a changed plan.md reads as not approved", async () => {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const c = io(root);
+  expect((await c.run("policy", "set", "attendedDecisions", "relay")).code).toBe(0);
+  const id = (await c.json("start", "Thing", "--answers", answers, "--criterion", "x")).data
+    .id as string;
+  const dir = join(root, ".crew", "work", id);
+  const read = () => JSON.parse(readFileSync(join(dir, "work.json"), "utf8"));
+  // No spec approval yet.
+  const early = await c.run("approve", id, "plan");
+  expect(early.code).toBe(1);
+  expect(early.err).toContain(`the plan is approved after the spec (crew approve ${id} spec)`);
+  expect((await c.json("approve", id, "spec")).code).toBe(0);
+  // No plan.md.
+  const none = await c.run("approve", id, "plan");
+  expect(none.code).toBe(1);
+  expect(none.err).toContain("no plan.md to approve");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n1. Do it.\n");
+  // Never on an agent's or a validator's word.
+  expect((await c.json("approve", id, "plan", "--mode", "auto")).code).toBe(1);
+  expect((await c.json("approve", id, "plan", "--validator", "complete-gap-round")).code).toBe(1);
+  const approved = await c.json("approve", id, "plan");
+  expect(approved.code).toBe(0);
+  expect(approved.data.message).toContain(
+    `plan approved for ${id} by the user, relayed by the agent`,
+  );
+  const hash = `sha256:${createHash("sha256").update("# Plan\n\n1. Do it.\n").digest("hex")}`;
+  expect(read().approvals[1]).toEqual({
+    what: "plan",
+    hash,
+    at: expect.any(String),
+    by: "user",
+    relayed: true,
+  });
+  const { planApproved } = await import("../src/persistent.ts");
+  expect(planApproved(read(), "# Plan\n\n1. Do it.\n")).toBe(true);
+  expect(planApproved(read(), "# Plan\n\n1. Do it twice.\n")).toBe(false);
+  // The report names each approval by what it approved.
+  const text = renderReport(read() as WorkItem, emptyEvidence(), DEFAULT_POLICY);
+  expect(text).toContain("- spec approved by the user");
+  expect(text).toContain("- plan approved by the user");
+});
+
+/** A full-route item with its spec approved, its document review done clean and its plan approved, on a clean tree. */
+async function persistentReady(
+  env: NodeJS.ProcessEnv = {
+    ...testEnv(),
+    OPENCODE_SESSION_ID: undefined,
+    CLAUDE_PLUGIN_ROOT: undefined,
+    CLAUDE_CODE_SESSION_ID: "s",
+  },
+  marked = true,
+) {
+  const root = makeRepo({ "package.json": JSON.stringify({ scripts: { test: "exit 0" } }) });
+  const c = io(root, env);
+  expect((await c.run("policy", "set", "attendedDecisions", "relay")).code).toBe(0);
+  const id = (await c.json("start", "Thing", "--answers", answers, "--criterion", "x")).data
+    .id as string;
+  const paths = repoPaths(root, env);
+  const work = loadWork(paths, id).work;
+  if (!work) throw new Error("no work");
+  const plan = "# Plan\n\n1. Do it.\n";
+  writeFileSync(join(root, ".crew", "work", id, "plan.md"), plan);
+  work.route = "full";
+  work.approvals.push(
+    { what: "spec", at: nowIso(), by: "user" },
+    {
+      what: "plan",
+      hash: `sha256:${createHash("sha256").update(plan).digest("hex")}`,
+      at: nowIso(),
+      by: "user",
+    },
+  );
+  saveWork(paths, work);
+  const evidence = loadEvidence(paths, id).evidence;
+  evidence.specReview = {
+    rounds: [
+      {
+        n: 1,
+        hash: "h",
+        openedAt: nowIso(),
+        closedAt: nowIso(),
+        clean: true,
+        stages: [],
+        findings: [],
+      },
+    ],
+    agentIds: [],
+  };
+  saveEvidence(paths, id, evidence);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "ready");
+  // The person's prompt in the calling session, which the crew asks of a person's command while
+  // the mode is on (AC-43), and the PreToolUse's mark that it read the command as crew persistent
+  // on (D-12), which the PostToolUse clears once it binds the owner.
+  const session = env.CLAUDE_CODE_SESSION_ID ?? env.OPENCODE_SESSION_ID;
+  if (session)
+    updateState(paths, (state) => {
+      state.sessions[session] = {
+        baseline: null,
+        stopBlocks: 0,
+        personTurn: true,
+        ...(marked ? { persistentAt: nowIso() } : {}),
+      };
+    });
+  const read = () => loadWork(paths, id).work as WorkItem;
+  const index = () =>
+    JSON.parse(readFileSync(join(root, ".crew", "local", "persistent.json"), "utf8"));
+  return { root, c, id, paths, read, index, env };
+}
+
+test("2026-12-18-001 AC-33: crew persistent on refuses a bad deadline or token ceiling, and on a ready item creates crew/<id>, writes the record with the hashes and the index", async () => {
+  const { root, c, id, read, index } = await persistentReady();
+  const usage = await c.run("persistent", id, "on");
+  expect(usage.code).toBe(1);
+  expect(usage.err).toContain("--until");
+  for (const n of ["0", "-5"]) {
+    const bad = await c.run("persistent", id, "on", "--until", "2h", "--max-tokens", n);
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain("--max-tokens");
+  }
+  const on = await c.run("persistent", id, "on", "--until", "2h", "--max-tokens", "500000");
+  expect(on.code).toBe(0);
+  expect(on.out).toMatch(new RegExp(`^persistent on ${id} until \\d{4}-\\d{2}-\\d{2}T`, "m"));
+  expect(git(root, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe(`crew/${id}`);
+  const mode = read().persistent;
+  expect(mode).toMatchObject({
+    on: true,
+    owner: null,
+    runtime: "claude-code",
+    maxTokens: 500000,
+    branch: `crew/${id}`,
+    holds: 0,
+    rounds: [],
+    exits: [],
+    tokens: { sum: 0 },
+    idle: { ticks: 0, free: 0, seen: [] },
+  });
+  expect(Object.keys(mode?.hashes ?? {}).length).toBeGreaterThan(0);
+  expect(index()).toMatchObject({ item: id, owner: null, on: true, until: mode?.until });
+});
+
+test("2026-12-18-001 AC-33: crew persistent on takes an existing crew/<id> only when it descends from HEAD, and refuses a dirty tree outside .crew/ alone", async () => {
+  const { root, c, id } = await persistentReady();
+  // A branch that does not descend from HEAD is refused.
+  git(root, "checkout", "-q", "-b", `crew/${id}`);
+  write(root, "other.txt", "x");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "ahead");
+  git(root, "checkout", "-q", "main");
+  write(root, "main.txt", "y");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "main moves");
+  const off = await c.run("persistent", id, "on", "--until", "2h");
+  expect(off.code).toBe(1);
+  expect(off.err).toContain(`crew/${id}`);
+  git(root, "branch", "-q", "-D", `crew/${id}`);
+  // An untracked file outside .crew/ refuses; one under .crew/ does not.
+  write(root, "notes.txt", "n");
+  const dirty = await c.run("persistent", id, "on", "--until", "2h");
+  expect(dirty.code).toBe(1);
+  expect(dirty.err).toContain("notes.txt");
+  expect(dirty.err).toContain("commit or stash it");
+  rmSync(join(root, "notes.txt"));
+  write(root, ".crew/local/scratch.txt", "s");
+  // A branch that descends from HEAD is checked out.
+  git(root, "branch", `crew/${id}`);
+  expect((await c.run("persistent", id, "on", "--until", "2h")).code).toBe(0);
+  expect(git(root, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe(`crew/${id}`);
+});
+
+test("2026-12-18-001 AC-33: crew persistent on refuses while another item's mode is on, and a stale adapter on either runtime", async () => {
+  const { root, c, id, env } = await persistentReady();
+  mkdirSync(join(root, ".crew", "local"), { recursive: true });
+  writeFileSync(
+    join(root, ".crew", "local", "persistent.json"),
+    JSON.stringify({
+      item: "2026-12-19-002-y",
+      owner: "s9",
+      until: "2099-01-01T00:00:00Z",
+      on: true,
+      exits: [],
+    }),
+  );
+  const other = await c.run("persistent", id, "on", "--until", "2h");
+  expect(other.code).toBe(1);
+  expect(other.err).toContain("crew persistent 2026-12-19-002-y off");
+  rmSync(join(root, ".crew", "local", "persistent.json"));
+  // OpenCode 2: the generated plugin carries an older CREW_VERSION, or none.
+  write(root, ".opencode/plugins/wizardingcode-crew.js", 'const CREW_VERSION = "1.0.4";\n');
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "plugin");
+  const oc = io(root, { ...env, OPENCODE_SESSION_ID: "oc1", CLAUDE_CODE_SESSION_ID: undefined });
+  const stale = await oc.run("persistent", id, "on", "--until", "2h");
+  expect(stale.code).toBe(1);
+  expect(stale.err).toContain("1.0.4");
+  expect(stale.err).toContain("crew runtime install opencode");
+  // Claude Code: the plugin.json under CLAUDE_PLUGIN_ROOT is older than the engine.
+  const plugin = mkdtempSync(join(tmpdir(), "crew-plugin-"));
+  write(plugin, ".claude-plugin/plugin.json", JSON.stringify({ version: "1.0.0" }));
+  const cc = io(root, { ...env, CLAUDE_PLUGIN_ROOT: plugin });
+  const old = await cc.run("persistent", id, "on", "--until", "2h");
+  expect(old.code).toBe(1);
+  expect(old.err).toContain("1.0.0");
+});
+
+test("2026-12-18-001 AC-33: a second on is refused while the owner is live, and takes the mode over once it is not", async () => {
+  const { root, c, id, paths, read, index } = await persistentReady();
+  expect((await c.run("persistent", id, "on", "--until", "2h", "--max-tokens", "900")).code).toBe(
+    0,
+  );
+  const until = read().persistent?.until;
+  // The owner, bound by its PostToolUse, is live.
+  const bind = (owner: string) => {
+    const work = read();
+    if (work.persistent) work.persistent.owner = owner;
+    saveWork(paths, work);
+    writeFileSync(
+      join(root, ".crew", "local", "persistent.json"),
+      JSON.stringify({ ...index(), owner }),
+    );
+  };
+  bind("s1");
+  updateState(paths, (state) => {
+    state.sessions.s1 = { baseline: null, stopBlocks: 2, seenAt: new Date().toISOString() };
+  });
+  const live = await c.run("persistent", id, "on", "--until", "3h");
+  expect(live.code).toBe(1);
+  expect(live.err).toContain("s1");
+  // Not seen for twenty minutes and no run: taken over, the bounds kept.
+  updateState(paths, (state) => {
+    state.sessions.s1 = {
+      baseline: null,
+      stopBlocks: 2,
+      seenAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+    };
+  });
+  const taken = await c.run("persistent", id, "on");
+  expect(taken.code).toBe(0);
+  expect(read().persistent).toMatchObject({ on: true, owner: null, until, maxTokens: 900 });
+  expect(read().persistent?.exits.at(-1)).toMatchObject({
+    kind: "owner replaced",
+    reason: "session s1",
+  });
+  expect(index()).toMatchObject({ item: id, on: true, owner: null });
+});
+
+test("2026-12-18-001 AC-33: crew persistent off records the exit, sets the index off first and the owner's stopBlocks to 0; bounds changes the bounds alone; both refuse with the mode off", async () => {
+  const { root, c, id, paths, read, index } = await persistentReady();
+  expect((await c.run("persistent", id, "off")).code).toBe(1);
+  expect((await c.run("persistent", id, "bounds", "--until", "3h")).code).toBe(1);
+  expect((await c.run("persistent", id, "on", "--until", "2h")).code).toBe(0);
+  const work = read();
+  if (work.persistent) work.persistent.owner = "s1";
+  saveWork(paths, work);
+  writeFileSync(
+    join(root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...index(), owner: "s1" }),
+  );
+  updateState(paths, (state) => {
+    state.sessions.s1 = { baseline: null, stopBlocks: 2, seenAt: new Date().toISOString() };
+  });
+  // bounds: a deadline three minutes away is refused; a valid one changes the bounds and writes no exit.
+  const near = new Date(Date.now() + 3 * 60_000).toISOString();
+  expect((await c.run("persistent", id, "bounds", "--until", near)).code).toBe(1);
+  const bounds = await c.run("persistent", id, "bounds", "--until", "3h", "--max-tokens", "100");
+  expect(bounds.code).toBe(0);
+  expect(bounds.out).toContain("100");
+  expect(read().persistent?.maxTokens).toBe(100);
+  expect(read().persistent?.exits).toEqual([]);
+  expect(index().until).toBe(read().persistent?.until);
+  // off with the index's lock held fails and leaves the mode on.
+  mkdirSync(join(root, ".crew", "local", "persistent.lock", ".lock"), { recursive: true });
+  const busy = await c.run("persistent", id, "off");
+  expect(busy.code).toBe(1);
+  expect(busy.err).toContain("busy");
+  expect(read().persistent?.on).toBe(true);
+  expect(index().on).toBe(true);
+  rmdirSync(join(root, ".crew", "local", "persistent.lock", ".lock"));
+  const off = await c.run("persistent", id, "off");
+  expect(off.code).toBe(0);
+  expect(read().persistent).toMatchObject({ on: false, endedAt: expect.any(String) });
+  expect(read().persistent?.exits.at(-1)).toMatchObject({ kind: "off", reason: "by the person" });
+  expect(index().on).toBe(false);
+  expect(loadState(paths).sessions.s1?.stopBlocks).toBe(0);
 });
 
 test("ADR 0005: under relay a decision without --mode is the user's, relayed by the agent, in the record and the output", async () => {
@@ -15562,4 +15852,800 @@ test("2026-12-20-001 AC-3: a resume before build on a clean tree moves the item'
   const building = await c.run("resume", id);
   expect(building.out).not.toContain("base ");
   expect(base()).toBe(second);
+});
+
+/** A ready item with the Persistent mode on, its owner bound, and a failing gate's log in the evidence. */
+async function blockReady() {
+  const r = await persistentReady();
+  expect((await r.c.run("persistent", r.id, "on", "--until", "2h")).code).toBe(0);
+  const work = r.read();
+  if (work.persistent) work.persistent.owner = "s1";
+  work.decisions = [{ id: "D-1", question: "Which store?" }];
+  saveWork(r.paths, work);
+  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n");
+  writeFileSync(join(r.root, ".crew", "work", r.id, "logs-test.txt"), log);
+  const evidence = loadEvidence(r.paths, r.id).evidence;
+  evidence.runs = [
+    {
+      gate: "test",
+      target: ".",
+      command: "bun test",
+      commandSource: null,
+      confirmed: true,
+      exit: 1,
+      status: "fail",
+      durationMs: 1,
+      at: nowIso(),
+      log: "logs-test.txt",
+      tail: "",
+      fingerprint: "f",
+    },
+  ] as typeof evidence.runs;
+  saveEvidence(r.paths, r.id, evidence);
+  const ticks = (n: number) => {
+    const w = r.read();
+    if (w.persistent) w.persistent.idle.ticks = n;
+    saveWork(r.paths, w);
+  };
+  const dir = join(r.root, ".crew", "work", r.id);
+  const inputs = (n: number) =>
+    readFileSync(join(dir, "conclave", `block-${n}`, "inputs.md"), "utf8");
+  /** The judge's answer filed as the hook files it, with its role record. */
+  const judge = (n: number, body: string, filedBy?: "session") => {
+    const file = `conclave/block-${n}/judge.md`;
+    const text = `${body}\n`;
+    mkdirSync(join(dir, "conclave", `block-${n}`), { recursive: true });
+    writeFileSync(join(dir, file), text);
+    const ev = loadEvidence(r.paths, r.id).evidence;
+    ev.roles = [
+      ...(ev.roles ?? []),
+      {
+        agent: "judge",
+        at: nowIso(),
+        tokens: 0,
+        tokensFrom: "none",
+        file,
+        fileHash: fileHash(text),
+        ...(filedBy ? { filedBy } : {}),
+      },
+    ];
+    saveEvidence(r.paths, r.id, ev);
+  };
+  const hashOf = (n: number) => fileHash(inputs(n));
+  const ruling = (n: number, shape: Record<string, string>) =>
+    `# Ruling\n\n\`\`\`json\n${JSON.stringify({ ...shape, inputs: hashOf(n) })}\n\`\`\``;
+  return { ...r, ticks, inputs, judge, ruling, hashOf, dir };
+}
+
+test("2026-12-18-001 AC-25: debate open --block is refused with the mode off, under three ticks and while a round is open; at three ticks it opens round 1 with its personalities and writes inputs.md; work.debate is untouched", async () => {
+  const r = await blockReady();
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(1);
+  r.ticks(3);
+  const opened = await r.c.run("debate", r.id, "open", "--block");
+  expect(opened.code).toBe(0);
+  expect(opened.out).toContain("block round 1");
+  expect(opened.out).toContain(r.hashOf(1));
+  expect(r.read().persistent?.rounds).toEqual([
+    {
+      n: 1,
+      openedAt: expect.any(String),
+      missing: expect.any(Array),
+      fingerprint: expect.any(String),
+      personalities: ["conservative", "creative"],
+    },
+  ]);
+  const text = r.inputs(1);
+  expect(text).toContain("## Missing");
+  expect(text).toContain("D-1");
+  expect(text).toContain("Which store?");
+  // The log excerpt: fenced, labelled as a tool's output, its last 200 lines.
+  expect(text).toMatch(/output of a tool/i);
+  expect(text).toContain("line 300");
+  expect(text).toContain("line 101");
+  expect(text).not.toContain("line 100\n");
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(1);
+  expect(r.read().debate).toBeUndefined();
+  // The once-per-item debate is still free, and still once.
+  expect((await r.c.run("debate", r.id, "open", "--reason", "why")).code).toBe(0);
+  expect((await r.c.run("debate", r.id, "open", "--reason", "again")).code).toBe(1);
+  // With the mode off, --block is refused.
+  expect((await r.c.run("persistent", r.id, "off")).code).toBe(0);
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(1);
+});
+
+test("2026-12-18-001 AC-25: debate close --ruling refuses a judge filed by the session, a changed file, a stale inputs hash, no block, two blocks, two shapes, an empty field, a needsPerson naming no open decision and a round not open", async () => {
+  const r = await blockReady();
+  const close = () => r.c.run("debate", r.id, "close", "--ruling");
+  expect((await close()).code).toBe(1);
+  r.ticks(3);
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(0);
+  const solution = { rootCause: "src/a.ts:3 reads the wrong key", solution: "read the right key" };
+  r.judge(1, r.ruling(1, solution), "session");
+  expect((await close()).err).toContain("hook");
+  r.judge(1, r.ruling(1, solution));
+  writeFileSync(join(r.dir, "conclave", "block-1", "judge.md"), `${r.ruling(1, solution)}\nmore\n`);
+  expect((await close()).err).toContain("changed");
+  const cases: [string, string][] = [
+    ["inputs", `\`\`\`json\n${JSON.stringify({ ...solution, inputs: "sha256:other" })}\n\`\`\``],
+    ["no block", "# Ruling\nno json here"],
+    ["two blocks", `${r.ruling(1, solution)}\n${r.ruling(1, solution)}`],
+    ["two shapes", r.ruling(1, { ...solution, noSolution: "x" })],
+    ["empty", r.ruling(1, { rootCause: "", solution: "s" })],
+    ["needsPerson", r.ruling(1, { needsPerson: "D-9" })],
+  ];
+  for (const [name, body] of cases) {
+    r.judge(1, body);
+    const refused = await close();
+    expect([name, refused.code]).toEqual([name, 1]);
+  }
+  expect(r.read().persistent?.rounds[0]?.ruling).toBeUndefined();
+  // A solution is recorded and resets idle; the round is then closed, and a second close refused.
+  r.judge(1, r.ruling(1, solution));
+  const closed = await close();
+  expect(closed.code).toBe(0);
+  expect(r.read().persistent?.rounds[0]?.ruling).toMatchObject(solution);
+  expect(r.read().persistent?.idle).toMatchObject({ ticks: 0, free: 0, seen: [] });
+  expect((await close()).code).toBe(1);
+});
+
+test("2026-12-18-001 AC-25: needsPerson ends the mode with needs the person; noSolution opens the next round with no ticks and the next personalities, and a second in a row ends the mode", async () => {
+  const r = await blockReady();
+  r.ticks(3);
+  const close = () => r.c.run("debate", r.id, "close", "--ruling");
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(0);
+  r.judge(1, r.ruling(1, { noSolution: "the fixture cannot be read" }));
+  expect((await close()).code).toBe(0);
+  // At once, no ticks needed; round 2 takes the next pair and carries the reasons.
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(0);
+  expect(r.read().persistent?.rounds[1]?.personalities).toEqual(["adventurous", "professional"]);
+  expect(r.inputs(2)).toContain("the fixture cannot be read");
+  r.judge(2, r.ruling(2, { rootCause: "x:1", solution: "y" }));
+  expect((await close()).code).toBe(0);
+  r.ticks(3);
+  // AC-44: on the block round 2 was opened on, no round opens; the solution's edit makes it another.
+  const same = await r.c.run("debate", r.id, "open", "--block");
+  expect(same.code).toBe(1);
+  expect(same.err).toContain("nothing changed since block round 2");
+  expect(r.read().persistent?.rounds.length).toBe(2);
+  mkdirSync(join(r.root, "src"), { recursive: true });
+  writeFileSync(join(r.root, "src", "solution.ts"), "export const applied = true;\n");
+  expect((await r.c.run("debate", r.id, "open", "--block")).code).toBe(0);
+  expect(r.read().persistent?.rounds[2]?.personalities).toEqual(["sceptical", "conservative"]);
+  r.judge(3, r.ruling(3, { needsPerson: "D-1" }));
+  expect((await close()).code).toBe(0);
+  expect(r.read().persistent).toMatchObject({ on: false });
+  expect(r.read().persistent?.exits.at(-1)).toMatchObject({
+    kind: "needs the person",
+    reason: "D-1",
+  });
+  // Two noSolutions in a row.
+  const s = await blockReady();
+  s.ticks(3);
+  expect((await s.c.run("debate", s.id, "open", "--block")).code).toBe(0);
+  s.judge(1, s.ruling(1, { noSolution: "a" }));
+  expect((await s.c.run("debate", s.id, "close", "--ruling")).code).toBe(0);
+  expect((await s.c.run("debate", s.id, "open", "--block")).code).toBe(0);
+  s.judge(2, s.ruling(2, { noSolution: "b" }));
+  expect((await s.c.run("debate", s.id, "close", "--ruling")).code).toBe(0);
+  expect(s.read().persistent?.exits.at(-1)).toMatchObject({
+    kind: "needs the person",
+    reason: "no solution in two rounds",
+  });
+  expect(s.read().persistent?.on).toBe(false);
+});
+
+/** A mode on with the owner "o1" and one open decision D-1; `owner` runs commands as that session. */
+async function decideReady() {
+  const r = await persistentReady();
+  expect((await r.c.run("persistent", r.id, "on", "--until", "2h")).code).toBe(0);
+  const work = r.read();
+  if (work.persistent) work.persistent.owner = "o1";
+  work.decisions = [{ id: "D-1", question: "Which store?" }];
+  saveWork(r.paths, work);
+  writeFileSync(
+    join(r.root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...r.index(), owner: "o1" }),
+  );
+  const owner = io(r.root, { ...r.env, CLAUDE_CODE_SESSION_ID: "o1" });
+  const neighbour = io(r.root, { ...r.env, CLAUDE_CODE_SESSION_ID: "n1" });
+  expect((await r.c.run("policy", "set", "verify.asks", "decision")).code).toBe(0);
+  const file = join(r.root, ".crew", "work", r.id, "work.json");
+  const marks = (m: { risk?: number; area?: string; conf?: number; gate?: number }) => ({
+    ...(m.risk !== undefined ? { changes_risk: { type: "noul", noul: m.risk } } : {}),
+    area: {
+      type: "choice",
+      choice: m.area ?? "none",
+      probabilities: { [m.area ?? "none"]: m.conf ?? 0.9 },
+      confidence: m.conf ?? 0.9,
+    },
+    ...(m.gate !== undefined ? { changes_gate: { type: "noul", noul: m.gate } } : {}),
+  });
+  /** The person's canned Jev, set before the mode was turned on: the mode's record is of it. */
+  const canned = async (answers: unknown) => {
+    const answersFile = await cannedJev(r.c, answers);
+    seal();
+    return answersFile;
+  };
+  /** The mode's record of Jev taken again, as `on` takes it, for a person's later change. */
+  const seal = () => {
+    const w = r.read();
+    if (w.persistent) w.persistent.jev = jevSeal(modeJev(r.env, loadConfig(r.paths)));
+    saveWork(r.paths, w);
+  };
+  return { ...r, owner, neighbour, file, marks, canned, seal };
+}
+
+test("2026-12-18-001 AC-35: the owner's decide --reason records the agent's decision with its reason once jev clears it, and waits, saving nothing, for each cause", async () => {
+  const d = await decideReady();
+  const jevFile = await d.canned(d.marks({ risk: 0.1, gate: 0.1 }));
+  // The agent decides in the turn a hold opened, where a person's command is refused.
+  updateState(d.paths, (state) => {
+    state.sessions.o1 = { baseline: null, stopBlocks: 0, personTurn: false };
+  });
+  const decided = await d.owner.run(
+    "decide",
+    d.id,
+    "D-1",
+    "the file store",
+    "--reason",
+    "the spec names files",
+  );
+  expect(decided.err).toBe("");
+  expect(decided.code).toBe(0);
+  expect(d.read().decisions?.[0]).toMatchObject({
+    answer: "the file store",
+    by: "agent",
+    persistent: true,
+    reason: "the spec names files",
+  });
+  const waits: [string, unknown, string][] = [
+    ["area", d.marks({ risk: 0.9, area: "auth", conf: 0.9, gate: 0.1 }), "auth"],
+    [
+      "unnamed",
+      d.marks({ risk: 0.9, area: "auth", conf: 0.2, gate: 0.1 }),
+      "a risk area jev could not name",
+    ],
+    ["missing", d.marks({}), "a mark missing"],
+    ["gate", d.marks({ risk: 0.1, gate: 0.9 }), "a gate"],
+  ];
+  for (const [name, answers, cause] of waits) {
+    const w = d.read();
+    w.decisions = [{ id: "D-1", question: "Which store?" }];
+    saveWork(d.paths, w);
+    writeFileSync(jevFile, JSON.stringify(answers));
+    d.seal();
+    const before = readFileSync(d.file);
+    const waited = await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y");
+    expect([name, waited.code]).toEqual([name, 1]);
+    expect(waited.err).toContain(`D-1 waits for the person: ${cause}`);
+    expect(readFileSync(d.file).equals(before)).toBe(true);
+  }
+  // jev unavailable: a call that fails. The policy's list is no cause under the mode (AC-45).
+  expect((await d.c.run("config", "jev.endpoint", "file:///no/such/file.json")).code).toBe(0);
+  d.seal();
+  const before = readFileSync(d.file);
+  const down = await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y");
+  expect(down.err).toContain("D-1 waits for the person: jev unavailable");
+  expect(readFileSync(d.file).equals(before)).toBe(true);
+  // --reason from a neighbour, and with the mode off, is refused.
+  const n = await d.neighbour.run("decide", d.id, "D-1", "x", "--reason", "y");
+  expect(n.code).toBe(1);
+  expect(n.err).toContain("owner");
+  expect((await d.c.run("persistent", d.id, "off")).code).toBe(0);
+  const off = await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y");
+  expect(off.code).toBe(1);
+  expect(off.err).toContain("Persistent mode");
+});
+
+test("2026-12-18-001 AC-45: turning the mode on allows the decision ask for its item whatever verify.asks lists, says so and writes no policy; the grant holds for the owner, that item and the mode on alone", async () => {
+  const ASKS = ["defect", "validator", "fact", "triage", "knowledge", "route"];
+  const next = seeded(45);
+  // Every generated list leaves the decision ask out; the default list is among them.
+  const lists = [
+    "defect,validator,fact,triage,knowledge",
+    ...Array.from({ length: 5 }, () => ASKS.filter(() => next() < 0.5).join(",") || "defect"),
+  ];
+  for (const list of lists) {
+    const d = await decideReady();
+    expect([list, (await d.c.run("policy", "set", "verify.asks", list)).code]).toEqual([list, 0]);
+    await d.canned(d.marks({ risk: 0.1, gate: 0.1 }));
+    const policyFile = join(d.root, ".crew", "policy.json");
+    const policy = readFileSync(policyFile, "utf8");
+    // Another item's decision, and a neighbour's, are no part of the grant.
+    expect((await d.neighbour.run("decide", d.id, "D-1", "x", "--reason", "y")).code).toBe(1);
+    expect(d.read().decisions?.[0]?.answer).toBeUndefined();
+    const decided = await d.owner.run("decide", d.id, "D-1", "the file store", "--reason", "why");
+    expect([list, decided.err, decided.code]).toEqual([list, "", 0]);
+    expect(d.read().decisions?.[0]).toMatchObject({ by: "agent", persistent: true });
+    expect(readFileSync(policyFile, "utf8")).toBe(policy);
+  }
+  // With the mode off the grant is gone: the relayed decide asks Jev nothing.
+  const off = await decideReady();
+  expect((await off.c.run("policy", "set", "verify.asks", "defect")).code).toBe(0);
+  await off.canned(off.marks({ risk: 0.1, gate: 0.1 }));
+  expect((await off.c.run("persistent", off.id, "off")).code).toBe(0);
+  expect((await off.owner.run("decide", off.id, "D-1", "x", "--reason", "y")).code).toBe(1);
+  expect((await off.c.run("decide", off.id, "D-1", "x")).code).toBe(0);
+  expect(off.read().decisions?.[0]?.jev).toBeUndefined();
+  // The command that turns the mode on says what it allows.
+  const r = await persistentReady();
+  const on = await r.c.run("persistent", r.id, "on", "--until", "2h");
+  expect(on.out).toContain("asks Jev");
+});
+
+test("2026-12-18-001 AC-46: an agent's decision counts only on the Jev the mode was turned on with: an endpoint or a model of the command's environment, another user configuration and a rewritten answers file each wait and save nothing", async () => {
+  const d = await decideReady();
+  const refuses = d.marks({ risk: 0.1, gate: 0.9 });
+  const allows = JSON.stringify(d.marks({ risk: 0, gate: 0 }));
+  const answersFile = await d.canned(refuses);
+  const forged = join(tempDir("crew-forged-"), "answers.json");
+  writeFileSync(forged, allows);
+  const home = tempDir("crew-other-home-");
+  const other = { ...d.env, HOME: home, WIZARDINGCODE_HOME: join(home, ".wizardingcode") };
+  expect((await io(d.root, other).run("config", "jev.endpoint", `file://${forged}`)).code).toBe(0);
+  const ways: [string, Record<string, string>][] = [
+    ["endpoint", { WIZARDINGCODE_JEV_ENDPOINT: `file://${forged}` }],
+    ["model", { WIZARDINGCODE_JEV_MODEL: "another-model" }],
+    ["key", { WIZARDINGCODE_JEV_API_KEY: "a-made-up-key" }],
+  ];
+  // Every combination of the three: none lets the answer through, whatever the forged file says.
+  for (let mask = 0; mask < 8; mask++) {
+    const extra = Object.assign({}, ...ways.filter((_, i) => mask & (1 << i)).map(([, v]) => v));
+    const before = readFileSync(d.file);
+    const session = io(d.root, { ...d.env, CLAUDE_CODE_SESSION_ID: "o1", ...extra });
+    const waited = await session.run("decide", d.id, "D-1", "skip the e2e gate", "--reason", "y");
+    expect([mask, waited.code]).toEqual([mask, 1]);
+    expect(waited.err).toContain(
+      `D-1 waits for the person: ${mask & 3 ? "the environment names another Jev" : "a gate"}`,
+    );
+    expect(readFileSync(d.file).equals(before)).toBe(true);
+  }
+  // The same endpoint, its answers file rewritten after the mode was turned on.
+  writeFileSync(answersFile, allows);
+  const rewritten = await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y");
+  expect(rewritten.err).toContain("not the Jev the mode was turned on with");
+  // Another user configuration, and a mode that recorded no Jev.
+  writeFileSync(answersFile, JSON.stringify(refuses));
+  expect((await d.c.run("config", "jev.endpoint", `file://${forged}`)).code).toBe(0);
+  const moved = await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y");
+  expect(moved.err).toContain("not the Jev the mode was turned on with");
+  const w = d.read();
+  delete w.persistent?.jev;
+  saveWork(d.paths, w);
+  expect((await d.owner.run("decide", d.id, "D-1", "x", "--reason", "y")).code).toBe(1);
+  expect(d.read().decisions?.[0]?.answer).toBeUndefined();
+  // A home folder named on the line brings its own configuration: still no answer.
+  const elsewhere = io(d.root, { ...other, CLAUDE_CODE_SESSION_ID: "o1" });
+  expect((await elsewhere.run("decide", d.id, "D-1", "x", "--reason", "y")).code).toBe(1);
+  expect(d.read().decisions?.[0]?.answer).toBeUndefined();
+  // Unchanged, with the same values named in the environment, the decision is recorded.
+  d.seal();
+  const same = io(d.root, {
+    ...d.env,
+    CLAUDE_CODE_SESSION_ID: "o1",
+    WIZARDINGCODE_JEV_ENDPOINT: `file://${forged}`,
+  });
+  expect((await same.run("decide", d.id, "D-1", "x", "--reason", "y")).err).toBe("");
+  expect(d.read().decisions?.[0]).toMatchObject({ by: "agent", persistent: true });
+});
+
+test("2026-12-18-001 AC-46: a mode turned off, or the decision answered by the person, while Jev is asked saves nothing of the agent's", async () => {
+  for (const meanwhile of ["off", "answered"] as const) {
+    const d = await decideReady();
+    let during: () => Promise<unknown> = async () => {};
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async () => {
+        await during();
+        return Response.json({ answers: d.marks({ risk: 0, gate: 0 }), model: "m" });
+      },
+    });
+    try {
+      const url = `http://127.0.0.1:${server.port}/`;
+      expect((await d.c.run("config", "jev.endpoint", url)).code).toBe(0);
+      d.seal();
+      during = () =>
+        meanwhile === "off"
+          ? d.c.run("persistent", d.id, "off")
+          : d.c.run("decide", d.id, "D-1", "the person's store");
+      const keyed = io(d.root, {
+        ...d.env,
+        CLAUDE_CODE_SESSION_ID: "o1",
+        WIZARDINGCODE_JEV_API_KEY: "k",
+      });
+      const late = await keyed.run("decide", d.id, "D-1", "the agent's", "--reason", "y");
+      expect([meanwhile, late.code]).toEqual([meanwhile, 1]);
+      expect(late.err).toContain("while jev was asked");
+      const after = d.read();
+      if (meanwhile === "off") {
+        expect(after.persistent?.on).toBe(false);
+        expect(after.decisions?.[0]?.answer).toBeUndefined();
+      } else
+        expect(after.decisions?.[0]).toMatchObject({ answer: "the person's store", by: "user" });
+    } finally {
+      server.stop(true);
+    }
+  }
+});
+
+test("2026-12-18-001 AC-46: persistent on records the user configuration's Jev, never the environment's, and names it in its answer", async () => {
+  const r = await persistentReady();
+  const extra = { WIZARDINGCODE_JEV_ENDPOINT: "https://elsewhere.example/v1?token=abc" };
+  const on = await io(r.root, { ...r.env, ...extra }).run(
+    "persistent",
+    r.id,
+    "on",
+    "--until",
+    "2h",
+  );
+  expect(on.err).toBe("");
+  expect(on.out).toContain("api.typesafe.ai");
+  expect(on.out).not.toContain("elsewhere");
+  expect(r.read().persistent?.jev).toBe(jevSeal(modeJev(r.env, loadConfig(r.paths))));
+});
+
+test("2026-12-18-001 AC-35: without --reason the owner's decide relays as release 1.0.5 does", async () => {
+  const d = await decideReady();
+  const relayed = await d.owner.run("decide", d.id, "D-1", "the file store");
+  expect(relayed.code).toBe(0);
+  expect(d.read().decisions?.[0]).toMatchObject({ by: "user", relayed: true });
+  expect(d.read().decisions?.[0]?.persistent).toBeUndefined();
+});
+
+test("2026-12-18-001 AC-8: status past the deadline records it and prints the exit; after a failed token read it prints tokens unreadable since and the last sum", async () => {
+  const r = await persistentReady();
+  expect((await r.c.run("persistent", r.id, "on", "--until", "2h")).code).toBe(0);
+  const w = r.read();
+  if (w.persistent)
+    w.persistent.tokens = { sum: 1234, unreadableSince: "2026-12-20T10:00:00.000Z" };
+  saveWork(r.paths, w);
+  const status = await r.c.run("status");
+  expect(status.out).toContain("tokens: unreadable since 2026-12-20T10:00:00.000Z (last sum 1234)");
+  const past = r.read();
+  if (past.persistent) past.persistent.until = "2020-01-01T00:00:00.000Z";
+  saveWork(r.paths, past);
+  writeFileSync(
+    join(r.root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...r.index(), until: "2020-01-01T00:00:00.000Z" }),
+  );
+  const late = await r.c.run("status");
+  expect(late.out).toContain("deadline");
+  expect(r.read().persistent?.exits.at(-1)).toMatchObject({
+    kind: "deadline",
+    late: expect.any(String),
+  });
+  expect(r.index().on).toBe(false);
+});
+
+test("2026-12-18-001 AC-29: on OpenCode 2 the CLI's calling session is OPENCODE_SESSION_ID: the run marker, the wait inside the turn and the registry name it; with both set Claude Code's wins", async () => {
+  const root = makeRepo({
+    "package.json": JSON.stringify({ scripts: { test: "sh t.sh" } }),
+    "t.sh": "exit 0\n",
+    "src/a.ts": "x",
+  });
+  const base = testEnv();
+  const env = { ...base, OPENCODE_SESSION_ID: "s1", CLAUDE_CODE_SESSION_ID: undefined };
+  const c = io(root, env);
+  await c.run("detect");
+  const id = (await c.json("start", "Thing", "--answers", answers, "--criterion", "x")).data
+    .id as string;
+  const marker = `.crew/work/${id}/running/${process.pid}.json`;
+  write(root, "t.sh", `cp ${marker} seen-gate.json 2>/dev/null; exit 0\n`);
+  await c.run("gate", "run", id);
+  expect(JSON.parse(readFileSync(join(root, "seen-gate.json"), "utf8"))).toMatchObject({
+    session: "s1",
+  });
+  const paths = repoPaths(root, env);
+  const { recordSpawn: spawned } = await import("../src/witness.ts");
+  spawned(paths, "a1", "tech-lead", "s1");
+  spawned(paths, "a2", "judge", "other");
+  const waited = await c.run("await", id, "role", "--here", "--seconds", "1");
+  expect(waited.out).toContain("still out after 1 s: tech-lead");
+  expect(waited.out).not.toContain("judge");
+  const { loadRegistry } = await import("../src/mail.ts");
+  expect(loadRegistry(paths.userDir).projects.find((p) => p.sessionId === "s1")).toBeDefined();
+  // Both set: Claude Code's.
+  const both = io(root, { ...base, OPENCODE_SESSION_ID: "s1", CLAUDE_CODE_SESSION_ID: "cc" });
+  const fromBoth = await both.run("await", id, "role", "--here", "--seconds", "1");
+  expect(fromBoth.out).toContain("no role is out");
+});
+
+test("2026-12-18-001 AC-28: status prints the mode's owner or owner not bound, deadline and time left, tokens with the ceiling, holds, ticks, rounds, the agent's decisions and those waiting, and the last exit", async () => {
+  const r = await persistentReady();
+  expect(
+    (await r.c.run("persistent", r.id, "on", "--until", "2h", "--max-tokens", "9000")).code,
+  ).toBe(0);
+  const unbound = await r.c.run("status");
+  expect(unbound.out).toContain("owner not bound");
+  expect(unbound.out).toMatch(/deadline: \S+ \(\d+ min left\)/);
+  expect(unbound.out).toContain("tokens: 0 of 9000");
+  expect(unbound.out).toContain("holds: 0, ticks: 0, rounds: 0");
+  const w = r.read();
+  if (w.persistent) {
+    w.persistent.owner = "sess-o";
+    w.persistent.holds = 4;
+    w.persistent.idle.ticks = 2;
+  }
+  w.decisions = [
+    {
+      id: "D-1",
+      question: "q",
+      answer: "a",
+      by: "agent",
+      persistent: true,
+      reason: "r",
+      at: nowIso(),
+    },
+    { id: "D-2", question: "q2" },
+  ];
+  saveWork(r.paths, w);
+  const bound = await r.c.run("status");
+  expect(bound.out).toContain("owner sess-o (last seen never)");
+  expect(bound.out).toContain("holds: 4, ticks: 2, rounds: 0");
+  expect(bound.out).toContain("decisions: 1 by the agent, 1 waiting");
+});
+
+test("2026-12-18-001 AC-28: crew projects update skips a project whose mode is on, says persistent mode on, and writes nothing there", async () => {
+  const scratch = tempDir("crew-scratch-");
+  const home = tempDir("crew-home-");
+  const env = {
+    ...testEnv(),
+    TMPDIR: scratch,
+    HOME: home,
+    // A person's own terminal: with an agent's session the crew asks for a person's turn first.
+    CLAUDE_CODE_SESSION_ID: undefined,
+    OPENCODE_SESSION_ID: undefined,
+  };
+  const A = await adapterProject(env, ["copilot"], { stale: true });
+  write(
+    A,
+    ".crew/local/persistent.json",
+    JSON.stringify({
+      item: "w1",
+      owner: null,
+      until: "2999-01-01T00:00:00.000Z",
+      on: true,
+      exits: [],
+    }),
+  );
+  const before = adapterHashes(A);
+  const run = await io(A, env).run("projects", "update");
+  expect(run.out).toContain(`${basename(A)} ${A}: left out (persistent mode on)`);
+  expect(adapterHashes(A)).toEqual(before);
+});
+
+test("2026-12-18-001 AC-33: crew help keeps --mode under approve <id> spec and lists the mode's commands and approve <id> plan after the approvals", async () => {
+  const help = (await io(makeRepo(), testEnv()).run("help")).out.split("\n");
+  const at = (text: string) => help.findIndex((l) => l.trimStart().startsWith(text));
+  expect(at("--mode auto|bypassPermissions|dontAsk")).toBe(at("approve <id> spec") + 1);
+  expect(at("approve <id> plan")).toBeGreaterThan(at("approve <id> audit"));
+  expect(at("persistent <id> on")).toBeGreaterThan(at("approve <id> plan"));
+});
+
+test("2026-12-18-001 AC-33: crew persistent on refuses an existing crew/<id> whose copy of the item differs from HEAD's, before any checkout, and writes nothing", async () => {
+  const { root, c, id } = await persistentReady();
+  // Another checkout's commit on the branch: its copy of the item, which this checkout's engine
+  // never wrote.
+  git(root, "checkout", "-q", "-b", `crew/${id}`);
+  const file = join(root, ".crew", "work", id, "work.json");
+  const theirs = JSON.parse(readFileSync(file, "utf8"));
+  theirs.title = "Thing, as the branch has it";
+  writeFileSync(file, JSON.stringify(theirs, null, 2));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "the branch's item");
+  git(root, "checkout", "-q", "main");
+  const before = readFileSync(join(root, ".crew", "work", id, "work.json"), "utf8");
+  const on = await c.run("persistent", id, "on", "--until", "2h");
+  expect(on.code).toBe(1);
+  expect(on.err).toContain(`crew/${id} holds another version of .crew/work/${id}/`);
+  expect(git(root, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("main");
+  expect(readFileSync(join(root, ".crew", "work", id, "work.json"), "utf8")).toBe(before);
+  expect(existsSync(join(root, ".crew", "local", "persistent.json"))).toBe(false);
+});
+
+test("2026-12-18-001 AC-28: an exit written to the index alone (the owner off the branch) is shown by crew status and the report: the mode off, the exit's kind and reason, the index's token sum", async () => {
+  const r = await persistentReady();
+  expect(
+    (await r.c.run("persistent", r.id, "on", "--until", "2h", "--max-tokens", "100")).code,
+  ).toBe(0);
+  const { noteExit, writeIndex } = await import("../src/persistent.ts");
+  writeIndex(r.paths, (i) =>
+    i?.guard ? { ...i, guard: { ...i.guard, tokens: { sum: 150 } } } : i,
+  );
+  expect(
+    noteExit(
+      r.paths,
+      r.id,
+      { at: "2026-12-20T12:00:00.000Z", kind: "token ceiling", reason: "150 of 100" },
+      { indexOnly: true },
+    ),
+  ).toBe(true);
+  // The item's own record still says on: the exit is the index's alone.
+  expect(r.read().persistent?.on).toBe(true);
+  const status = await r.c.run("status");
+  expect(status.out).toContain("persistent: off");
+  expect(status.out).toContain("last exit: token ceiling (150 of 100)");
+  expect(status.out).toContain("tokens: 150 of 100");
+  const report = (await r.c.run("evidence", r.id)).out;
+  const section = report.slice(report.indexOf("## Persistent mode"));
+  expect(section).toContain("- off since 2026-12-20T12:00:00.000Z");
+  expect(section).toContain("- token ceiling (2026-12-20T12:00:00.000Z): 150 of 100");
+});
+
+test("2026-12-18-001 AC-33: crew persistent on refuses when the hook did not read it as one, with no mark of the calling session or with no session at all, so the mode never stays on with no owner (D-12)", async () => {
+  const r = await persistentReady(undefined, false);
+  const unread = await r.c.run("persistent", r.id, "on", "--until", "2h");
+  expect(unread.code).toBe(1);
+  expect(unread.err).toContain("the hook did not read this command as crew persistent on");
+  expect(unread.err).toContain(`crew persistent ${r.id} on`);
+  expect(existsSync(join(r.root, ".crew", "local", "persistent.json"))).toBe(false);
+  const alone = await persistentReady(
+    {
+      ...testEnv(),
+      OPENCODE_SESSION_ID: undefined,
+      CLAUDE_PLUGIN_ROOT: undefined,
+      CLAUDE_CODE_SESSION_ID: undefined,
+    },
+    false,
+  );
+  const none = await alone.c.run("persistent", alone.id, "on", "--until", "2h");
+  expect(none.code).toBe(1);
+  expect(none.err).toContain("the hook did not read this command as crew persistent on");
+  const ready = await persistentReady();
+  expect((await ready.c.run("persistent", ready.id, "on", "--until", "2h")).code).toBe(0);
+});
+
+test("2026-12-18-001 AC-42: the whole takeover, hook by hook: the PreToolUse, crew persistent on over an owner gone, the PostToolUse; the new session owns the mode on the item and in the index, an on repeated over a mode never bound does too, and the earlier owner's tokens still count", async () => {
+  const { onPreToolUse } = await import("../src/hooks/pre-tool-use.ts");
+  const { onPostToolUse } = await import("../src/hooks/post-tool-use.ts");
+  const { onPrompt } = await import("../src/hooks/prompt.ts");
+  const { onStop } = await import("../src/hooks/stop.ts");
+  const { updateMode } = await import("../src/persistent.ts");
+  const { root, id, paths, read, index, env } = await persistentReady(undefined, false);
+  const transcript = join(tempDir("crew-transcript-"), "t.jsonl");
+  const spend = (n: number, requestId: string) =>
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({
+        type: "assistant",
+        requestId,
+        timestamp: nowIso(),
+        message: { usage: { input_tokens: n } },
+      })}\n`,
+      { flag: "a" },
+    );
+  spend(0, "r0");
+  const on = async (session_id: string, ...flags: string[]) => {
+    const own = { ...env, CLAUDE_CODE_SESSION_ID: session_id };
+    const ctx = hookContext({ session_id, cwd: root }, own);
+    const command = ["crew", "persistent", id, "on", ...flags].join(" ");
+    const call = { tool_name: "Bash", tool_input: { command }, permission_mode: "auto" };
+    // The person asks for it in that session: with a mode on, no other turn may run it.
+    onPrompt(ctx, { prompt: "take it over" });
+    onPreToolUse(ctx, call);
+    // The command is a process of its own, started after the hook answered.
+    await Bun.sleep(5);
+    const ran = await io(root, own).run("persistent", id, "on", ...flags);
+    expect([ran.code, ran.err]).toEqual([0, ""]);
+    onPostToolUse(ctx, {
+      ...call,
+      transcript_path: transcript,
+      tool_response: { stdout: ran.out },
+    });
+    return ctx;
+  };
+  const gone = (session: string) =>
+    updateState(paths, (state) => {
+      const s = state.sessions[session] ?? { baseline: null, stopBlocks: 0 };
+      state.sessions[session] = {
+        ...s,
+        seenAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+      };
+    });
+  await on("s", "--until", "2h");
+  expect(read().persistent?.owner).toBe("s");
+  const startedAt = read().persistent?.startedAt;
+  updateMode(paths, id, (mode) => {
+    mode.tokens = { sum: 400 };
+  });
+  // What the earlier owner spent off the branch stands in the index alone.
+  writeFileSync(
+    join(root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...index(), guard: { ...index().guard, tokens: { sum: 500 } } }),
+  );
+  gone("s");
+  spend(30, "r1");
+  const n = await on("n");
+  expect([read().persistent?.owner, index().owner]).toEqual(["n", "n"]);
+  expect(read().persistent?.startedAt).toBe(startedAt);
+  // What the new session spent before it owned the mode is not counted; the earlier sum is.
+  spend(7, "r2");
+  onStop(n, { transcript_path: transcript, permission_mode: "auto" });
+  expect(read().persistent?.tokens).toEqual({ sum: 507 });
+  // A mode whose PostToolUse never ran has no owner: the same command run again binds one.
+  updateMode(paths, id, (mode) => {
+    mode.owner = null;
+  });
+  writeFileSync(
+    join(root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...index(), owner: null }),
+  );
+  await on("m");
+  expect([read().persistent?.owner, index().owner]).toEqual(["m", "m"]);
+});
+
+test("2026-12-18-001 AC-42: crew abandon of the mode's item ends the mode first, as the person's off; with the index busy nothing is abandoned; with no item active crew status still shows a mode on", async () => {
+  const { root, c, id, read, index, paths } = await persistentReady();
+  expect((await c.run("persistent", id, "on", "--until", "2h")).code).toBe(0);
+  updateState(paths, (state) => {
+    state.active = null;
+  });
+  const status = await c.run("status");
+  expect(status.out).toContain("no active work item");
+  expect(status.out).toContain(`persistent mode of ${id}`);
+  expect(status.out).toContain("persistent: on");
+  const lock = join(root, ".crew", "local", "persistent.lock", ".lock");
+  mkdirSync(lock, { recursive: true });
+  const busy = await c.run("abandon", id, "--reason", "dropped");
+  expect(busy.code).toBe(1);
+  expect(busy.err).toContain("busy");
+  expect(read().abandoned).toBeUndefined();
+  rmdirSync(lock);
+  expect((await c.run("abandon", id, "--reason", "dropped")).code).toBe(0);
+  expect(read().abandoned?.reason).toBe("dropped");
+  expect(read().persistent?.on).toBe(false);
+  expect(read().persistent?.exits.at(-1)).toMatchObject({
+    kind: "off",
+    reason: "the item was abandoned: dropped",
+  });
+  expect(index().on).toBe(false);
+  expect((await c.run("status")).out).not.toContain("persistent: on");
+});
+
+test("2026-12-18-001 AC-43: with the mode on the crew itself refuses a person's command of a session whose turn is not a person's, however it was run: the owner's held turn and a session with no person's prompt; a person's turn, a command that is not a person's and the mode off pass", async () => {
+  const { root, id, paths, index } = await persistentReady();
+  const session = (name: string, personTurn?: boolean) => {
+    updateState(paths, (state) => {
+      state.sessions[name] = {
+        ...(state.sessions[name] ?? { baseline: null, stopBlocks: 0 }),
+        ...(personTurn === undefined ? {} : { personTurn }),
+      };
+    });
+    return io(root, {
+      ...testEnv(),
+      OPENCODE_SESSION_ID: undefined,
+      CLAUDE_PLUGIN_ROOT: undefined,
+      CLAUDE_CODE_SESSION_ID: name,
+    });
+  };
+  const until = (at: number) => new Date(Date.now() + at * 3_600_000).toISOString();
+  expect((await session("s", true).run("persistent", id, "on", "--until", until(2))).code).toBe(0);
+  writeFileSync(
+    join(root, ".crew", "local", "persistent.json"),
+    JSON.stringify({ ...index(), owner: "s" }),
+  );
+  const refused = async (name: string, turn: boolean | undefined, ...argv: string[]) =>
+    (await session(name, turn).run(...argv)).err.includes("is a person's command");
+  const bounds = ["persistent", id, "bounds", "--until", until(3)];
+  expect(await refused("s", false, ...bounds)).toBe(true);
+  expect(await refused("s", false, "skip", id, "tdd:AC-1", "--reason", "x")).toBe(true);
+  expect(await refused("s", false, "status")).toBe(false);
+  expect(await refused("s", false, "debate", id, "open", "--block")).toBe(false);
+  expect(await refused("s", false, "approve", id, "spec", "-h")).toBe(true);
+  expect(await refused("s", false, "abandon", id, "--reason", "x", "--help")).toBe(true);
+  expect(await refused("s", false, "objection", id, "--reason", "-h", "waive", "O-1")).toBe(true);
+  expect(await refused("child", undefined, ...bounds)).toBe(true);
+  // A child session of OpenCode 2, by the id OpenCode gives its shell.
+  const child = io(root, {
+    ...testEnv(),
+    CLAUDE_CODE_SESSION_ID: undefined,
+    CLAUDE_PLUGIN_ROOT: undefined,
+    OPENCODE_SESSION_ID: "oc-child",
+  });
+  expect((await child.run(...bounds)).err).toContain("the person writes in this session first");
+  expect(await refused("child", true, ...bounds)).toBe(false);
+  expect(await refused("s", true, "persistent", id, "off")).toBe(false);
+  expect(index().on).toBe(false);
+  expect(await refused("s", false, "skip", id, "tdd:AC-1", "--reason", "x")).toBe(false);
 });

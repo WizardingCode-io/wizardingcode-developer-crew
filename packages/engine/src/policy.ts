@@ -476,8 +476,11 @@ function loadMailPolicy(raw: unknown): MailPolicy {
  */
 export function decisionCounts(
   policy: Policy,
-  decision: { by?: DecidedBy; mode?: PermissionMode },
+  decision: { by?: DecidedBy; mode?: PermissionMode; persistent?: true },
 ): boolean {
+  // An agent's decision under the Persistent mode counts whatever the policy says (item
+  // 2026-12-18-001, D-3): jev cleared it in the owner session, with a person present.
+  if (decision.by === "agent" && decision.persistent) return true;
   if (decision.by === "validator")
     return decision.mode === undefined || policy.unattendedDecisions === "validator";
   return decision.by !== "agent" || policy.unattendedDecisions === "count";

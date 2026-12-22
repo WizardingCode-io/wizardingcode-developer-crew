@@ -14,6 +14,7 @@ import { LockBusy, withLock } from "../lock.ts";
 import { emptyInboxSummary, inboxSummary, subjectQuoted } from "../mail.ts";
 import { discoverPacks } from "../packs.ts";
 import { canonical } from "../paths.ts";
+import { lateDeadline, neighbourModeLine, ownerGoneLine } from "../persistent.ts";
 import { refreshProfile, saveProfile } from "../profile.ts";
 import { pluginRoot } from "../runtimes.ts";
 import { ensureCrewDir, liveSessions, loadState, updateSession } from "../state.ts";
@@ -192,6 +193,19 @@ export function onSessionStart(ctx: HookContext, payload: HookPayload = {}): Hoo
   }
   const lane = neighbourLine(ctx);
   if (lane) lines.push(lane);
+  // The Persistent mode (item 2026-12-18-001): a deadline passed recorded late, a neighbour told
+  // the mode is on, an owner not live said.
+  try {
+    const now = ctx.now?.() ?? new Date();
+    const late = lateDeadline(ctx.paths, now);
+    if (late) lines.push(`${late}.`);
+    const mode = neighbourModeLine(ctx.paths, ctx.sessionId);
+    if (mode) lines.push(`${mode}.`);
+    const gone = ownerGoneLine(ctx.paths, now);
+    if (gone) lines.push(`${gone}.`);
+  } catch {
+    // the mode's lines are information; the start goes on without them
+  }
   if (refreshed.changed.length) lines.push(`profile refreshed: ${refreshed.changed.join("; ")}.`);
   const missing = missingTestCommands(ctx.profile);
   if (missing.length) {

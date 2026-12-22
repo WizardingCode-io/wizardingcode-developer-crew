@@ -25,6 +25,7 @@ import { canonical, opencodeTracePath } from "./paths.ts";
 import { quotedText } from "./quote.ts";
 import { ERROR_MAX, opencodePlugin, TRACE_MAX } from "./runtimes/opencode-plugin.ts";
 import { ROLE_NAMES } from "./team.ts";
+import { compareVersions, VERSION } from "./version.ts";
 
 /**
  * The runtime adapters as one table (SP6 Task 4; ADR 0011): per runtime, the events it has by the
@@ -600,9 +601,18 @@ const opencodeSamples: Partial<Record<EngineEvent, unknown>> = {
 };
 
 // The readers.
-function readClaude(_event: EngineEvent, raw: unknown, cwd: string): HookPayload {
+/**
+ * A prompt no person typed: Claude Code hands UserPromptSubmit a background agent's end (item
+ * 2026-12-18-001 AC-40) and another session's message as prompts, both recorded on 2.1.354.
+ * A scheduled prompt carries no mark: the prompt hook knows it from the Stop's list. A person who
+ * types a tag first is read the same way, which only denies more.
+ */
+const RUNTIME_PROMPT = /^\s*<(?:task-notification>|(?:agent|cross-session)-message[\s>])/;
+function readClaude(event: EngineEvent, raw: unknown, cwd: string): HookPayload {
   if (!isRecord(raw)) return { cwd };
-  return { ...(raw as HookPayload), cwd: cwdOf(raw, cwd) };
+  const payload: HookPayload = { ...(raw as HookPayload), cwd: cwdOf(raw, cwd) };
+  if (event === "prompt" && RUNTIME_PROMPT.test(str(raw.prompt) ?? "")) payload.person = false;
+  return payload;
 }
 function readCodex(event: EngineEvent, raw: unknown, cwd: string): HookPayload {
   if (!isRecord(raw)) return { cwd };
@@ -751,6 +761,15 @@ function readCopilot(event: EngineEvent, raw: unknown, cwd: string): HookPayload
       return compact(base);
   }
 }
+/** The plugin's token sum: a number, null when it could not read one, undefined when it sent none. */
+const tokensOf = (raw: Rec): number | null | undefined =>
+  raw.session_tokens === null || Number.isFinite(raw.session_tokens)
+    ? (raw.session_tokens as number | null)
+    : undefined;
+/** The `CREW_VERSION` a generated OpenCode plugin carries, or null (one written before 1.0.6 has none). */
+export function opencodePluginVersion(text: string): string | null {
+  return /^const CREW_VERSION = "([^"]+)";/m.exec(text)?.[1] ?? null;
+}
 function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayload {
   if (!isRecord(raw)) return { cwd };
   const base = { session_id: str(raw.session_id), cwd: cwdOf(raw, cwd) };
@@ -773,7 +792,11 @@ function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayloa
       ...base,
       stop_hook_active: stopActive(raw),
       last_assistant_message: str(raw.last_assistant_message),
+      session_tokens: tokensOf(raw),
     });
+  // The plugin's own synthetic message is no person's prompt (item 2026-12-18-001 AC-30).
+  if (event === "prompt")
+    return compact({ ...base, person: raw.person === false ? false : undefined });
   if (event !== "pre-tool-use" && event !== "post-tool-use") return compact(base);
   const name = str(raw.tool_name);
   const mapped = name ? (RUNTIMES.opencode.tools[name] ?? name) : undefined;
@@ -794,7 +817,30 @@ function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayloa
         }
       : filed;
   }
-  return compact({ ...base, tool_name: mapped, tool_input: input });
+  const printed = event === "post-tool-use" ? opencodePrinted(raw.tool_response) : undefined;
+  return compact({
+    ...base,
+    tool_name: mapped,
+    tool_input: input,
+    tool_response: printed === undefined ? undefined : { output: printed },
+    session_tokens: event === "post-tool-use" ? tokensOf(raw) : undefined,
+  });
+}
+
+/**
+ * What a tool printed, read from the result OpenCode 2 gives `execute.after` (item
+ * 2026-12-18-001, AC-31's second observation): `result.output.output` for the shell, else the text
+ * of its `content` parts; undefined when it holds neither.
+ */
+function opencodePrinted(result: unknown): string | undefined {
+  if (!isRecord(result)) return undefined;
+  const output = isRecord(result.output) ? str(result.output.output) : str(result.output);
+  if (output !== undefined) return output;
+  if (!Array.isArray(result.content)) return undefined;
+  const texts = result.content.flatMap((part) =>
+    isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+  );
+  return texts.length ? texts.join("") : undefined;
 }
 
 // The writers.
@@ -1906,6 +1952,16 @@ export function checkRuntime(
   if (!root)
     return early(`config: ${shown(configPath)} holds no crew hook`, { state: "stale", differ: 1 });
   lines.push(`config: ${shown(configPath)}`);
+  // The OpenCode plugin's own version (item 2026-12-18-001): an older one is a plugin to reinstall.
+  if (runtime.name === "opencode") {
+    const carried = opencodePluginVersion(text);
+    if (carried)
+      lines.push(
+        compareVersions(carried, VERSION) < 0
+          ? `version: ${carried} stale (the engine is ${VERSION})`
+          : `version: ${carried}`,
+      );
+  }
   // A root without the bundle is said before anything is compared against it: nothing could be
   // installed from it, so the configuration's comparison has no source.
   if (!existsSync(join(root, "dist", "crew.mjs")))

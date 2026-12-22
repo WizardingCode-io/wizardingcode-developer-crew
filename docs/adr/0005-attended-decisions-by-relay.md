@@ -38,3 +38,5 @@ Three things keep the relay honest:
 - Section 15 of the SP1 design is amended: `attendedDecisions` joins the policy; the hook's user-only rule reads it.
 - A report from a `relay` repository can say Proven on the agent's word that the user said yes. That is the user's choice, visible in the policy and on every line of the record.
 - The rule that the agent runs every crew command (finding 19, the skill's rule 4) is unchanged; `relay` removes the agent's last reason to ask the user to type one.
+
+Amended by ADR 0038 (item 2026-12-18-001).

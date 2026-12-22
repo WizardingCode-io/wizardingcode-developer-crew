@@ -41,3 +41,5 @@ The limits, which a person who starts a journey accepts:
 - Temporary folders stay writable. For a call on the line: the per-user temporary folder. For the engine's door: `/private/tmp`, which every user and tool of the machine shares, and the per-user folder `TMPDIR` sits in under `/private/var/folders`, which holds the user's cache folder beside the temporary one. A `TMPDIR` anywhere else adds nothing.
 - The person's own sandbox settings add to a journey's and can widen it.
 - An attended session, a session `crew open` starts and the improvement loop run in no sandbox.
+
+Amended by ADR 0038 (item 2026-12-18-001).

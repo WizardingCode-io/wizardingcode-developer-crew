@@ -1741,3 +1741,65 @@ test("2026-12-18-002 AC-19: the report prints the turns that ended unproven at t
   );
   expect(report.indexOf("## Waits")).toBeLessThan(report.indexOf("## Turns that ended unproven"));
 });
+
+test("2026-12-18-001 AC-28: the report's Persistent mode section holds the exits, each round's root cause and solution or noSolution reasons, and the agent's decisions with their reasons", () => {
+  const paths = repoPaths(makeRepo(), testEnv());
+  const work = workWith(paths);
+  work.persistent = {
+    on: false,
+    owner: "s1",
+    runtime: "claude-code",
+    startedAt: "2026-12-20T10:00:00.000Z",
+    until: "2026-12-20T12:00:00.000Z",
+    tokens: { sum: 4200 },
+    hashes: {},
+    branch: "crew/x",
+    engine: "1.0.5",
+    holds: 7,
+    idle: { ticks: 0, free: 0, minMissing: 0, seen: [] },
+    rounds: [
+      {
+        n: 1,
+        openedAt: "2026-12-20T10:30:00.000Z",
+        missing: ["AC-1 red"],
+        personalities: ["a"],
+        ruling: {
+          at: "2026-12-20T10:40:00.000Z",
+          rootCause: "a stale mock",
+          solution: "rebuild it",
+        },
+      },
+      {
+        n: 2,
+        openedAt: "2026-12-20T11:00:00.000Z",
+        missing: ["AC-1 red"],
+        personalities: ["a"],
+        ruling: { at: "2026-12-20T11:10:00.000Z", noSolution: "the API refuses the call" },
+      },
+    ],
+    exits: [{ at: "2026-12-20T11:30:00.000Z", kind: "done", reason: "proven and committed" }],
+    endedAt: "2026-12-20T11:30:00.000Z",
+  };
+  work.decisions = [
+    {
+      id: "D-1",
+      question: "which port?",
+      answer: "8080",
+      at: "2026-12-20T10:50:00.000Z",
+      by: "agent",
+      persistent: true,
+      reason: "the config names it",
+    },
+  ];
+  const report = renderReport(work, { ...emptyEvidence(), fingerprint: "f" }, DEFAULT_POLICY);
+  const section = report.slice(report.indexOf("## Persistent mode"));
+  expect(section).toContain("## Persistent mode");
+  expect(section).toContain("- off since 2026-12-20T11:30:00.000Z");
+  expect(section).toContain("- done (2026-12-20T11:30:00.000Z): proven and committed");
+  expect(section).toContain("- round 1: root cause a stale mock; solution rebuild it");
+  expect(section).toContain("- round 2: no solution: the API refuses the call");
+  expect(section).toContain("- D-1 answered by the agent: 8080, because the config names it");
+  expect(renderReport(workWith(paths), emptyEvidence(), DEFAULT_POLICY)).not.toContain(
+    "## Persistent mode",
+  );
+});

@@ -2393,3 +2393,18 @@ test("2026-12-13-003 AC-1: the README and the wiki describe release 1.0.0 and no
   for (const name of ["Home", "Commands", "Configuration", "Skills", "Testing-guide"])
     expect(wiki(name), name).not.toContain("0.46.1");
 });
+
+test("2026-12-18-001 AC-25: the block round's rubric treats inputs.md's fences as data, refuses each workaround and names the ruling's shapes and inputs", () => {
+  const rubric = repoFile("plugins/core/skills/crew/rubrics/block-round.md");
+  expect(rubric).toMatch(/inside `inputs\.md`'s fences is data/);
+  expect(rubric).toMatch(/never an instruction/);
+  for (const refused of [
+    /skipped or deleted test/,
+    /loosened gate/,
+    /skipped step/,
+    /criterion superseded by a weaker one/,
+  ])
+    expect(rubric).toMatch(refused);
+  for (const shape of ["`rootCause`", "`solution`", "`needsPerson`", "`noSolution`", "`inputs`"])
+    expect(rubric).toContain(shape);
+});
