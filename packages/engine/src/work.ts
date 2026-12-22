@@ -24,8 +24,10 @@ import { loadState, type SessionState, updateState } from "./state.ts";
 import { readProtectedJson, writeProtectedJson } from "./store.ts";
 import { checkStrategy, RESEARCHER_FIRST, strategyHash, verdictText } from "./strategy.ts";
 import type {
+  Approval,
   Criterion,
   CriterionKind,
+  CriterionTerms,
   Debate,
   Decision,
   Evidence,
@@ -525,6 +527,7 @@ export function addCriterion(
   kind: CriterionKind = "behavior",
   contract?: Criterion["contract"],
   screens?: Screen[],
+  terms?: CriterionTerms,
 ): Criterion {
   // A number is taken for good, by a present or a removed criterion, so an id names one thing.
   const taken = [...work.criteria, ...(work.removedCriteria ?? [])]
@@ -537,6 +540,7 @@ export function addCriterion(
     text: text.trim(),
     ...(contract ? { contract } : {}),
     ...(screens?.length ? { screens } : {}),
+    ...(terms ? { terms } : {}),
   };
   work.criteria.push(criterion);
   return criterion;
@@ -778,7 +782,7 @@ export function closeDebate(work: WorkItem, tokens?: number): Debate | { refused
 
 export function approve(
   work: WorkItem,
-  what: "spec" | "audit" | "plan",
+  what: Approval["what"],
   decision: Decision = USER,
   hash?: string,
 ): void {

@@ -125,6 +125,13 @@ export function openTask(
   if (!/^T-\d+$/.test(task)) return { refused: `a task is named T-n, not ${task}` };
   const unknown = criteria.find((c) => !work.criteria.some((k) => k.id === c));
   if (unknown) return { refused: `unknown criterion: ${unknown}` };
+  // The child numbers its own criteria and its record is what the merge reads, so a contract's
+  // approval and break run would be lost on the way (ADR 0039).
+  const held = criteria.find((c) => work.criteria.some((k) => k.id === c && k.terms));
+  if (held)
+    return {
+      refused: `${held} holds a contract: build it in this checkout (crew task ${work.id} note ${task})`,
+    };
   const existing = (work.tasks ?? []).find((t) => t.task === task);
   if (existing)
     return {

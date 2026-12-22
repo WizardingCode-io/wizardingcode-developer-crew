@@ -1859,6 +1859,21 @@ test("2026-12-18-001 AC-1: crew approve <id> plan has no unattended form, as an 
   }
 });
 
+test("2026-12-22-001 AC-2: crew approve <id> contracts has no unattended form, as a plan's approval", () => {
+  const prompt = setup();
+  const relay = setup({ attendedDecisions: "relay" });
+  const bash = (ctx: typeof prompt.ctx, command: string, permission_mode?: string) =>
+    onPreToolUse(ctx, { tool_name: "Bash", tool_input: { command }, permission_mode });
+  expect(decision(bash(prompt.ctx, "crew approve w1 contracts", "default"))).toBe("ask");
+  expect(bash(relay.ctx, "crew approve w1 contracts", "default")).toEqual({});
+  for (const mode of ["bypassPermissions", "dontAsk"])
+    for (const flag of ["", ` --mode ${mode}`]) {
+      const answer = bash(relay.ctx, `crew approve w1 contracts${flag}`, mode);
+      expect(decision(answer)).toBe("deny");
+      expect(JSON.stringify(answer)).toContain("contracts are approved by a person");
+    }
+});
+
 test("SP8-T2 AC-3: crew approve <id> audit has no unattended form: asked under prompt, run under relay with a person, denied where nobody watches with or without --mode, --validator exempting nothing; an unreadable id or word the same", () => {
   const prompt = setup();
   const relay = setup({ attendedDecisions: "relay" });

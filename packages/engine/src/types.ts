@@ -626,6 +626,46 @@ export interface Viewport {
   height: number;
 }
 
+/** A criterion's contract (ADR 0039); `terms`, since `contract` names one of another project's mail. */
+export interface CriterionTerms {
+  requires?: string;
+  ensures?: string;
+  never?: string;
+  /** How its test checks it: many inputs from a fixed seed, or chosen examples with the reason why. */
+  check: "generated" | "examples";
+  reason?: string;
+}
+
+/** One spot of the code changed on purpose, and whether the criterion's test noticed. */
+export interface ContractChange {
+  id: string;
+  file: string;
+  /** The whole file's hash when it was broken: a survivor's reason holds for that text alone. */
+  hash: string;
+  line: number;
+  before: string;
+  after: string;
+  /** `unnamed`: the run failed and named no input, so nothing shows that the test ran. */
+  outcome: "caught" | "survived" | "unnamed";
+  /** The input the failing test printed: always there on a catch. */
+  counterexample?: string;
+  /** Why a survivor changes no behaviour: the agent's word, shown in the report. */
+  reason?: string;
+}
+
+/** The latest break run of one contract, on the code its fingerprint names. */
+export interface ContractRun {
+  criterion: string;
+  at: string;
+  fingerprint: string;
+  command: string;
+  scope?: string[];
+  status: "run" | "not-run";
+  /** Why it could not judge. */
+  reason?: string;
+  changes: ContractChange[];
+}
+
 export interface Criterion {
   id: string;
   kind: CriterionKind;
@@ -634,6 +674,7 @@ export interface Criterion {
   screens?: Screen[];
   /** A contract of a reply in the item's mail the criterion is bound to (SP7 §9): the message and the contract's 1-based index. */
   contract?: { message: string; index: number };
+  terms?: CriterionTerms;
   /**
    * The criterion whose text replaced this one's (finding 118's list): the report shows both, the
    * verdict reads the replacement's proof, and this one's records stay. Never removed once set.
@@ -717,8 +758,8 @@ export interface Decision {
 
 export interface Approval {
   /** `spec`: the user's approval of a spec; `audit`: a person's signature of an audit's report (SP8), never unattended; `plan`: a person's approval of the plan, with its hash (item 2026-12-18-001), never unattended. */
-  what: "spec" | "audit" | "plan";
-  /** The `fileHash` of `plan.md` a plan approval approved: a changed plan reads as not approved. */
+  what: "spec" | "audit" | "plan" | "contracts";
+  /** What a plan's or the contracts' approval approved, hashed: once changed, it reads as not approved. */
   hash?: string;
   at: string;
   /** Absent in records written before 0.1.2, which read as the user's. */
@@ -1159,6 +1200,8 @@ export interface Evidence {
   verifications?: Verification[];
   /** The document's review before the code (ADR 0019); absent until `crew spec-review` first writes it. */
   specReview?: SpecReviewRecord;
+  /** The latest break run of each contract (ADR 0039); absent until the first. */
+  contracts?: ContractRun[];
   /**
    * The answers the verdict rests on whose role record has no runtime witness (finding 243): a lead
    * as `<lead> (<spec|delivery>)`, and `judge`. Written with the verdict; absent when there are none.

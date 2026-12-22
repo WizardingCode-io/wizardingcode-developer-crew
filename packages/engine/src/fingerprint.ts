@@ -230,8 +230,8 @@ export function untrackedPaths(root: string): string[] | null {
   return out === null ? null : out.split("\0").filter(Boolean);
 }
 
-/** A unified diff's hunk header; its first group is the hunk's first line in the new file (the review's cut and the scans' reading). */
-export const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+/** A unified diff's hunk header; its groups are the hunk's first line in the new file and its number of lines when not one (the review's cut and the scans' reading). */
+export const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
 /** Paths that differ from a base commit, committed since or not, plus untracked files. Null when git could not run. */
 export function gitChangedSince(root: string, base: string): string[] | null {
@@ -239,6 +239,33 @@ export function gitChangedSince(root: string, base: string): string[] | null {
   const untracked = untrackedPaths(root);
   if (diff === null || untracked === null) return null;
   return [...new Set([...diff.split("\0").filter(Boolean), ...untracked])].sort();
+}
+
+/** The lines of a file that differ from the base (from HEAD without one); null for every line: a new file, or no git. */
+export function gitChangedLines(
+  root: string,
+  path: string,
+  base: string | null,
+): Set<number> | null {
+  const from = base ?? "HEAD";
+  if (gitShowFile(root, from, path) === null) return null;
+  const diff = gitTryNoting(root, [
+    "--literal-pathspecs",
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    from,
+    "--",
+    path,
+  ]);
+  if (diff === null) return null;
+  const lines = new Set<number>();
+  for (const raw of diff.split("\n")) {
+    const hunk = HUNK_HEADER.exec(raw);
+    if (hunk) for (let i = 0; i < Number(hunk[2] ?? 1); i++) lines.add(Number(hunk[1]) + i);
+  }
+  return lines;
 }
 
 /** A new file as a patch, the way `git diff` shows an addition, so untracked files join the diff of the tracked ones. */

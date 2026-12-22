@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { approveLine, contractsPending } from "./contracts.ts";
 import { proposedByPack } from "./detect/index.ts";
 import { changedWatchedPaths, takeGitFailure } from "./fingerprint.ts";
 import { nowIso } from "./fs.ts";
@@ -119,7 +120,7 @@ function article(kind: string): string {
   return /^[aeiou]/.test(kind) ? "an" : "a";
 }
 
-const TEST_PATTERNS = ["**/*test*", "**/*spec*", "tests/**", "test/**", "**/__tests__/**"];
+export const TEST_PATTERNS = ["**/*test*", "**/*spec*", "tests/**", "test/**", "**/__tests__/**"];
 
 /** The profile's test command a `crew tdd` step runs when none follows `--`, with the pack it came from while it is still proposed (SP6 Task 2 AC-3, round 3): such a command is never run unseen, here as at the gate run. */
 export function defaultTestCommand(
@@ -159,6 +160,8 @@ function criterionRefusal(
   // records stay as they are, and a new one would prove a text that is no longer the spec's.
   if (criterion.supersededBy)
     return `${criterionId} is superseded by ${criterion.supersededBy.id}: record the proof on ${criterion.supersededBy.id}`;
+  if (step === "red" && criterion.terms && contractsPending(work))
+    return `${criterionId} holds a contract the person has not approved: show it, then run ${approveLine(work.id)}`;
   if (step === "observed" && !reason?.trim())
     return "an observed run needs --reason: why no red run can exist";
   return null;

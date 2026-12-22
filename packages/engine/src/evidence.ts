@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { type Origin, type OriginItem, rolesAndTasks } from "./analysis.ts";
+import { contractLines, contractsUnproven } from "./contracts.ts";
 import { designScoreLines, type ScoreRecord } from "./design.ts";
 import { NO_E2E_REASON, NO_ENVIRONMENT_REASON } from "./e2e.ts";
 import { UNAVAILABLE } from "./fingerprint.ts";
@@ -421,6 +422,11 @@ export function computeVerdict(input: VerdictInput): {
         `test-first record missing for ${criterion.id}${current.id !== criterion.id ? ` (superseded by ${current.id})` : ""}`,
       );
   }
+  unproven.push(
+    ...contractsUnproven(work, evidence, currentFingerprint, (id) =>
+      isSkipped(work, `tdd:${id}`, policy),
+    ),
+  );
   return { verdict: unproven.length === 0 ? "proven" : "unproven", unproven };
 }
 
@@ -792,6 +798,8 @@ export function renderReport(
       `| ${c.id} | ${c.kind} | ${c.text.replace(/\|/g, "\\|")}${c.contract ? ` [contract ${c.contract.message}:${c.contract.index}]` : ""} | ${tddSummary(work, evidence, c.id, c.kind, policy)} |`,
     );
   }
+  const contracts = contractLines(work, evidence);
+  if (contracts.length) lines.push("", ...contracts);
   lines.push(
     "",
     "## Gates",

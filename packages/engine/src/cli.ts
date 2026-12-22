@@ -55,6 +55,8 @@ import {
 import { loadConfig, saveConfig, setConfigValue } from "./config.ts";
 import { confinement, confinementOrRefusal, journeyHome } from "./confine.ts";
 import { continuationsView, isEngineEntry } from "./continuations.ts";
+import { BREAK_BOUND_MS, breakContract } from "./contract-break.ts";
+import { approveLine, contractsHash, contractsOf, inputTag, readTerms } from "./contracts.ts";
 import {
   appendDecision,
   type DecisionEntry,
@@ -511,6 +513,7 @@ import {
 import { recordSourcesCommand, sourcesCommand } from "./team-sources.ts";
 import type {
   ChecklistRecord,
+  ContractRun,
   Criterion,
   Decision,
   Environment,
@@ -669,6 +672,8 @@ export interface CliIo {
   cwd: string;
   /** The sandbox's launcher, for a test that needs it missing; macOS's own when absent. */
   sandboxExec?: string;
+  /** The bound of a `crew contract break` run, for a test of it; the engine's own when absent. */
+  contractBoundMs?: number;
 }
 
 // The flags each command knows, besides the global --json. A flag outside the list is refused, so
@@ -715,7 +720,19 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
     "sector",
   ],
   audit: ["only"],
-  criteria: ["kind", "contract", "by", "screen", "no-baseline"],
+  criteria: [
+    "kind",
+    "contract",
+    "by",
+    "screen",
+    "no-baseline",
+    "requires",
+    "ensures",
+    "never",
+    "check",
+    "reason",
+  ],
+  contract: ["scope", "reason"],
   decision: ["default", "supersedes"],
   debate: ["reason", "tokens", "block", "ruling"],
   decide: ["mode", "validator", "reason"],
@@ -3788,6 +3805,96 @@ async function baselineAtCreation(
   return lines.join("");
 }
 
+/** `crew contract <id> break [AC-n]` and `crew contract <id> explain AC-n M-k` (ADR 0039). */
+async function contractCommand(
+  env: Env,
+  parsed: Parsed,
+  args: string[],
+  boundMs: number,
+): Promise<Outcome> {
+  const usage =
+    'usage: crew contract <id> break [AC-n] [--scope <path>[:<from>-<to>],...] | crew contract <id> explain AC-n M-k --reason "<why the change alters no behaviour>"';
+  const [id, action, criterionId, change] = args;
+  const opened = openForChange(env, id);
+  if (isOutcome(opened)) return opened;
+  const { work } = opened;
+  const held = contractsOf(work);
+  const named = held.filter((c) => criterionId === undefined || c.id === criterionId);
+  if (action !== "break" && action !== "explain") return refuse(usage);
+  if (!named.length)
+    return refuse(
+      criterionId
+        ? `${criterionId} holds no contract in force on ${work.id}`
+        : `no contract on ${work.id}`,
+    );
+  if (action === "explain") {
+    const reason = typeof parsed.flags.reason === "string" ? parsed.flags.reason.trim() : "";
+    if (!criterionId || !change || !reason) return refuse(usage);
+    let refused: string | null = null;
+    const saved = updateEvidence(env.paths, work.id, (fresh) => {
+      const run = fresh.contracts?.find((r) => r.criterion === criterionId);
+      const found = run?.changes.find((c) => c.id === change);
+      if (found?.outcome !== "survived")
+        refused = `${change} is no survivor of ${criterionId}'s break run`;
+      else found.reason = reason;
+    });
+    if ("refused" in saved) return refuse(saved.refused);
+    if (refused) return refuse(refused);
+    return ok(
+      `${criterionId} ${change}: ${reason} (in the report; the test-quality reviewer reads it)`,
+    );
+  }
+  const scope = typeof parsed.flags.scope === "string" ? commaList(parsed.flags.scope) : [];
+  if (scope.length && !criterionId) return refuse("--scope goes with one criterion");
+  const lines: string[] = [];
+  const runs: ContractRun[] = [];
+  for (const criterion of named) {
+    const { evidence } = loadEvidence(env.paths, work.id);
+    const earlier = evidence.contracts?.find((r) => r.criterion === criterion.id);
+    const run = await withRunning(
+      env.paths,
+      work.id,
+      env.session,
+      `crew contract ${work.id} break ${criterion.id}`,
+      () =>
+        breakContract({
+          paths: env.paths,
+          work,
+          evidence,
+          profile: env.profile,
+          criterion,
+          // With none named, each contract keeps the scope of its last run.
+          scope: criterionId ? scope : (earlier?.scope ?? []),
+          boundMs,
+        }),
+    );
+    if ("refused" in run) {
+      if (criterionId) return refuse(run.refused);
+      lines.push(`${criterion.id}: not run: ${run.refused}`);
+      continue;
+    }
+    const saved = updateEvidence(env.paths, work.id, (fresh) => {
+      fresh.contracts = [
+        ...(fresh.contracts ?? []).filter((r) => r.criterion !== criterion.id),
+        run,
+      ];
+    });
+    if ("refused" in saved) return refuse(saved.refused);
+    runs.push(run);
+    const caught = run.changes.filter((c) => c.outcome === "caught").length;
+    lines.push(
+      run.status === "not-run"
+        ? `${criterion.id}: not run: ${run.reason}`
+        : `${criterion.id}: ${caught} of ${run.changes.length} changes caught`,
+      ...run.changes.map(
+        (c) =>
+          `  ${c.id} ${c.outcome} ${c.file}:${c.line} ${c.before} -> ${c.after}${c.counterexample ? ` (counterexample: ${c.counterexample})` : ""}${c.reason ? ` (${c.reason})` : ""}`,
+      ),
+    );
+  }
+  return ok(lines.join("\n"), { runs });
+}
+
 /** A test-first record: the run outside any lock, the record applied under it (finding 81; its own function, finding 82). */
 async function tddCommand(
   env: Env,
@@ -4685,6 +4792,7 @@ function statusView(env: Env, active: Opened): Outcome {
       text: c.text,
       tdd: tddSummary(work, result.evidence, c.id, c.kind, env.policy),
       ...(c.contract ? { contract: c.contract } : {}),
+      ...(c.terms ? { terms: c.terms } : {}),
     })),
     runs: result.evidence.runs.map((r) => ({
       gate: r.gate,
@@ -6781,14 +6889,25 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
         if ("refused" in read) return refuse(read.refused);
         screens = read;
       }
-      const criterion = addCriterion(opened.work, text, kind, contract, screens);
+      const terms = readTerms(parsed.flags, kind);
+      if (terms && "refused" in terms) return refuse(terms.refused);
+      const criterion = addCriterion(
+        opened.work,
+        text,
+        kind,
+        contract,
+        screens,
+        terms ?? undefined,
+      );
       saveWork(env.paths, opened.work);
       const baseline = await baselineAtCreation(env, parsed, opened.work, [criterion]);
       return ok(
-        `${criterion.id} (${kind}): ${criterion.text}${screens ? ` · screens: ${screensText(screens)}` : ""}${baseline}`,
+        `${criterion.id} (${kind}): ${criterion.text}${screens ? ` · screens: ${screensText(screens)}` : ""}${terms ? `\n  its contract waits for the person: ${approveLine(opened.work.id)}\n  its test names an input that fails on a line of its own: ${inputTag(opened.work.id, criterion.id)} <the input>` : ""}${baseline}`,
         { criterion },
       );
     }
+    case "contract":
+      return contractCommand(env, parsed, args, io.contractBoundMs ?? BREAK_BOUND_MS);
     case "objection": {
       const opened = openForChange(env, args[0]);
       if (isOutcome(opened)) return opened;
@@ -7147,10 +7266,35 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
     case "approve": {
       const opened = openForChange(env, args[0]);
       if (isOutcome(opened)) return opened;
-      if (args[1] !== "spec" && args[1] !== "audit" && args[1] !== "plan")
+      if (
+        args[1] !== "spec" &&
+        args[1] !== "audit" &&
+        args[1] !== "plan" &&
+        args[1] !== "contracts"
+      )
         return refuse(
-          "usage: crew approve <id> spec [--mode <mode> [--validator complete-gap-round]] | crew approve <id> plan | crew approve <id> audit",
+          "usage: crew approve <id> spec [--mode <mode> [--validator complete-gap-round]] | crew approve <id> plan | crew approve <id> contracts | crew approve <id> audit",
         );
+      if (args[1] === "contracts") {
+        if (parsed.flags.mode !== undefined || parsed.flags.validator !== undefined)
+          return refuse(
+            `contracts are approved by a person: run crew await ${opened.work.id} user and end the turn`,
+          );
+        const held = contractsOf(opened.work);
+        if (!held.length && !opened.work.approvals.some((a) => a.what === "contracts"))
+          return refuse(
+            `no contract to approve on ${opened.work.id} (crew criteria ${opened.work.id} add "<text>" --ensures "<what holds after>")`,
+          );
+        const person = decisionFlag(parsed, env.policy);
+        if (isOutcome(person)) return person;
+        approve(opened.work, "contracts", person, contractsHash(opened.work));
+        const text = `contracts approved: ${held.map((c) => c.id).join(", ") || "none left"}`;
+        decide(env, opened.work.id, { kind: "approval", text, by: whoDecides(person) });
+        saveWork(env.paths, opened.work);
+        return ok(`${text}, for ${opened.work.id} ${decisionText(env.policy, person)}`, {
+          approvals: opened.work.approvals,
+        });
+      }
       if (args[1] === "plan") {
         // The plan's approval is a person's alone, its own record with the plan's hash (item
         // 2026-12-18-001, D-4): no mode and no rule records it as anyone else's.
@@ -9435,6 +9579,7 @@ const HELP = `crew ${VERSION}
   classify <id> --answers <json>        record typed answers and compute the route
   analyse <id> --paths <file,file>      an issue's origin from git and the records, written to analysis/origin.json (before Understand)
   criteria <id> add "<text>" [--kind preserve|observed] [--no-baseline] [--contract <mid>:<n>]   a criterion, bound to a contract of a reply in the item's mail when given
+      [--requires "<x>"] [--ensures "<y>"] [--never "<z>"] [--check generated|examples --reason "<why>"]   the criterion's contract, which the person approves before its red
   criteria <id> remove <AC-n>           take out a criterion no test-first record or skip names
   criteria <id> page <page> </path>     where a declared page is served: the engine's own capture opens it on a project with no e2e command (kept in the item and in the capture, so it holds no secret)
   criteria <id> supersede <AC-n> --by <AC-m>   AC-m's text replaces AC-n's: the report shows both, the verdict reads AC-m, AC-n's records stay (a kind at least as strict; no objection left on AC-n)
@@ -9458,6 +9603,9 @@ const HELP = `crew ${VERSION}
       --mode auto|bypassPermissions|dontAsk   no person watching: recorded as the agent's decision
   approve <id> audit                    a person signs an audit's report (asks the user; never with --mode or --validator)
   approve <id> plan                     a person approves plan.md, its hash recorded: a changed plan reads as not approved (asks the user; never with --mode or --validator)
+  approve <id> contracts                a person approves the contracts as they stand: one added, changed or taken out waits for a new approval (asks the user; never with --mode or --validator)
+  contract <id> break [AC-n] [--scope <path>[:<from>-<to>],...]   break the changed code in a copy, one spot at a time, and record whether the contract's test notices
+  contract <id> explain AC-n M-k --reason "<why>"   why a change the test did not notice alters no behaviour; the report shows it
   persistent <id> on --until <time> [--max-tokens N]   the Persistent mode: the owner session works on until the item is proven and committed, or a bound ends it (<time>: an ISO instant with a zone, or 8h, 2d; asks the user)
   persistent <id> off                   end the mode (asks the user)
   persistent <id> bounds [--until <time>] [--max-tokens N]   change the mode's bounds (asks the user)

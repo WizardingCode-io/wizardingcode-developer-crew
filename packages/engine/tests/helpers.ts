@@ -578,6 +578,7 @@ export function registerFiled(
 export function cliIo(
   cwd: string,
   env: NodeJS.ProcessEnv,
+  extra: Partial<CliIo> = {},
 ): (...argv: string[]) => Promise<{ code: number; out: string; err: string }> {
   const out: string[] = [];
   const err: string[] = [];
@@ -587,6 +588,7 @@ export function cliIo(
     stdin: async () => "",
     env,
     cwd,
+    ...extra,
   };
   return async (...argv: string[]) => {
     out.length = 0;

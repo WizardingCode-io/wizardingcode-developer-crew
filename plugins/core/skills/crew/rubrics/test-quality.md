@@ -26,6 +26,8 @@ The item's diff (`review/diff.patch`), the files it touches (`review/files.txt`)
 
 Questions 9 to 15 are answered only when the diff touches their subject, by the trigger each names.
 
+Contracts, for every item that has one: the item has a `## Contracts` section in `report.md`: read the scope (does it hold the lines the contract is about?) and each reason given for a survivor (is it true that no input shows the change?); a false reason or a scope that leaves the contract's code out is a defect. What that section shows as caught is proven and is not tried again.
+
 ## Three more questions, advisory
 
 The three below are answered on every diff with tests, and a finding of any of them is advisory, never a defect.

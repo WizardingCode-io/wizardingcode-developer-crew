@@ -31,6 +31,19 @@ It is proven with `crew tdd observed <id> AC-n --reason "<why no red run can exi
 
 A criterion whose text a later revision made false is never removed once it has a record (evidence stays): `crew criteria supersede AC-n --by AC-m` records that AC-m's text replaces AC-n's. The report shows both, with what AC-n proved on its own; the verdict reads AC-m's proof for AC-n; AC-m must prove at least as much (a behaviour by a behaviour, a preservation by a preservation or a behaviour, an observation by any), and an objection still bound to AC-n is resolved against AC-m first.
 
+## A contract, where one example is not enough
+
+A criterion whose inputs vary, or that names something that must never happen, can carry a contract (ADR 0039). It is optional; a small fix takes none.
+
+```
+crew criteria <id> add "Units get a volume discount." --requires "a whole quantity of 1 or more" --ensures "10% off the total from 5 units" --never "a total below zero"
+```
+
+- A contract needs `--ensures` or `--never`, on a `behavior` criterion. Each term is one the person can refuse, in their words, with no name from the code.
+- Show the contracts to the person in one message. On their yes run `crew approve <id> contracts`; the red is refused before it. A contract added, replaced or taken out afterwards waits for a new yes. With nobody present there is no such yes: write plain criteria.
+- The test tries many inputs from a fixed seed and prints the line `crew criteria add` gives it (`2026-12-22-001 AC-2 counterexample: <the input>`) when one fails. Where only a few cases exist, `--check examples --reason "<why>"`, each named the same way. The line stands on its own, and a case that throws is caught and named too: a failure with no such line is no catch. What a type can make impossible is a type first; what only a person can see is an `observed` criterion.
+- `--contract <mid>:<n>` is another thing: a contract of a reply in the item's mail.
+
 ## Standard route: a short spec
 
 Write `.crew/work/<id>/spec.md` and add each criterion with `crew criteria`:

@@ -908,18 +908,19 @@ function auditApproval(
 ): Decision | null {
   const [verb, , what] = parsed.positional;
   if (verb !== "approve" || what === undefined) return null;
-  if (what !== "audit" && what !== "plan" && !UNREADABLE_VERB.test(what)) return null;
-  // A plan's approval is a person's alone, as an audit's signature (item 2026-12-18-001, D-4).
-  const thing = what === "plan" ? "a plan is approved" : "an audit's report is signed";
+  const approved = what === "plan" ? "a plan is" : what === "contracts" ? "contracts are" : null;
+  if (what !== "audit" && !approved && !UNREADABLE_VERB.test(what)) return null;
+  // A plan's approval is a person's alone, as an audit's signature (item 2026-12-18-001, D-4), and
+  // so is the contracts' (ADR 0039).
+  const thing = approved ? `${approved} approved` : "an audit's report is signed";
   return personOnly(parsed, permissionMode, headless, policy, {
     unwatched: (where) =>
       `Crew: ${thing} by a person and no person is watching this session (${where}): run crew await <id> user and end the turn`,
     withMode: (mode) =>
       `Crew: a person is present (${mode} mode); run the command without --mode so they are asked`,
-    ask:
-      what === "plan"
-        ? "Crew: a plan is approved by a person: this command records their approval"
-        : "Crew: an audit's report is signed by a person: this command records their signature",
+    ask: approved
+      ? `Crew: ${thing} by a person: this command records their approval`
+      : "Crew: an audit's report is signed by a person: this command records their signature",
   });
 }
 
