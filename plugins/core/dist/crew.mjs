@@ -1246,7 +1246,7 @@ function frontMatterProblems(text) {
 }
 
 // packages/engine/src/version.ts
-var VERSION = "1.0.6";
+var VERSION = "1.0.7";
 function compareVersions(a, b) {
   const x = a.split(".").map(Number);
   const y = b.split(".").map(Number);
