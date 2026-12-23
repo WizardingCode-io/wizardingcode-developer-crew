@@ -1,8 +1,8 @@
 {
   "name": "wizardingcode-pack-rust",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "kind": "stack",
-  "core": ">=1.0.7",
+  "core": ">=1.0.8",
   "verifiedAgainst": {
     "rust": "1.100.x",
     "laravel-rust": "0.3.x",
