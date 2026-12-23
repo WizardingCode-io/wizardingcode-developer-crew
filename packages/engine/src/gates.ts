@@ -1321,6 +1321,7 @@ export async function runGates(
   const reviewInputs = judgement.length
     ? writeReviewInputs(paths, work, reviewPaths(allChanged, changed), stamp, {
         signals: reviewSignals(paths.root, profile, work.baseCommit, changed),
+        judged: evidence.judgement,
       })
     : null;
   const currentFingerprint = computeFingerprint(

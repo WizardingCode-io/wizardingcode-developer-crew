@@ -1090,6 +1090,24 @@ test("2026-12-18-001 AC-23: the owner's Stops of a changed unproven tree all blo
   expect(onStop(n).decision).toBeUndefined();
 });
 
+test("2026-12-22-003 AC-1: the Persistent mode's hold names the reviews' step, not a run of every gate", async () => {
+  const o = await ownerFixture();
+  write(o.root, "src/App.vue", "<template/>");
+  const w = o.mine();
+  await runGates(o.ctx.paths, w, o.ctx.profile, o.ctx.policy);
+  saveWork(o.ctx.paths, w);
+  expect(o.stop().reason).toContain(`Run crew gate run ${o.id} and fix what fails`);
+  write(
+    o.root,
+    `.crew/work/${o.id}/review/ui-ux.findings.md`,
+    "## Findings\n- F-1 · defect · src/App.vue:1 · empty\n",
+  );
+  const held = o.stop().reason;
+  expect(held).toContain("Persistent mode holds");
+  expect(held).toContain("Reviews now: fix what ui-ux found");
+  expect(held).not.toContain("and fix what fails");
+});
+
 test("2026-12-18-001 AC-23: the typed-command message, an unread blocker and a role out under auto each hold the owner past the cap; a role wait with nothing out is cleared with its pause and the rule's hold follows", async () => {
   const o = await ownerFixture();
   write(o.root, "src/a.ts", "changed");

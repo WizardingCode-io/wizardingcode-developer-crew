@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { HUNK_HEADER, reviewPatch } from "./fingerprint.ts";
-import { isRegularFile, nowIso, readJson, sha256, writeText } from "./fs.ts";
-import { type CrewPaths, workDir } from "./paths.ts";
+import { isRegularFile, nowIso, readJson, readTextQuietly, sha256, writeText } from "./fs.ts";
+import { CLARIFICATIONS_HEADING, type CrewPaths, workDir } from "./paths.ts";
 import { isDependencyInput, isPhraseInput, type ReviewSignals } from "./review-signals.ts";
 import { plannedSeats, TEAMS, type TeamDef, taskSeats } from "./team.ts";
 import type {
@@ -122,6 +122,68 @@ export interface ReviewInputs {
   /** The code-quality reviewer's inputs (2026-10-29-001, P-6): the dependencies the change adds, the fallback phrases of its added lines. */
   dependencies?: ReviewSignals["dependencies"];
   phrases?: ReviewSignals["phrases"];
+  /** What each gate's last review of earlier code found (ADR 0041). */
+  earlier?: ReviewOutcomes;
+  /** A review of this item found a defect once, so the reviews go in turns. */
+  defectFound?: boolean;
+}
+
+/** What a gate's last review found; `unread` when its answer cannot be read, absent when it has none. */
+export type ReviewOutcome = "defect" | "clean" | "unread";
+export type ReviewOutcomes = Partial<Record<JudgementGateName, ReviewOutcome>>;
+
+/** What one line of a findings section says; null for prose, which says nothing. */
+function lineOutcome(line: string): ReviewOutcome | null {
+  const severity = /·\W*(defect|advisory)\b/i.exec(line)?.[1]?.toLowerCase();
+  if (severity) return severity === "defect" ? "defect" : "clean";
+  if (/^\s*(?:[-*]\s+)?\(?none(?: found)?\)?\s*\.?\s*$/i.test(line)) return "clean";
+  return /^(?:[-*]|\d+[.)])\s/.test(line) ? "unread" : null;
+}
+
+/** The worst of several: a defect anywhere, then anything unread, then clean; null of none. */
+function worst(outcomes: readonly (ReviewOutcome | null)[]): ReviewOutcome | null {
+  return (["defect", "unread", "clean"] as const).find((o) => outcomes.includes(o)) ?? null;
+}
+
+/**
+ * What a findings file says. A resumed reviewer's answer is joined under "Clarifications", indented
+ * (`joinEarlierFile`): the last one that can be read stands, but a defect named anywhere stays one,
+ * since the same code read again proves no fix. A list item in a form not known is unread, never clean.
+ */
+function outcomeOf(text: string): ReviewOutcome {
+  const [first = "", ...later] = text.split(`\n${CLARIFICATIONS_HEADING}`);
+  const answers = [first, later.join("\n").replace(/^(?:- | {2})/gm, "")];
+  let outcome: ReviewOutcome = "unread";
+  for (const section of answers.flatMap((answer) => answer.split(/^## /m))) {
+    const [title, ...lines] = section.split(/\r?\n/);
+    const said = lines.map(lineOutcome);
+    if (title?.trim() === "Findings") outcome = worst(said) ?? "unread";
+    else if (title?.trim() === "Not answerable" && lines.some((l) => /^[-*]\s+all\b/i.test(l)))
+      outcome = "unread";
+    else if (title?.trim() === "" && said.includes("defect")) outcome = "defect";
+    if (outcome === "defect") return outcome;
+  }
+  return outcome;
+}
+
+/**
+ * What the reviews filed in a folder found, gate by gate; a gate with several readings has a
+ * defect when one of them has.
+ */
+export function filedOutcomes(dir: string): ReviewOutcomes {
+  const outcomes: ReviewOutcomes = {};
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return outcomes;
+  }
+  for (const name of names.filter((n) => n.endsWith(".findings.md"))) {
+    const gate = name.split(".")[0];
+    const found = outcomeOf(readTextQuietly(join(dir, name)) ?? "");
+    if (isJudgementGateName(gate)) outcomes[gate] = worst([found, outcomes[gate] ?? null]) ?? found;
+  }
+  return outcomes;
 }
 
 const CAPTURE = /^(?<base>[a-z0-9-]+)(?:@(?<width>\d+))?(?<dark>-dark)?\.(?:png|jpe?g)$/i;
@@ -259,6 +321,8 @@ export function readReviewInputs(paths: CrewPaths, id: string, task?: string): R
     ...(Array.isArray(raw.phrases)
       ? { phrases: (raw.phrases as unknown[]).filter(isPhraseInput) }
       : {}),
+    ...(isRecord(raw.earlier) ? { earlier: raw.earlier as ReviewOutcomes } : {}),
+    ...(raw.defectFound === true ? { defectFound: true } : {}),
   };
 }
 
@@ -278,14 +342,26 @@ export function writeReviewInputs(
   work: WorkItem,
   changed: readonly string[],
   fingerprint: string,
-  /** A todo's review folder, and the code-quality reviewer's inputs when the gate run gives them (2026-10-29-001, P-6). */
-  options: { task?: string; signals?: ReviewSignals } = {},
+  /** A todo's review folder, and the code-quality reviewer's inputs when the gate run gives them (2026-10-29-001, P-6); `judged`, the rulings on record. */
+  options: { task?: string; signals?: ReviewSignals; judged?: readonly JudgementRecord[] } = {},
 ): { dir: string; note: string | null; setAside: string[] } {
   const { task, signals } = options;
   const dir = reviewDir(paths, work.id, task);
   const previous = readReviewInputs(paths, work.id, task);
   // What this call removes, by name: the caller says it (finding 261).
   const setAside: string[] = [];
+  // Read before the files of the earlier code go: who found nothing waits for the final code.
+  const filed = filedOutcomes(dir);
+  let defectFound = previous?.defectFound || Object.values(filed).includes("defect");
+  // The judge's recorded ruling on that code wins, since a defect the judge lowered is none.
+  for (const { gate, verdict, fingerprint: code } of options.judged ?? [])
+    if (code === previous?.fingerprint && verdict !== "not-run")
+      filed[gate] = verdict === "proven" ? "clean" : "defect";
+  defectFound ||= Object.values(filed).includes("defect");
+  const earlier =
+    previous && previous.fingerprint !== fingerprint
+      ? { ...previous.earlier, ...filed }
+      : previous?.earlier;
   if (previous && previous.fingerprint !== fingerprint) {
     let names: string[] = [];
     try {
@@ -311,6 +387,8 @@ export function writeReviewInputs(
         fingerprint,
         at: nowIso(),
         captures: listCaptures(paths, work.id, task),
+        ...(earlier && Object.keys(earlier).length ? { earlier } : {}),
+        ...(defectFound ? { defectFound } : {}),
       },
       null,
       2,

@@ -10460,6 +10460,53 @@ function keepRound(paths, id, round, gates, rulingFile, task) {
   if (existsSync10(rulingFile))
     copyFileSync2(rulingFile, join24(dir, `ruling.round${round}.json`));
 }
+function lineOutcome(line) {
+  const severity = /·\W*(defect|advisory)\b/i.exec(line)?.[1]?.toLowerCase();
+  if (severity)
+    return severity === "defect" ? "defect" : "clean";
+  if (/^\s*(?:[-*]\s+)?\(?none(?: found)?\)?\s*\.?\s*$/i.test(line))
+    return "clean";
+  return /^(?:[-*]|\d+[.)])\s/.test(line) ? "unread" : null;
+}
+function worst(outcomes) {
+  return ["defect", "unread", "clean"].find((o) => outcomes.includes(o)) ?? null;
+}
+function outcomeOf(text) {
+  const [first = "", ...later] = text.split(`
+${CLARIFICATIONS_HEADING}`);
+  const answers = [first, later.join(`
+`).replace(/^(?:- | {2})/gm, "")];
+  let outcome = "unread";
+  for (const section of answers.flatMap((answer) => answer.split(/^## /m))) {
+    const [title, ...lines] = section.split(/\r?\n/);
+    const said = lines.map(lineOutcome);
+    if (title?.trim() === "Findings")
+      outcome = worst(said) ?? "unread";
+    else if (title?.trim() === "Not answerable" && lines.some((l) => /^[-*]\s+all\b/i.test(l)))
+      outcome = "unread";
+    else if (title?.trim() === "" && said.includes("defect"))
+      outcome = "defect";
+    if (outcome === "defect")
+      return outcome;
+  }
+  return outcome;
+}
+function filedOutcomes(dir) {
+  const outcomes = {};
+  let names = [];
+  try {
+    names = readdirSync9(dir);
+  } catch {
+    return outcomes;
+  }
+  for (const name of names.filter((n) => n.endsWith(".findings.md"))) {
+    const gate = name.split(".")[0];
+    const found = outcomeOf(readTextQuietly(join24(dir, name)) ?? "");
+    if (isJudgementGateName(gate))
+      outcomes[gate] = worst([found, outcomes[gate] ?? null]) ?? found;
+  }
+  return outcomes;
+}
 var CAPTURE = /^(?<base>[a-z0-9-]+)(?:@(?<width>\d+))?(?<dark>-dark)?\.(?:png|jpe?g)$/i;
 function pageAndState(base, meta) {
   if (meta && typeof meta.page === "string" && typeof meta.state === "string") {
@@ -10551,7 +10598,9 @@ function readReviewInputs(paths, id, task) {
     at: raw.at,
     captures,
     ...Array.isArray(raw.dependencies) ? { dependencies: raw.dependencies.filter(isDependencyInput) } : {},
-    ...Array.isArray(raw.phrases) ? { phrases: raw.phrases.filter(isPhraseInput) } : {}
+    ...Array.isArray(raw.phrases) ? { phrases: raw.phrases.filter(isPhraseInput) } : {},
+    ...isRecord2(raw.earlier) ? { earlier: raw.earlier } : {},
+    ...raw.defectFound === true ? { defectFound: true } : {}
   };
 }
 function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
@@ -10559,6 +10608,13 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
   const dir = reviewDir(paths, work.id, task);
   const previous = readReviewInputs(paths, work.id, task);
   const setAside = [];
+  const filed = filedOutcomes(dir);
+  let defectFound = previous?.defectFound || Object.values(filed).includes("defect");
+  for (const { gate, verdict, fingerprint: code } of options.judged ?? [])
+    if (code === previous?.fingerprint && verdict !== "not-run")
+      filed[gate] = verdict === "proven" ? "clean" : "defect";
+  defectFound ||= Object.values(filed).includes("defect");
+  const earlier = previous && previous.fingerprint !== fingerprint ? { ...previous.earlier, ...filed } : previous?.earlier;
   if (previous && previous.fingerprint !== fingerprint) {
     let names = [];
     try {
@@ -10582,7 +10638,9 @@ function writeReviewInputs(paths, work, changed, fingerprint, options = {}) {
     ...signals ? { dependencies: signals.dependencies, phrases: signals.phrases } : {},
     fingerprint,
     at: nowIso(),
-    captures: listCaptures(paths, work.id, task)
+    captures: listCaptures(paths, work.id, task),
+    ...earlier && Object.keys(earlier).length ? { earlier } : {},
+    ...defectFound ? { defectFound } : {}
   }, null, 2)}
 `);
   return { dir, note: cut.note, setAside: setAside.sort() };
@@ -20281,7 +20339,8 @@ async function runGates(paths, work, profile, policy, options = {}) {
     options: options.capture
   })).lines : [];
   const reviewInputs = judgement.length ? writeReviewInputs(paths, work, reviewPaths(allChanged, changed), stamp, {
-    signals: reviewSignals(paths.root, profile, work.baseCommit, changed)
+    signals: reviewSignals(paths.root, profile, work.baseCommit, changed),
+    judged: evidence.judgement
   }) : null;
   const currentFingerprint = computeFingerprint(paths.root, profile, base, MAX_WATCHED_FILES, fingerprintMethod(fingerprintBefore));
   const ledger = loadLedger(paths, work.id).ledger;
@@ -29855,6 +29914,84 @@ function onSessionStart(ctx, payload = {}) {
   };
 }
 
+// packages/engine/src/review-turn.ts
+function testsLeft(work, evidence, expected, code, policy) {
+  return expected.some((line) => line.gate === "test" && !lineSkip(work, line, policy) && !evidence.runs.some((run) => runMatches(run, line) && run.fingerprint === code));
+}
+function reviewTurn(...of) {
+  return readTurn(...of)?.turn ?? null;
+}
+function readTurn(paths, work, evidence, planned, expected, code, policy) {
+  const inputs = readReviewInputs(paths, work.id);
+  if (!inputs || !planned.length)
+    return null;
+  const filed = filedOutcomes(reviewDir(paths, work.id));
+  const against = (evidence.judgement ?? []).some((ruling) => ruling.verdict === "not-proven" && ruling.fingerprint === inputs.fingerprint);
+  if (!inputs.defectFound && !against && !Object.values(filed).includes("defect"))
+    return null;
+  if (inputs.fingerprint !== code)
+    return { turn: { step: "cut", gates: [], waiting: [] }, noneOpen: false };
+  const open = [];
+  const unseen = [];
+  const unruled = [];
+  for (const { gate, status } of judgementRows(work, evidence, planned, code, policy)) {
+    if (status === "proven" || status === "skipped" || status === "not-run")
+      continue;
+    if (status === "not-proven" || filed[gate] === "defect")
+      open.push(gate);
+    else if (filed[gate] === "clean")
+      unruled.push(gate);
+    else
+      unseen.push(gate);
+  }
+  const due = unseen.filter((gate) => inputs.earlier?.[gate] !== "clean" || filed[gate]);
+  const noneOpen = !open.length && due.every((gate) => inputs.earlier?.[gate] === "clean");
+  const step = (name, gates, waiting = []) => ({
+    turn: { step: name, gates, waiting },
+    noneOpen
+  });
+  if (due.length)
+    return step("review", due, unseen.filter((gate) => !due.includes(gate)));
+  if (open.length)
+    return step("fix", open, unseen);
+  if (unseen.length)
+    return step("review", unseen);
+  if (unruled.length)
+    return step("judge", unruled);
+  return testsLeft(work, evidence, expected, code, policy) ? step("tests", []) : null;
+}
+function reviewsNow(...of) {
+  const read = readTurn(...of);
+  if (!read)
+    return null;
+  const { turn, noneOpen } = read;
+  const [, work, evidence, planned, expected, code, policy] = of;
+  const run = `crew gate run ${work.id} --only`;
+  const quick = [
+    ...new Set(expected.map((e) => e.gate).filter((gate) => gate !== "test")),
+    ...planned.some((p) => p.gate === "ui-ux") ? ["ui-ux"] : []
+  ].join(",");
+  const gates = turn.gates.join(", ");
+  const text = () => {
+    switch (turn.step) {
+      case "cut":
+        return `the code changed since the reviews: ${run} ${quick}: the full test gate runs last`;
+      case "fix":
+        return `fix what ${gates} found (a finding you dispute is the judge's to rule), then ${run} ${quick}: the full test gate runs last`;
+      case "judge":
+        return `every reviewer has seen the final code and no defect is open: launch the judge, record its ruling with crew judgement ${work.id} record --ruling .crew/work/${work.id}/review/ruling.json${testsLeft(work, evidence, expected, code, policy) ? `, then ${run} test` : ""}`;
+      case "tests":
+        return `the reviews are done: the full test gate is left: ${run} test`;
+      case "review": {
+        if (turn.waiting.length)
+          return `launch ${gates}; ${turn.waiting.join(", ")} found no defect and ${turn.waiting.length === 1 ? "waits" : "wait"} for the final code`;
+        return noneOpen ? `no defect is open: launch ${gates}, who ${turn.gates.length === 1 ? "has" : "have"} not seen the final code` : `launch ${gates}`;
+      }
+    }
+  };
+  return `Reviews now: ${text()}`;
+}
+
 // packages/engine/src/hooks/stop.ts
 var MAX_STOP_BLOCKS = 3;
 var TYPED_CREW = /(?:^|[^\w!])!\s?(?:(?:node|bun)\s+)?(?:\S*\/)?crew(?:\.mjs)?\s+[a-z]/m;
@@ -29862,7 +29999,9 @@ function asksUserToTypeCrew(message) {
   return message !== undefined && TYPED_CREW.test(message);
 }
 var TYPED_CREW_REASON = "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.";
-function judgementAsk(id, missing) {
+function judgementAsk(id, missing, turn) {
+  if (turn)
+    return ` ${turn}.`;
   return missing.some((m) => m.startsWith("judgement gate")) ? ` A judgement gate is cleared by its roles, not by the gate run: run the planned reviewers and the judge, then crew judgement ${id} record --ruling .crew/work/${id}/review/ruling.json.` : "";
 }
 function scheduledPrompts(crons) {
@@ -30022,11 +30161,12 @@ function onStop(ctx, payload = {}) {
   const current = computeFingerprint(ctx.paths.root, ctx.profile, work);
   const result = assessment();
   const proven = result?.verdict === "proven";
+  const turn = work && result ? reviewsNow(ctx.paths, work, result.evidence, result.judgement, result.expected, result.currentFingerprint, ctx.policy) : null;
   if (owner && work && result) {
     const reason = result.unproven[0] ?? "not proven";
     if (work.awaiting !== null && work.awaiting !== "mail")
       clearWait(reason);
-    const judgement = judgementAsk(work.id, result.unproven);
+    const judgement = judgementAsk(work.id, result.unproven, turn);
     let step = null;
     if (owner.kind === "owner")
       try {
@@ -30054,7 +30194,7 @@ function onStop(ctx, payload = {}) {
         systemMessage: `Crew: the Persistent mode of ${owner.id} ended (needs the person): ${stalledText(round)}, which found: ${round.ruling?.rootCause}. The work is not proven. Missing: ${missing}. Once that is solved and the tree is committed, the person may turn the mode on again.${mailNote()}`
       }, result.unproven[0] ?? "not proven");
     }
-    return ownerHold(`Crew: the Persistent mode holds work ${work.id} until it is proven and committed on ${owner.branch}. Missing: ${result.unproven.join("; ")}. Run crew gate run ${work.id} and fix what fails: a red is traced to its origin, never skipped, and a workaround is refused.${judgement}${step?.ask ?? ""}`);
+    return ownerHold(`Crew: the Persistent mode holds work ${work.id} until it is proven and committed on ${owner.branch}. Missing: ${result.unproven.join("; ")}. ${turn ? "Fix" : `Run crew gate run ${work.id} and fix`} what fails: a red is traced to its origin, never skipped, and a workaround is refused.${judgement}${step?.ask ?? ""}`);
   }
   const itemChange = work?.baseCommit && current !== UNAVAILABLE && isGitRepo(ctx.paths.root) ? changedWatchedPaths(ctx.paths.root, ctx.profile, work).length > 0 : null;
   const changed = work ? itemChange ?? (session.baseline !== null && current !== UNAVAILABLE ? current !== session.baseline : !proven) : !noItemTurnEnds(ctx.paths, ctx.profile, session, current);
@@ -30100,10 +30240,10 @@ function onStop(ctx, payload = {}) {
   const gate = work ? `crew gate run ${work.id}` : 'crew start "<request>"';
   const wait = work ? ` To end the turn with a question for the user, run crew await ${work.id} user first; while the roles answer, crew await ${work.id} role; while a reply is due, crew await ${work.id} mail <message id>.` : "";
   const account = work ? " The message after the wait is the one the user reads last: give the whole account again there (what the report proves, what is not proven and why), never a pointer to an earlier message." : "";
-  const judgement = work ? judgementAsk(work.id, missing) : "";
+  const judgement = work ? judgementAsk(work.id, missing, turn) : "";
   return done({
     decision: "block",
-    reason: `Crew: watched source files changed and the work is not proven. Missing: ${missing.join("; ")}. Run ${gate} and fix what fails: a red is traced to its origin, never skipped.${judgement}${wait}${account}${mailNote()}`
+    reason: `Crew: watched source files changed and the work is not proven. Missing: ${missing.join("; ")}. ${turn ? "Fix" : `Run ${gate} and fix`} what fails: a red is traced to its origin, never skipped.${judgement}${wait}${account}${mailNote()}`
   }, true);
 }
 
@@ -36296,6 +36436,11 @@ function originLine(paths, work) {
   const origin = analysisOrigin(readText(join92(workDir(paths, work.id), "analysis.md")) ?? "");
   return origin ? `  origin (analysis.md): ${origin}; name it in the ending` : null;
 }
+function reviewsLine(env, work, result) {
+  if (result.verdict === "proven")
+    return null;
+  return reviewsNow(env.paths, work, result.evidence, result.judgement, result.expected, result.currentFingerprint, env.policy);
+}
 function gateSummary(work, verdict, unproven, runs, origin = null) {
   const lines = runs.map((r) => `  ${r.gate} (${r.target}${r.stack ? `, ${r.stack}` : ""}): ${r.status} in ${(r.durationMs / 1000).toFixed(1)}s${r.status === "fail" && r.reason ? ` (${r.reason})` : ""}`);
   lines.push(verdict === "proven" ? `Proven: ${work.id}` : `Not proven: ${unproven.join("; ")}`);
@@ -36625,12 +36770,14 @@ function statusView(env, active) {
   if (continuations)
     extra.push(continuations.line);
   extra.unshift(...openQuestions(work).map((q) => `  question ${q.id} open: ${oneLine(q.text)} (${channelsText(q)})`));
+  const reviews = work.abandoned ? null : reviewsLine(env, work, result);
   const text = `${work.id} "${work.title}"
   phase ${work.phase}, ${work.abandoned ? `abandoned (${work.abandoned.reason}), ` : ""}route ${work.route}, kind ${kindOfItem(work)}, ${triageText(work, "status")}${waitingText(work)}
 ${kindOfItem(work) === "audit" ? `  audit: the proof is the signed report
 ` : ""}${extra.length ? `${extra.join(`
 `)}
-` : ""}${gateSummary(work, result.verdict, result.unproven, result.evidence.runs)}`;
+` : ""}${gateSummary(work, result.verdict, result.unproven, result.evidence.runs)}${reviews ? `
+${reviews}` : ""}`;
   const synced = guarded("the mail was not synced", () => syncMail(env.mail, env.paths));
   let inbox = emptyInboxSummary();
   const summarised = guarded("the inbox was not read", () => {
@@ -39028,16 +39175,28 @@ ${outcome.raised === "full" ? `the full route now asks: plan.md in the work fold
       const picked = refreshed.changed.length ? `profile refreshed: ${refreshed.changed.join("; ")}
 ` : "";
       const review = outcome.review ? rel(env.paths, outcome.review) : null;
-      const pending = judgementRows(opened.work, outcome.evidence, outcome.judgement, outcome.evidence.fingerprint ?? "", env.policy).filter((r) => r.status === "planned" || r.status === "stale");
+      const reviews = [
+        env.paths,
+        opened.work,
+        outcome.evidence,
+        outcome.judgement,
+        outcome.planned,
+        outcome.evidence.fingerprint ?? "",
+        env.policy
+      ];
+      const turn = outcome.verdict === "proven" ? null : reviewTurn(...reviews);
+      const pending = judgementRows(opened.work, outcome.evidence, outcome.judgement, outcome.evidence.fingerprint ?? "", env.policy).filter((r) => (r.status === "planned" || r.status === "stale") && (!turn || turn.step === "review" && turn.gates.includes(r.gate)));
       const filedBySession = filedLines(outcome.evidence.roles ?? []).join(`
 `);
       const knowledge = pending.length ? knowledgeFilesFor(env.paths.userDir, env.profile, changedWatchedPaths(env.paths.root, env.profile, opened.work), env.policy).paths : [];
       const teamNote = pending.length ? `
 ${teamLine(opened.work.id, opened.work.seats ?? [], opened.work.primaryTeam ?? "backend")}${knowledge.length ? `
 knowledge for the expert: ${knowledge.join(", ")}` : ""}` : "";
-      const judgementNote = pending.length ? `${teamNote}
-Judgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt); record each with crew judgement ${opened.work.id} record --ruling <file>${filedBySession ? `
-${filedBySession}` : ""}` : "";
+      const turnNote = turn ? `
+${reviewsNow(...reviews)}` : "";
+      const judgementNote = pending.length ? `${turnNote || teamNote}
+Judgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt)${turn ? "" : `; record each with crew judgement ${opened.work.id} record --ruling <file>`}${filedBySession ? `
+${filedBySession}` : ""}` : turnNote;
       const leadsLine = leadsToLaunchLine(opened.work);
       const leadsNote = leadsLine ? `
 ${leadsLine}` : "";
@@ -39152,6 +39311,9 @@ ${workNotSaved}` : ""),
         return [`  ${r.gate}: ${verdictWord(r.verdict)}${detail}`, ...capture, ...markLines(r)];
       });
       lines.push(result.verdict === "proven" ? `Proven: ${opened.work.id}` : `Not proven: ${result.unproven.join("; ")}`);
+      const reviews = reviewsLine(env, opened.work, result);
+      if (reviews)
+        lines.push(reviews);
       const issueOrigin = result.verdict === "proven" ? originLine(env.paths, opened.work) : null;
       if (issueOrigin)
         lines.push(issueOrigin);

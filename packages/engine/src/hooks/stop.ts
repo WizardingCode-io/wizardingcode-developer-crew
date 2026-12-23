@@ -19,6 +19,7 @@ import {
   stalledText,
   updateMode,
 } from "../persistent.ts";
+import { reviewsNow } from "../review-turn.ts";
 import { releasePermit, runPermit } from "../running.ts";
 import { loadState, sessionState, updateSession } from "../state.ts";
 import { takeReplies } from "../tasks.ts";
@@ -57,7 +58,8 @@ const TYPED_CREW_REASON =
   "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.";
 
 /** What a block says of a judgement gate among what is missing: its roles clear it, not a gate run. */
-function judgementAsk(id: string, missing: string[]): string {
+function judgementAsk(id: string, missing: string[], turn: string | null): string {
+  if (turn) return ` ${turn}.`;
   return missing.some((m) => m.startsWith("judgement gate"))
     ? ` A judgement gate is cleared by its roles, not by the gate run: run the planned reviewers and the judge, then crew judgement ${id} record --ruling .crew/work/${id}/review/ruling.json.`
     : "";
@@ -315,12 +317,25 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
   const current = computeFingerprint(ctx.paths.root, ctx.profile, work);
   const result = assessment();
   const proven = result?.verdict === "proven";
+  // After a review that found a defect, who reviews now takes the place of a run of every gate (ADR 0041).
+  const turn =
+    work && result
+      ? reviewsNow(
+          ctx.paths,
+          work,
+          result.evidence,
+          result.judgement,
+          result.expected,
+          result.currentFingerprint,
+          ctx.policy,
+        )
+      : null;
   if (owner && work && result) {
     // A wait does not end the owner's turn: one with nothing out is spent with its pause, a reply
     // still due by mail is kept, and the rule's hold follows, the tree changed or not.
     const reason = result.unproven[0] ?? "not proven";
     if (work.awaiting !== null && work.awaiting !== "mail") clearWait(reason);
-    const judgement = judgementAsk(work.id, result.unproven);
+    const judgement = judgementAsk(work.id, result.unproven, turn);
     // Step 8: the ticks, on the missing list this hold names and the tree's fingerprint. A round
     // asked for on a block a round already solved, with nothing changed since, ends the mode (D-13).
     let step: { ask: string; round: BlockRound | null } | null = null;
@@ -354,7 +369,7 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
       );
     }
     return ownerHold(
-      `Crew: the Persistent mode holds work ${work.id} until it is proven and committed on ${owner.branch}. Missing: ${result.unproven.join("; ")}. Run crew gate run ${work.id} and fix what fails: a red is traced to its origin, never skipped, and a workaround is refused.${judgement}${step?.ask ?? ""}`,
+      `Crew: the Persistent mode holds work ${work.id} until it is proven and committed on ${owner.branch}. Missing: ${result.unproven.join("; ")}. ${turn ? "Fix" : `Run crew gate run ${work.id} and fix`} what fails: a red is traced to its origin, never skipped, and a workaround is refused.${judgement}${step?.ask ?? ""}`,
     );
   }
   // With an active item whose base is known, the change is the item's own (finding 198): a
@@ -445,12 +460,12 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
     : "";
   // A judgement reason is not cleared by another gate run, and a judgement gate is not skipped by
   // default: the way out is the roles and the record (review of SP2b, finding 2).
-  const judgement = work ? judgementAsk(work.id, missing) : "";
+  const judgement = work ? judgementAsk(work.id, missing, turn) : "";
   // A blocked turn end is read by the model: what a role's stop could not save goes with it (`done`).
   return done(
     {
       decision: "block",
-      reason: `Crew: watched source files changed and the work is not proven. Missing: ${missing.join("; ")}. Run ${gate} and fix what fails: a red is traced to its origin, never skipped.${judgement}${wait}${account}${mailNote()}`,
+      reason: `Crew: watched source files changed and the work is not proven. Missing: ${missing.join("; ")}. ${turn ? "Fix" : `Run ${gate} and fix`} what fails: a red is traced to its origin, never skipped.${judgement}${wait}${account}${mailNote()}`,
     },
     true,
   );

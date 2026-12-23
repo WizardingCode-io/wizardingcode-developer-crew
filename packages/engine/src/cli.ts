@@ -399,6 +399,7 @@ import {
   type VerificationFile,
 } from "./research-answer.ts";
 import { coverageFaults, ledgerLine, ledgerText } from "./research-ledger.ts";
+import { reviewsNow, reviewTurn } from "./review-turn.ts";
 import { type Confinement, confineRuns, runCommand } from "./run.ts";
 import { withRunning } from "./running.ts";
 import {
@@ -4260,6 +4261,20 @@ function originLine(paths: CrewPaths, work: WorkItem): string | null {
   return origin ? `  origin (analysis.md): ${origin}; name it in the ending` : null;
 }
 
+/** Who reviews now, for an unproven item whose reviews found a defect (ADR 0041); null otherwise. */
+function reviewsLine(env: Env, work: WorkItem, result: ReturnType<typeof assess>): string | null {
+  if (result.verdict === "proven") return null;
+  return reviewsNow(
+    env.paths,
+    work,
+    result.evidence,
+    result.judgement,
+    result.expected,
+    result.currentFingerprint,
+    env.policy,
+  );
+}
+
 function gateSummary(
   work: WorkItem,
   verdict: string,
@@ -4716,7 +4731,8 @@ function statusView(env: Env, active: Opened): Outcome {
       (q) => `  question ${q.id} open: ${oneLine(q.text)} (${channelsText(q)})`,
     ),
   );
-  const text = `${work.id} "${work.title}"\n  phase ${work.phase}, ${work.abandoned ? `abandoned (${work.abandoned.reason}), ` : ""}route ${work.route}, kind ${kindOfItem(work)}, ${triageText(work, "status")}${waitingText(work)}\n${kindOfItem(work) === "audit" ? "  audit: the proof is the signed report\n" : ""}${extra.length ? `${extra.join("\n")}\n` : ""}${gateSummary(work, result.verdict, result.unproven, result.evidence.runs)}`;
+  const reviews = work.abandoned ? null : reviewsLine(env, work, result);
+  const text = `${work.id} "${work.title}"\n  phase ${work.phase}, ${work.abandoned ? `abandoned (${work.abandoned.reason}), ` : ""}route ${work.route}, kind ${kindOfItem(work)}, ${triageText(work, "status")}${waitingText(work)}\n${kindOfItem(work) === "audit" ? "  audit: the proof is the signed report\n" : ""}${extra.length ? `${extra.join("\n")}\n` : ""}${gateSummary(work, result.verdict, result.unproven, result.evidence.runs)}${reviews ? `\n${reviews}` : ""}`;
   // The mail synced and a task's reply that landed taken into the lead's record (SP2c §7): a
   // failure in either (a held lock, a folder that cannot be written) is one line under the
   // status, never the status lost.
@@ -7760,13 +7776,28 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       // The judgement gates still to run, each with why it is planned: the cost is printed before
       // the roles run (SP2 §10). The rows the status and the panel show decide: a current ruling
       // or a counted skip takes a gate off the list, a ruling on earlier code keeps it on.
+      // Once a review found a defect they go in turns, and only the turn's are named (ADR 0041).
+      const reviews = [
+        env.paths,
+        opened.work,
+        outcome.evidence,
+        outcome.judgement,
+        outcome.planned,
+        outcome.evidence.fingerprint ?? "",
+        env.policy,
+      ] as const;
+      const turn = outcome.verdict === "proven" ? null : reviewTurn(...reviews);
       const pending = judgementRows(
         opened.work,
         outcome.evidence,
         outcome.judgement,
         outcome.evidence.fingerprint ?? "",
         env.policy,
-      ).filter((r) => r.status === "planned" || r.status === "stale");
+      ).filter(
+        (r) =>
+          (r.status === "planned" || r.status === "stale") &&
+          (!turn || (turn.step === "review" && turn.gates.includes(r.gate))),
+      );
       // The judge's launch line carries the answers the session filed (SP6 Task 4, decision 10).
       const filedBySession = filedLines(outcome.evidence.roles ?? []).join("\n");
       // The pack's knowledge beside the team, as crew team prints it: a session that runs no crew team still
@@ -7788,9 +7819,10 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
       const teamNote = pending.length
         ? `\n${teamLine(opened.work.id, opened.work.seats ?? [], opened.work.primaryTeam ?? "backend")}${knowledge.length ? `\nknowledge for the expert: ${knowledge.join(", ")}` : ""}`
         : "";
+      const turnNote = turn ? `\n${reviewsNow(...reviews)}` : "";
       const judgementNote = pending.length
-        ? `${teamNote}\nJudgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt); record each with crew judgement ${opened.work.id} record --ruling <file>${filedBySession ? `\n${filedBySession}` : ""}`
-        : "";
+        ? `${turnNote || teamNote}\nJudgement gates to run: ${pending.map((r) => `${r.gate} (${r.planned})`).join(", ")}; inputs in ${review}/ (diff.patch, files.txt)${turn ? "" : `; record each with crew judgement ${opened.work.id} record --ruling <file>`}${filedBySession ? `\n${filedBySession}` : ""}`
+        : turnNote;
       // How a lead with nothing on record is launched (ADR 0035): the gate's raise seats it late.
       const leadsLine = leadsToLaunchLine(opened.work);
       const leadsNote = leadsLine ? `\n${leadsLine}` : "";
@@ -8019,6 +8051,8 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
           ? `Proven: ${opened.work.id}`
           : `Not proven: ${result.unproven.join("; ")}`,
       );
+      const reviews = reviewsLine(env, opened.work, result);
+      if (reviews) lines.push(reviews);
       const issueOrigin = result.verdict === "proven" ? originLine(env.paths, opened.work) : null;
       if (issueOrigin) lines.push(issueOrigin);
       // The answers the session filed, said with the verdict (SP6 Task 4, decision 10).
