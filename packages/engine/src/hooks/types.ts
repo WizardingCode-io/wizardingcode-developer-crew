@@ -28,6 +28,11 @@ export interface HookPayload {
    */
   person?: boolean;
   stop_hook_active?: boolean;
+  /**
+   * True on the Stop OpenCode 2's plugin runs by itself, at the wake time an earlier Stop gave
+   * (`wakeAfterSeconds`): no turn ended, and what the session waited for did not arrive.
+   */
+  quiet_over?: boolean;
   last_assistant_message?: string;
   /** SubagentStop and SubagentStart: the subagent's id and type (`plugin-name:agent-name` for a plugin agent; spike A4). */
   agent_id?: string;

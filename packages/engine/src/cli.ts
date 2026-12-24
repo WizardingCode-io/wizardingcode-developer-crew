@@ -6097,8 +6097,11 @@ async function dispatch(parsed: Parsed, io: CliIo): Promise<Outcome> {
     const engineEvent = (ENGINE_EVENTS as readonly string[]).includes(event)
       ? (event as EngineEvent)
       : null;
-    const payload: HookPayload = engineEvent
-      ? runtime.readPayload(engineEvent, raw, io.cwd)
+    // A role's launch carries the fields of its end, so OpenCode's reader of the one reads the other.
+    const launch = event === "agent-spawn" && runtime.name === "opencode";
+    const readAs = launch ? "subagent-stop" : engineEvent;
+    const payload: HookPayload = readAs
+      ? runtime.readPayload(readAs, raw, io.cwd)
       : typeof raw === "object" && raw !== null && !Array.isArray(raw)
         ? (raw as HookPayload)
         : {};

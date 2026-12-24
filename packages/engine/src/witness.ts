@@ -7,10 +7,11 @@ import { readProtectedJson, writeProtectedJson } from "./store.ts";
 import type { Evidence, RoleRecord, WorkItem } from "./types.ts";
 
 /**
- * The runtime's witness of a role (finding 243). In Claude Code the plugin's mod is handed each
- * spawn of a subagent inside the runtime's process and tells the engine (`crew hook agent-spawn`);
+ * The runtime's witness of a role (finding 243). In Claude Code the plugin's mod, and in OpenCode 2
+ * the crew's plugin (item 2026-12-24-001), is told inside the runtime's process of each subagent
+ * that starts and tells the engine (`crew hook agent-spawn`);
  * the engine keeps one entry per spawn in the project's witness log, and the filing of that agent
- * id and role spends it and is marked `witnessed`. The mark says the mod saw that agent id
+ * id and role spends it and is marked `witnessed`. The mark says the runtime's module saw that agent id
  * spawned; it is not proof of who filed (finding 213 holds what stays open). A filing with no
  * witness is recorded and counts as before: the readers name it, nothing refuses it.
  */
@@ -21,6 +22,8 @@ interface WitnessEntry {
   at: string;
   /** The session the runtime's payload named at the spawn (finding 183); absent when it named none, and on an entry from before. */
   sessionId?: string;
+  /** When the role this entry launched stopped, whatever was filed of it (item 2026-12-24-001). */
+  endedAt?: string;
 }
 
 interface WitnessLog {
@@ -47,7 +50,8 @@ function isEntry(value: unknown): value is WitnessEntry {
     typeof entry.agentId === "string" &&
     typeof entry.agent === "string" &&
     typeof entry.at === "string" &&
-    (entry.sessionId === undefined || typeof entry.sessionId === "string")
+    (entry.sessionId === undefined || typeof entry.sessionId === "string") &&
+    (entry.endedAt === undefined || typeof entry.endedAt === "string")
   );
 }
 
@@ -121,8 +125,35 @@ export function spendWitness(paths: CrewPaths, agentId: string, agent: string): 
 }
 
 /**
+ * Marks the entries of a role that stopped (item 2026-12-24-001). A stop that repeats a filed
+ * answer records nothing, and one with no answer can be recorded on another item or on none, so
+ * the item's record alone would keep the role out. The entry stays for the role's next filing.
+ * Never throws: an end that could not be marked reads as before.
+ */
+export function endWitness(paths: CrewPaths, agentId: string, agent: string): void {
+  try {
+    withLock(
+      witnessDir(paths),
+      () => {
+        const entries = readEntries(paths);
+        const mine = entries?.filter(
+          (e) => e.agentId === agentId && e.agent === agent && !e.endedAt,
+        );
+        if (!entries || !mine?.length) return;
+        for (const entry of mine) entry.endedAt = nowIso();
+        writeProtectedJson(paths, logFile(paths), { entries });
+      },
+      LOCK,
+    );
+  } catch {
+    // the item's record and the two-hour bound of a wait still end it
+  }
+}
+
+/**
  * The entries of roles launched and not yet answered (finding 183): unspent, of the session given
- * (of any session, and of none, when no session is given), with no end of that agent on the item's
+ * (of any session, and of none, when no session is given), not marked as ended (`endWitness`),
+ * with no end of that agent on the item's
  * record at or after the entry's time, so a role that stopped with no answer, whose entry stays, is
  * not out. An entry with no session id is no session's. Null when the log cannot be trusted or
  * read; never throws, and takes no lock of its own: it is read at a turn's end beside roles that
@@ -143,6 +174,7 @@ export function entriesOut(
   return entries.filter(
     (e) =>
       (sessionId === null || e.sessionId === sessionId) &&
+      !e.endedAt &&
       !roles.some((r) => r.agentId === e.agentId && r.at >= e.at),
   );
 }

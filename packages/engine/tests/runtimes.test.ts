@@ -40,7 +40,7 @@ import {
   TIMEOUTS,
 } from "../src/runtimes.ts";
 import { VERSION } from "../src/version.ts";
-import { git, makeRepo, tempDir, write } from "./helpers.ts";
+import { git, makeRepo, seeded, tempDir, write } from "./helpers.ts";
 
 // SP6 Task 4: the runtime adapters over the recorded payloads (AC-1, AC-4, AC-8's unit rows).
 
@@ -2298,6 +2298,8 @@ type OcExec = (
 type OcSeams = {
   pause?: (ms: number) => Promise<void>;
   tokensWait?: number;
+  setTimer?: (run: () => void, ms: number) => unknown;
+  clearTimer?: (timer: unknown) => void;
   bounds?: Record<string, number>;
   ctxWait?: number;
   formWait?: number;
@@ -4282,4 +4284,397 @@ test("2026-12-18-001 AC-43: OpenCode 2's execute tool reaches the engine's PreTo
     tool_name: "execute",
     tool_input: { code: "tools.opencode" },
   });
+});
+
+// Item 2026-12-24-001: the plugin tells the engine of a role's launch and of every end, and keeps the wake time of a quiet turn's end.
+
+const ROLE_KID = (directory: string, parentID = "top", agent = "crew-judge") => ({
+  parentID,
+  agent,
+  location: { directory },
+});
+/** A project folder with a Persistent mode on, whose owner is the session "top". */
+const quietModeDir = () => {
+  const dir = realpathSync(tempDir("crew-mode-"));
+  mkdirSync(join(dir, ".crew", "local"), { recursive: true });
+  writeFileSync(
+    join(dir, ".crew", "local", "persistent.json"),
+    JSON.stringify({
+      item: "w1",
+      owner: "top",
+      until: "2099-01-01T00:00:00Z",
+      on: true,
+      exits: [],
+    }),
+  );
+  return dir;
+};
+const roleHooks = (runs: OcCall[]) =>
+  runs
+    .filter((r) => r.event === "agent-spawn" || r.event === "subagent-stop")
+    .map((r) => [r.event, r.payload.agent_id, r.payload.last_assistant_message]);
+
+test("2026-12-24-001 AC-2: the OpenCode 2 plugin runs agent-spawn once per launch of a crew role, a resumed one and one it never saw created included, and none for another child or a top-level session", async () => {
+  const c = oc("/work", {
+    top: { info: TOP("/work"), messages: said("done") },
+    kid: { info: ROLE_KID("/work"), messages: said("the ruling") },
+    other: { info: ROLE_KID("/work", "top", "general"), messages: said("x") },
+    away: { info: ROLE_KID("/elsewhere"), messages: said("x") },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  c.push(ocEnded("top", "started"), ocEnded("other", "started"), ocEnded("away", "started"));
+  c.push(ocEnded("kid", "started"), ocEnded("kid"));
+  await untilTrue(() => roleHooks(runs).length === 2);
+  // A follow-up starts the same child again; a turn another replaced is one launch, not two.
+  c.push(ocEnded("kid", "started"));
+  c.push({ ...ocEnded("kid", "interrupted"), data: { sessionID: "kid", reason: "superseded" } });
+  c.push(ocEnded("kid", "started"), ocEnded("kid"));
+  await untilTrue(() => roleHooks(runs).length === 4);
+  await tick();
+  expect(roleHooks(runs)).toEqual([
+    ["agent-spawn", "kid", undefined],
+    ["subagent-stop", "kid", "the ruling"],
+    ["agent-spawn", "kid", undefined],
+    ["subagent-stop", "kid", "the ruling"],
+  ]);
+  const spawned = runs.find((r) => r.event === "agent-spawn");
+  expect(spawned?.payload).toEqual({
+    session_id: "top",
+    cwd: "/work",
+    agent_id: "kid",
+    agent_type: "crew-judge",
+  });
+  // The hook's child process has a bound of its own kind: a role's.
+  expect(spawned?.bound).toBe(TIMEOUTS["subagent-stop"] * 1000);
+  cleanup();
+});
+
+test("2026-12-24-001 AC-2: a crew role that failed, was interrupted, gave no text or cannot be read is told as ended with no answer, once, so nothing waits for it", async () => {
+  const c = oc("/work", {
+    failed: { info: ROLE_KID("/work"), messages: said("an earlier text") },
+    stopped: { info: ROLE_KID("/work"), messages: said("an earlier text") },
+    silent: { info: ROLE_KID("/work"), messages: [{ type: "idle" }] },
+    broken: { info: ROLE_KID("/work") },
+  });
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs);
+  const ends = {
+    failed: "failed",
+    stopped: "interrupted",
+    silent: "succeeded",
+    broken: "succeeded",
+  };
+  for (const [id, how] of Object.entries(ends)) c.push(ocEnded(id, "started"), ocEnded(id, how));
+  await untilTrue(() => runs.filter((r) => r.event === "subagent-stop").length === 4);
+  for (const id of Object.keys(ends)) {
+    const mine = roleHooks(runs).filter(([, agent]) => agent === id);
+    expect(mine).toEqual([
+      ["agent-spawn", id, undefined],
+      ["subagent-stop", id, ""],
+    ]);
+  }
+  // A second end with no launch between tells nothing more.
+  c.push(ocEnded("failed", "failed"));
+  await tick();
+  expect(runs.filter((r) => r.event === "subagent-stop").length).toBe(4);
+  cleanup();
+});
+
+test("2026-12-24-001 AC-2: with a mode on, the parent's Stop waits for the launch and the end of its roles to reach the engine", async () => {
+  const dir = quietModeDir();
+  for (const held of ["agent-spawn", "subagent-stop"]) {
+    const c = oc(dir, {
+      top: { info: TOP(dir), messages: said("waiting") },
+      kid: { info: ROLE_KID(dir), messages: said("the ruling") },
+    });
+    const runs: OcCall[] = [];
+    let open: () => void = () => {};
+    const gate = { [held]: new Promise<void>((r) => (open = r)) };
+    const { cleanup } = await ocSetup(c, runs, {}, {}, gate);
+    await c.prompt("top");
+    c.push(ocEnded("kid", "started"));
+    if (held === "subagent-stop") c.push(ocEnded("kid"));
+    await untilTrue(() => runs.some((r) => r.event === held));
+    c.push(ocEnded("top"));
+    await tick();
+    expect(runs.some((r) => r.event === "stop")).toBe(false);
+    open();
+    await untilTrue(() => runs.some((r) => r.event === "stop"));
+    cleanup();
+  }
+});
+
+/** The plugin's wake timers under the test's hand: each with its delay, fired once by the test. */
+const handTimers = () => {
+  const all: { ms: number; run: () => void; over: boolean }[] = [];
+  return {
+    all,
+    due: () => all.filter((t) => !t.over),
+    fire: () => {
+      const next = all.find((t) => !t.over);
+      if (!next) throw new Error("no wake is due");
+      next.over = true;
+      next.run();
+    },
+    seams: {
+      setTimer: (run: () => void, ms: number) => {
+        all.push({ ms, run, over: false });
+        return all.length - 1;
+      },
+      clearTimer: (timer: unknown) => {
+        const mine = all[timer as number];
+        if (mine) mine.over = true;
+      },
+    },
+  };
+};
+const stepStarted = (sessionID: string) => ({ type: "session.step.started", data: { sessionID } });
+/** A top-level session whose first turn has ended, with the engine's Stop answers in order and the wakes by hand. */
+const waitingTop = async (stop: unknown[], gate?: Record<string, Promise<void>>) => {
+  const c = oc("/work", { top: { info: TOP("/work"), messages: said("waiting") } });
+  const runs: OcCall[] = [];
+  const timers = handTimers();
+  const { cleanup, path } = await ocSetup(c, runs, { stop }, timers.seams, gate);
+  const stops = () => runs.filter((r) => r.event === "stop");
+  const outcomes = () =>
+    traced(path)
+      .filter((l) => l.kind === "hold")
+      .map((l) => l.outcome);
+  await c.prompt("top");
+  c.push(ocEnded("top", "started"), stepStarted("top"), ocEnded("top"));
+  await untilTrue(() => stops().length === 1);
+  return { c, timers, cleanup, stops, outcomes, woken: () => c.named("session.synthetic").length };
+};
+const WAIT = { wakeAfterSeconds: 1800 };
+
+const WAKE_MS = 1_800_000;
+const RETRY_MS = 60_000;
+/** What the contract asks of a session after a step: the wakes due, how many were ever set (so none is put off), the Stops asked and the messages sent to reopen the turn. */
+type WaitModel = { due: number[]; set: number; stops: number; woken: number };
+/** One session played step by step against the contract's model; the first difference, or null. */
+const playWaits = async (seed: number): Promise<string | null> => {
+  const next = seeded(seed);
+  const stop: unknown[] = [WAIT];
+  const gate: Record<string, Promise<void>> = {};
+  const w = await waitingTop(stop, gate);
+  const m: WaitModel = { due: [WAKE_MS], set: 1, stops: 1, woken: 0 };
+  const log: string[] = [];
+  const now = () =>
+    JSON.stringify([
+      w.timers.due().map((t) => t.ms),
+      w.timers.all.length,
+      w.stops().length,
+      w.woken(),
+    ]);
+  const differs = async () => {
+    const want = JSON.stringify([m.due, m.set, m.stops, m.woken]);
+    const from = Date.now();
+    while (now() !== want && Date.now() - from < 2000) await tick(2);
+    await tick(3);
+    return now() === want ? null : `${log.join(", ")}: ${now()}, not ${want}`;
+  };
+  const begin = () => w.c.push(ocEnded("top", "started"), stepStarted("top"));
+  const end = (answer: unknown, due: number[]) => {
+    stop[0] = answer;
+    w.c.push(ocEnded("top"));
+    m.stops += 1;
+    m.set += due.length;
+    m.due = due;
+  };
+  const fire = (answer: unknown, due: number[]) => {
+    stop[0] = answer;
+    w.timers.fire();
+    m.stops += 1;
+    m.set += due.length;
+    m.due = due;
+  };
+  /** A turn that begins while the engine judges what `ask` asked it: the answer is another turn's. */
+  const overtaken = async (ask: () => void) => {
+    let open: () => void = () => {};
+    gate.stop = new Promise<void>((r) => (open = r));
+    ask();
+    const asked = await differs();
+    begin();
+    await tick(3);
+    delete gate.stop;
+    open();
+    const wrong = asked ?? (await differs());
+    end(WAIT, [WAKE_MS]);
+    return wrong;
+  };
+  const steps: Record<string, () => unknown> = {
+    compaction: () => w.c.push(ocEnded("top", "started"), ocEnded("top")),
+    "failed compaction": () => w.c.push(ocEnded("top", "started"), ocEnded("top", "failed")),
+    "stopped compaction": () => w.c.push(ocEnded("top", "started"), ocEnded("top", "interrupted")),
+    "turn that waits": () => (begin(), end(WAIT, [WAKE_MS])),
+    "turn let end": () => (begin(), end({}, [])),
+    "turn with no time": () => (begin(), end({ wakeAfterSeconds: 0 }, [])),
+    "turn overtaken": () => (begin(), overtaken(() => end(WAIT, []))),
+  };
+  const wakes: Record<string, () => unknown> = {
+    "wake that waits": () => fire(WAIT, [WAKE_MS]),
+    "wake unjudged": () => fire("no JSON", [RETRY_MS]),
+    "wake with no reason": () => fire({ decision: "block" }, [RETRY_MS]),
+    "wake held": () => {
+      fire(OC_BLOCK, []);
+      m.woken += 1;
+    },
+    "wake let end": () => fire({}, []),
+    "wake undelivered": async () => {
+      w.c.fail["session.synthetic"] = true;
+      fire(OC_BLOCK, [RETRY_MS]);
+      m.woken += 1;
+      const wrong = await differs();
+      delete w.c.fail["session.synthetic"];
+      return wrong;
+    },
+    "wake overtaken": () => overtaken(() => fire(OC_BLOCK, [])),
+  };
+  try {
+    for (let k = 0; k < 10; k++) {
+      const all = Object.entries(m.due.length ? { ...steps, ...wakes } : steps);
+      const [name, run] = all[Math.floor(next() * all.length)] as [string, () => unknown];
+      log.push(name);
+      const wrong = ((await run()) as string | null | undefined) || (await differs());
+      if (typeof wrong === "string") return wrong;
+    }
+    return null;
+  } catch (error) {
+    return `${log.join(", ")}: ${String(error)}`;
+  } finally {
+    w.cleanup();
+  }
+};
+
+test("2026-12-24-001 AC-1: over many orders of turns, compactions and wakes, a session the engine left waiting has a wake due until a turn starts or the engine lets it end, and no answer reaches a turn it does not judge", async () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    let wrong: string | null;
+    try {
+      wrong = await playWaits(seed);
+    } catch (error) {
+      wrong = `the first wait: ${String(error)}`;
+    }
+    if (wrong) console.log(`\n2026-12-24-001 AC-1 counterexample: seed ${seed}: ${wrong}`);
+    expect(wrong, `seed ${seed}`).toBeNull();
+  }
+}, 120_000);
+
+test("2026-12-24-001 AC-3: at the wake time of a quiet end the plugin asks the engine again with quiet_over, and the block reopens the turn", async () => {
+  const w = await waitingTop([WAIT, OC_BLOCK, {}]);
+  await untilTrue(() => w.timers.due().length === 1);
+  expect(w.timers.all.map((t) => t.ms)).toEqual([1_800_000]);
+  expect(w.woken()).toBe(0);
+  w.timers.fire();
+  await untilTrue(() => w.woken() === 1);
+  // The woken turn ends as any other, and no second wake follows.
+  w.c.push(ocEnded("top", "started"), stepStarted("top"), ocEnded("top"));
+  await untilTrue(() => w.stops().length === 3);
+  expect(w.stops().map((r) => r.payload.quiet_over)).toEqual([undefined, true, undefined]);
+  await untilTrue(() => w.outcomes().at(-1) === "released");
+  expect(w.timers.due()).toEqual([]);
+  w.cleanup();
+});
+
+test("2026-12-24-001 AC-3: a turn that starts, a deleted session and the plugin's end each take the wake away", async () => {
+  const ways: ((w: Awaited<ReturnType<typeof waitingTop>>) => void)[] = [
+    (w) => w.c.push(ocEnded("top", "started"), stepStarted("top")),
+    (w) => w.c.push({ ...ocEnded("top"), type: "session.deleted" }),
+    (w) => w.cleanup(),
+  ];
+  for (const way of ways) {
+    const w = await waitingTop([WAIT, OC_BLOCK]);
+    await untilTrue(() => w.timers.due().length === 1);
+    way(w);
+    await untilTrue(() => w.timers.due().length === 0);
+    w.cleanup();
+  }
+});
+
+test("2026-12-24-001 AC-3: a turn that starts while the engine judges makes the wake's block late and sets no wake for the turn it replaced", async () => {
+  let open: () => void = () => {};
+  const first = await waitingTop([WAIT], { stop: new Promise<void>((r) => (open = r)) });
+  first.c.push(ocEnded("top", "started"), stepStarted("top"));
+  await tick();
+  open();
+  await untilTrue(() => first.outcomes().length === 1);
+  expect(first.timers.all).toEqual([]);
+  first.cleanup();
+  const gate: Record<string, Promise<void>> = {};
+  const w = await waitingTop([WAIT, OC_BLOCK], gate);
+  await untilTrue(() => w.timers.due().length === 1);
+  gate.stop = new Promise<void>((r) => (open = r));
+  w.timers.fire();
+  await untilTrue(() => w.stops().length === 2);
+  w.c.push(ocEnded("top", "started"), stepStarted("top"));
+  await tick();
+  open();
+  await untilTrue(() => w.outcomes().at(-1) === "late");
+  expect(w.woken()).toBe(0);
+  w.cleanup();
+});
+
+test("2026-12-24-001 AC-3: a compaction that starts while the engine judges keeps the wake and the block", async () => {
+  for (const answer of [WAIT, OC_BLOCK]) {
+    const gate: Record<string, Promise<void>> = {};
+    const w = await waitingTop([WAIT, answer], gate);
+    await untilTrue(() => w.timers.due().length === 1);
+    let open: () => void = () => {};
+    gate.stop = new Promise<void>((r) => (open = r));
+    w.timers.fire();
+    await untilTrue(() => w.stops().length === 2);
+    w.c.push(ocEnded("top", "started"));
+    await tick();
+    open();
+    if (answer === WAIT) await untilTrue(() => w.timers.due().length === 1);
+    else await untilTrue(() => w.woken() === 1);
+    w.cleanup();
+  }
+});
+
+test("2026-12-24-001 AC-3: a wake the engine could not judge or the session did not take is tried again in a minute, and one that finds nothing to hold is the last", async () => {
+  const w = await waitingTop([WAIT, "no JSON", OC_BLOCK, {}]);
+  w.c.fail["session.synthetic"] = true;
+  for (const ms of [1_800_000, 60_000, 60_000]) {
+    await untilTrue(() => w.timers.due().length === 1);
+    expect(w.timers.due()[0]?.ms).toBe(ms);
+    w.timers.fire();
+  }
+  await untilTrue(() => w.outcomes().at(-1) === "released");
+  expect(w.stops().map((r) => r.payload.quiet_over)).toEqual([undefined, true, true, true]);
+  expect(w.timers.due()).toEqual([]);
+  w.cleanup();
+});
+
+test("2026-12-24-001 AC-2: a role's session deleted while it is out is told as ended, and a parent's end waits for a role whose session is still being read", async () => {
+  const dir = quietModeDir();
+  const c = oc(dir, {
+    top: { info: TOP(dir), messages: said("waiting") },
+    kid: { info: ROLE_KID(dir), messages: said("the ruling") },
+  });
+  // The child's session answers late: until then the plugin cannot know it is a role of this one.
+  const session = c.ctx.session as { get: (a: { sessionID: string }) => Promise<unknown> };
+  const read = session.get;
+  let open: () => void = () => {};
+  const late = new Promise<void>((r) => (open = r));
+  session.get = async (a) => {
+    if (a.sessionID === "kid") await late;
+    return read(a);
+  };
+  const runs: OcCall[] = [];
+  const { cleanup } = await ocSetup(c, runs, {}, { ctxWait: 5000, tokensWait: 5 });
+  await c.prompt("top");
+  c.push(ocEnded("kid", "started"), ocEnded("top"));
+  await tick(60);
+  expect(runs.some((r) => r.event === "stop")).toBe(false);
+  open();
+  await untilTrue(() => runs.some((r) => r.event === "stop"));
+  expect(runs.map((r) => r.event).filter((e) => e !== "prompt" && e !== "session-start")).toEqual([
+    "agent-spawn",
+    "stop",
+  ]);
+  c.push({ ...ocEnded("kid"), type: "session.deleted" });
+  await untilTrue(() => runs.some((r) => r.event === "subagent-stop"));
+  expect(roleHooks(runs).at(-1)).toEqual(["subagent-stop", "kid", ""]);
+  cleanup();
 });

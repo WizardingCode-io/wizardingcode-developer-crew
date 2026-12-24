@@ -24,7 +24,7 @@ import { releasePermit, runPermit } from "../running.ts";
 import { loadState, sessionState, updateSession } from "../state.ts";
 import { takeReplies } from "../tasks.ts";
 import type { BlockRound, WorkItem } from "../types.ts";
-import { rolesOut, rolesOutText } from "../witness.ts";
+import { countRoles, entriesOut, rolesOut, rolesOutText } from "../witness.ts";
 import {
   activeWork,
   loadWork,
@@ -57,6 +57,25 @@ export function asksUserToTypeCrew(message: string | undefined): boolean {
 const TYPED_CREW_REASON =
   "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.";
 
+/** How long the owner on OpenCode 2 is left waiting before the plugin asks the engine again (the contract of item 2026-12-24-001). */
+const QUIET_MS = 30 * 60 * 1000;
+/** How long a role launched on OpenCode 2 counts as at work: an end the plugin missed cannot leave the owner waiting for longer. */
+const ROLE_AT_WORK_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * What the session waits for on OpenCode 2, named, or null: the roles it launched with no end on
+ * record, else its own run of the item's gates while the process lives. OpenCode wakes the session
+ * when either ends.
+ */
+function atWork(ctx: HookContext, work: WorkItem, now: Date): string | null {
+  const roles = loadEvidence(ctx.paths, work.id).evidence.roles ?? [];
+  const out = (entriesOut(ctx.paths, ctx.sessionId, roles) ?? []).filter(
+    (e) => now.getTime() - Date.parse(e.at) < ROLE_AT_WORK_MS,
+  );
+  if (out.length) return rolesOutText(countRoles(out));
+  return runPermit(ctx.paths, work.id, ctx.sessionId, [])?.command ?? null;
+}
+
 /** What a block says of a judgement gate among what is missing: its roles clear it, not a gate run. */
 function judgementAsk(id: string, missing: string[], turn: string | null): string {
   if (turn) return ` ${turn}.`;
@@ -86,7 +105,7 @@ function scheduledPrompts(crons: unknown): string[] {
  * with no item). With no item, the decision is `noItemTurnEnds`, shared with the release's start
  * record (finding 141's `learnedHolds` is part of it). Under a Persistent mode (item 2026-12-18-001)
  * the owner's Stop runs `ownerGate` first and then its own holds, with no cap
- * (`hooks/persistent-stop.ts`).
+ * (`hooks/persistent-stop.ts`), but for the quiet end of a wait on OpenCode 2 (item 2026-12-24-001).
  */
 export function onStop(ctx: HookContext, payload: HookPayload = {}): HookResponse {
   // Read for the rule's decisions; written once, at the end, by `done`.
@@ -100,12 +119,14 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
   // The owner's marks (item 2026-12-18-001): a hold writes heldOpen true and personTurn false, a
   // Stop that lets the owner's turn end writes heldOpen false; any other Stop writes neither.
   let heldOpen: boolean | undefined;
+  // A turn that ends quietly is followed by one the runtime starts, which is no person's either.
+  let quiet = false;
   const done = (response: HookResponse, withNotices = false): HookResponse =>
     updateSession(ctx.paths, ctx.sessionId, (fresh) => {
       fresh.stopBlocks = session.stopBlocks;
       if (session.runPermits) fresh.runPermits = session.runPermits;
       if (heldOpen !== undefined) fresh.heldOpen = heldOpen;
-      if (heldOpen === true) fresh.personTurn = false;
+      if (heldOpen === true || quiet) fresh.personTurn = false;
       if (owner) fresh.scheduled = scheduledPrompts(payload.session_crons);
       if (!withNotices) return response;
       const notices = takeNotices(fresh)
@@ -280,8 +301,29 @@ export function onStop(ctx: HookContext, payload: HookPayload = {}): HookRespons
       );
     }
   }
+  // On OpenCode 2 a background role or command that ends wakes the session, so the owner's turn ends
+  // while one is at work, the item's wait left as it is (item 2026-12-24-001, ADR 0042). The plugin
+  // asks again at the wake time: what was awaited has not arrived, and the turn is held.
+  const onOpencode = work?.persistent?.runtime === "opencode";
+  if (owner && work && onOpencode && !active?.tampered) {
+    const now = ctx.now?.() ?? new Date();
+    const what = atWork(ctx, work, now);
+    if (what && payload.quiet_over)
+      return ownerHold(
+        `Crew: 30 minutes passed and ${what} has not ended, as far as the crew was told. Do not launch it again while it runs: go on with what work ${work.id} needs meanwhile, or end the turn to keep waiting. A role can be asked how it stands through its session id.`,
+      );
+    if (what) {
+      quiet = true;
+      heldOpen = false;
+      const left = Date.parse(work.persistent?.until ?? "") - now.getTime();
+      return done({
+        wakeAfterSeconds: Math.max(1, Math.ceil(Math.min(QUIET_MS, left) / 1000)),
+        ...(notes.length ? { systemMessage: `Crew: ${notes.join("; ")}.` } : {}),
+      });
+    }
+  }
   // The owner's role hold runs whether or not anyone watches (item 2026-12-18-001).
-  if (owner && work && work.awaiting === "role" && !active?.tampered) {
+  if (owner && work && !onOpencode && work.awaiting === "role" && !active?.tampered) {
     const out = rolesOut(
       ctx.paths,
       ctx.sessionId,

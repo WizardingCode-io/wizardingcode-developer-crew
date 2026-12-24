@@ -793,6 +793,7 @@ function readOpencode(event: EngineEvent, raw: unknown, cwd: string): HookPayloa
       stop_hook_active: stopActive(raw),
       last_assistant_message: str(raw.last_assistant_message),
       session_tokens: tokensOf(raw),
+      quiet_over: raw.quiet_over === true ? true : undefined,
     });
   // The plugin's own synthetic message is no person's prompt (item 2026-12-18-001 AC-30).
   if (event === "prompt")

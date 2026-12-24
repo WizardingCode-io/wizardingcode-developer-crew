@@ -15,7 +15,7 @@ import { PERSONALITIES, ROLE_NAMES, TEAMS, type TeamDef } from "../team.ts";
 import { usageOf } from "../transcript-usage.ts";
 import type { Message, Personality, RoleRecord, TeamName, WorkItem, WorkKind } from "../types.ts";
 import { fileHash, LEAD_LINE, leadSuffix, replyFile } from "../validation.ts";
-import { spendWitness } from "../witness.ts";
+import { endWitness, spendWitness } from "../witness.ts";
 import { activeWork, kindOfItem, loadWork, saveWork } from "../work.ts";
 import { leaveNotice } from "./notices.ts";
 import type { HookContext, HookPayload, HookResponse } from "./types.ts";
@@ -464,6 +464,23 @@ export function onSubagentStop(
 ): HookResponse {
   const role = roleOf(payload.agent_type);
   if (!role) return {};
+  let answered: HookResponse | null | undefined;
+  try {
+    answered = fileStop(ctx, payload, role, wait);
+    return answered ?? {};
+  } finally {
+    // After the filing, so a reader that sees no role out finds the answer on record.
+    if (answered !== null && payload.agent_id) endWitness(ctx.paths, payload.agent_id, role);
+  }
+}
+
+/** The stop of a role filed, what it has to say returned; null when the runtime continues the role. */
+function fileStop(
+  ctx: HookContext,
+  payload: HookPayload,
+  role: string,
+  wait?: { sleep?: (ms: number) => void },
+): HookResponse | null {
   // What this hook says reaches the person in `systemMessage`; the session's model reads it as a
   // notice at its next tool call, prompt or blocked turn end (hooks/notices.ts).
   const tell = (text: string): HookResponse => {
@@ -477,7 +494,7 @@ export function onSubagentStop(
   // Asked only after the wait: a stop can be read before the role's last line reaches the file,
   // and the hand-back of the role's real stop may be that line. The role is still working, so it
   // stays on the working list, no witness is spent and nothing is said.
-  if (awaitsHandback(payload.agent_transcript_path)) return {};
+  if (awaitsHandback(payload.agent_transcript_path)) return null;
   // The role is no longer working, whatever became of its answer (SP7 §14): cleared before any
   // check of the item, so a stop with nothing to record still clears.
   clearWorking(ctx.paths, role);

@@ -35,7 +35,7 @@ import * as store from "../src/store.ts";
 import { ROLE_NAMES } from "../src/team.ts";
 import type { Mailbox, RoleRecord, WorkItem } from "../src/types.ts";
 import { fileHash, replyFile } from "../src/validation.ts";
-import { recordSpawn } from "../src/witness.ts";
+import { recordSpawn, rolesOut } from "../src/witness.ts";
 import {
   activeWork,
   addCriterion,
@@ -2041,6 +2041,17 @@ test(`${TWICE} AC-1: a reviewer's stop at the runtime's prompt for its report fi
   ]);
   expect(readFileSync(r.filed, "utf8")).toBe(HANDED);
   expect(r.working()).toEqual([]);
+});
+
+test("2026-12-24-001 AC-5: a reviewer the runtime continues for its report is still out, and is out no more after the stop that files it", () => {
+  const r = reviewerAtWork();
+  const start = [prompt("go"), said(FINDINGS), prompt(ENFORCE)];
+  onSubagentStop(r.ctx, r.payload(start));
+  expect(rolesOut(r.ctx.paths, "s", r.records())).toEqual([
+    { agent: "review-code-quality", count: 1 },
+  ]);
+  onSubagentStop(r.ctx, r.payload([...start, handback(HANDED), toolResult()]));
+  expect(rolesOut(r.ctx.paths, "s", r.records())).toEqual([]);
 });
 
 test(`${TWICE} AC-1: a resumed lead's stop at the runtime's prompt records no end and says nothing; its hand-back is then filed as its reply, witnessed`, () => {

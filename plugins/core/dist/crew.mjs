@@ -1302,6 +1302,8 @@ const TRACE_MAX = ${TRACE_MAX};
 const ERROR_MAX = ${ERROR_MAX};
 const RESUBSCRIBE_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 30000;
+// The wait before a wake the engine could not judge, or the session did not take, is tried again.
+const WAKE_RETRY_MS = 60000;
 const DENIED = "Crew: denied";
 const FORM_TITLE = "Crew: allow this command?";
 const START_LINE = "Crew: the state at this session's start; the entry wizardingcode-crew.status is the current one.";
@@ -1446,7 +1448,8 @@ function runner(directory, exec, root, bounds, note) {
     };
     let text;
     try {
-      text = await exec(root, event, payload, directory, bounds[event]);
+      // A role's launch is no event of the engine's table: its hook takes the bound of the role's end.
+      text = await exec(root, event, payload, directory, bounds[event === "agent-spawn" ? "subagent-stop" : event]);
     } catch (error) {
       return failed(error); // the engine fails open: a hook that cannot run holds nothing
     }
@@ -1479,6 +1482,8 @@ export default {
     const ctxWait = typeof seams.ctxWait === "number" ? seams.ctxWait : CTX_WAIT_MS;
     const formWait = typeof seams.formWait === "number" ? seams.formWait : FORM_WAIT_MS;
     const formPoll = typeof seams.formPoll === "number" ? seams.formPoll : FORM_POLL_MS;
+    const setTimer = typeof seams.setTimer === "function" ? seams.setTimer : setTimeout;
+    const clearTimer = typeof seams.clearTimer === "function" ? seams.clearTimer : clearTimeout;
     const tokensWait = typeof seams.tokensWait === "number" ? seams.tokensWait : TOKENS_WAIT_MS;
     // One call on ctx.session: given up after its wait, and a failure is a line of the trace.
     const asked = async (name, session, make) => {
@@ -1499,7 +1504,7 @@ export default {
       if (at !== directory) return { kind: "other", child };
       if (!child) return { kind: "top", started: false, starting: null, source: null, prompted: false, reopened: false, turn: 0, status: "", forms: new Set(), synthetic: null };
       return typeof agent === "string" && agent.startsWith(ROLE_PREFIX)
-        ? { kind: "role", child, parent, agent, ended: false }
+        ? { kind: "role", child, parent, agent, ended: false, out: false }
         : { kind: "other", child };
     };
     // A session the stream never showed created is asked for, at each call until get answers.
@@ -1757,9 +1762,58 @@ export default {
       }
     });
 
-    // A top-level session's end: the engine judges it, and a block reopens the turn.
-    const hold = async (id, record) => {
+    // The work of each session in order, how many model steps of it started, and the wake of a
+    // turn the engine let end while something it launched is at work (item 2026-12-24-001). A step
+    // is what tells a turn from a compaction, so a step alone takes a wake away.
+    const tails = new Map();
+    const steps = new Map();
+    const wakes = new Map();
+    const controller = new AbortController();
+    const queued = (id, work) => {
+      tails.set(id, (tails.get(id) || Promise.resolve()).then(work).catch(() => {}));
+    };
+    const calm = (id) => {
+      if (wakes.has(id)) clearTimer(wakes.get(id));
+      wakes.delete(id);
+    };
+    const moved = (id) => {
+      steps.set(id, (steps.get(id) || 0) + 1);
+      calm(id);
+    };
+    const wakeIn = (id, record, ms) => {
+      calm(id);
+      if (controller.signal.aborted) return;
+      const step = steps.get(id);
+      const due = () => {
+        wakes.delete(id);
+        queued(id, () => wake(id, record, step));
+      };
+      wakes.set(id, setTimer(due, ms));
+    };
+    // The wake: the engine is asked again, and one it could not judge or deliver is tried again,
+    // since nobody else would start this session's next turn.
+    const wake = async (id, record, step) => {
+      if (steps.get(id) !== step) return;
+      let done = false;
+      try {
+        done = await hold(id, record, step, true);
+      } finally {
+        if (!done && steps.get(id) === step) wakeIn(id, record, WAKE_RETRY_MS);
+      }
+    };
+    // Waits for the launches and the ends of a session's roles that have not reached the engine
+    // yet, a role whose session is still being read included.
+    const rolesTold = async (id) => {
+      await Promise.allSettled([...asking.values()]);
+      await Promise.all([...sessions].filter(([, r]) => r.kind === "role" && r.parent === id).map(([kid]) => tails.get(kid)));
+    };
+
+    // A top-level session's end: the engine judges it, and a block reopens the turn. At a wake no
+    // turn ended (\`quiet\`), and a model step since \`step\` was read makes the answer late.
+    // True once an answer was carried out: a wake with none is tried again.
+    const hold = async (id, record, step, quiet = false) => {
       const turn = record.turn;
+      if (modeOn()) await rolesTold(id);
       // Read beside the context, never after it.
       const tokens = modeOn() ? sessionTokens(id) : Promise.resolve(undefined);
       let last = "";
@@ -1776,25 +1830,55 @@ export default {
         // count stands.
         ...(record.prompted || record.reopened ? { stop_hook_active: record.reopened } : {}),
         last_assistant_message: last,
+        ...(quiet ? { quiet_over: true } : {}),
         ...(await tokens.then((n) => (n === undefined ? {} : { session_tokens: n }))),
       });
-      if (!answer) return;
-      if (answer.decision !== "block") return note({ kind: "hold", session: id, outcome: "released" });
-      if (typeof answer.reason !== "string" || !answer.reason)
-        return note({ kind: "failed", session: id, outcome: "stop", error: "block with no reason" });
+      if (!answer) return false;
+      const late = steps.get(id) !== step;
+      if (answer.decision !== "block") {
+        const seconds = answer.wakeAfterSeconds;
+        const waits = typeof seconds === "number" && seconds > 0;
+        if (waits && !late) wakeIn(id, record, seconds * 1000);
+        note({ kind: "hold", session: id, outcome: waits ? "waiting" : "released" });
+        return true;
+      }
+      if (typeof answer.reason !== "string" || !answer.reason) {
+        note({ kind: "failed", session: id, outcome: "stop", error: "block with no reason" });
+        return false;
+      }
       // A prompt that arrived while the engine judged is a new turn: the late reason is dropped.
-      if (record.turn !== turn) return note({ kind: "hold", session: id, outcome: "late" });
+      if (record.turn !== turn || (quiet && late)) {
+        note({ kind: "hold", session: id, outcome: "late" });
+        return true;
+      }
       // Marked before the message goes: one that is delivered and answers late or fails still
       // counts as a reopening, so the engine's cap of blocks in a row holds.
       record.reopened = true;
       record.synthetic = answer.reason;
       await asked("session.synthetic", id, () => ctx.session.synthetic({ sessionID: id, text: answer.reason }));
       note({ kind: "hold", session: id, outcome: "blocked" });
+      return true;
     };
-    // A crew role's end: its last text is the answer the engine files.
-    const file = async (id, record) => {
-      const answer = lastAnswer(await contextFor(id));
-      if (!answer) return;
+    // A crew role's launch, or a new round of one that answered: told once until its end is.
+    const launched = async (id) => {
+      const record = await known(id);
+      if (record.kind !== "role" || record.out) return;
+      record.out = true;
+      await run("agent-spawn", { session_id: record.parent, cwd: directory, agent_id: id, agent_type: record.agent });
+    };
+    // A crew role's end: its last text is the answer the engine files. One told as launched that
+    // was \`cut\` (failed or interrupted), or whose text is missing or cannot be read, ended with no
+    // answer, and is told too, so that nothing waits for it.
+    const file = async (id, record, cut = false) => {
+      const out = record.out;
+      let answer = "";
+      try {
+        if (!cut) answer = lastAnswer(await contextFor(id));
+      } catch {
+        // traced by asked()
+      }
+      if (!answer && !out) return;
+      record.out = false;
       const again = record.ended;
       record.ended = true;
       await run("subagent-stop", {
@@ -1806,14 +1890,19 @@ export default {
         stop_hook_active: again,
       });
     };
+    // Read when its turn in the queue comes: the launch before it is what learns whose session it is.
+    const cutOff = async (id) => {
+      const record = sessions.get(id);
+      if (record && record.kind === "role") await file(id, record, true);
+    };
     // A busy period the plugin saw start and that had no model step (a manual compaction) is no
     // turn's end: nothing is judged. One whose start it did not see is judged.
-    const ended = async (id, period) => {
+    const ended = async (id, period, step) => {
       const record = await known(id);
       if (record.kind === "role") return file(id, record);
       if (record.kind !== "top") return;
       if (period && !period.stepped) return note({ kind: "hold", session: id, outcome: "no-step" });
-      await hold(id, record);
+      await hold(id, record, step);
     };
     const created = (event) => {
       const data = isObject(event.data) ? event.data : {};
@@ -1825,8 +1914,6 @@ export default {
       sessions.set(id, recordOf(data.parentID, data.agent, at));
     };
 
-    const tails = new Map();
-    const controller = new AbortController();
     void (async () => {
       let wait = RESUBSCRIBE_MS;
       while (!controller.signal.aborted) {
@@ -1841,18 +1928,27 @@ export default {
             const id = isObject(event.data) ? event.data.sessionID : undefined;
             if (typeof id !== "string") continue;
             if (event.type === "session.deleted") {
+              const gone = sessions.get(id);
+              if (gone && gone.kind === "role") queued(id, () => file(id, gone, true));
+              else tails.delete(id);
               sessions.delete(id);
-              tails.delete(id);
               periods.delete(id);
+              moved(id);
             }
             if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               const record = sessions.get(id);
               if (record && record.forms) for (const pending of record.forms) pending.over = true;
+              // A period another replaced goes on in the next one: the role has not ended.
+              if (event.data.reason !== "superseded") queued(id, () => cutOff(id));
             }
-            if (event.type === "session.execution.started") periods.set(id, { stepped: false });
+            if (event.type === "session.execution.started") {
+              periods.set(id, { stepped: false });
+              queued(id, () => launched(id));
+            }
             if (event.type === "session.step.started") {
               const open = periods.get(id);
               if (open) open.stepped = true;
+              moved(id);
             }
             // A terminal of any kind (succeeded, failed, interrupted) closes the period; only a
             // succeeded one is a turn's end to judge.
@@ -1862,8 +1958,8 @@ export default {
             periods.delete(id);
             if (event.type !== "session.execution.succeeded") continue;
             // One session's ends in order, apart from the loop; a call that fails holds nothing.
-            const tail = (tails.get(id) || Promise.resolve()).then(() => ended(id, period)).catch(() => {});
-            tails.set(id, tail);
+            const step = steps.get(id);
+            queued(id, () => ended(id, period, step));
           }
         } catch {
           // a stream that ends or fails is subscribed again
@@ -1874,7 +1970,10 @@ export default {
         wait = Math.min(wait * 2, RESUBSCRIBE_MAX_MS);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      for (const id of [...wakes.keys()]) calm(id);
+    };
   },
 };
 `;
@@ -3606,7 +3705,8 @@ function readOpencode(event, raw, cwd) {
       ...base,
       stop_hook_active: stopActive(raw),
       last_assistant_message: str(raw.last_assistant_message),
-      session_tokens: tokensOf(raw)
+      session_tokens: tokensOf(raw),
+      quiet_over: raw.quiet_over === true ? true : undefined
     });
   if (event === "prompt")
     return compact({ ...base, person: raw.person === false ? false : undefined });
@@ -19456,7 +19556,7 @@ function isEntry(value) {
   if (typeof value !== "object" || value === null)
     return false;
   const entry = value;
-  return typeof entry.agentId === "string" && typeof entry.agent === "string" && typeof entry.at === "string" && (entry.sessionId === undefined || typeof entry.sessionId === "string");
+  return typeof entry.agentId === "string" && typeof entry.agent === "string" && typeof entry.at === "string" && (entry.sessionId === undefined || typeof entry.sessionId === "string") && (entry.endedAt === undefined || typeof entry.endedAt === "string");
 }
 function readEntries(paths) {
   const read = readProtectedJson(paths, logFile(paths));
@@ -19498,6 +19598,19 @@ function spendWitness(paths, agentId, agent) {
     return false;
   }
 }
+function endWitness(paths, agentId, agent) {
+  try {
+    withLock(witnessDir(paths), () => {
+      const entries = readEntries(paths);
+      const mine = entries?.filter((e) => e.agentId === agentId && e.agent === agent && !e.endedAt);
+      if (!entries || !mine?.length)
+        return;
+      for (const entry of mine)
+        entry.endedAt = nowIso();
+      writeProtectedJson(paths, logFile(paths), { entries });
+    }, LOCK);
+  } catch {}
+}
 function entriesOut(paths, sessionId, roles) {
   let entries;
   try {
@@ -19507,7 +19620,7 @@ function entriesOut(paths, sessionId, roles) {
   }
   if (entries === null)
     return null;
-  return entries.filter((e) => (sessionId === null || e.sessionId === sessionId) && !roles.some((r) => r.agentId === e.agentId && r.at >= e.at));
+  return entries.filter((e) => (sessionId === null || e.sessionId === sessionId) && !e.endedAt && !roles.some((r) => r.agentId === e.agentId && r.at >= e.at));
 }
 function countRoles(entries) {
   const counted = new Map;
@@ -26675,6 +26788,16 @@ function onSubagentStop(ctx, payload, wait) {
   const role = roleOf(payload.agent_type);
   if (!role)
     return {};
+  let answered;
+  try {
+    answered = fileStop(ctx, payload, role, wait);
+    return answered ?? {};
+  } finally {
+    if (answered !== null && payload.agent_id)
+      endWitness(ctx.paths, payload.agent_id, role);
+  }
+}
+function fileStop(ctx, payload, role, wait) {
   const tell = (text) => {
     leaveNotice(ctx, text);
     return { systemMessage: text };
@@ -26684,7 +26807,7 @@ function onSubagentStop(ctx, payload, wait) {
     ...wait?.sleep ? { sleep: wait.sleep } : {}
   });
   if (awaitsHandback(payload.agent_transcript_path))
-    return {};
+    return null;
   clearWorking(ctx.paths, role);
   const active = activeWork(ctx.paths);
   const id = answerItem(ctx, answer, active?.work ?? null);
@@ -29999,6 +30122,15 @@ function asksUserToTypeCrew(message) {
   return message !== undefined && TYPED_CREW.test(message);
 }
 var TYPED_CREW_REASON = "Crew: the last message tells the user to type a crew command. The user never types one: you run every crew command, and the permission prompt is the user's signature, in auto mode too (a note saying otherwise predates 0.1.6). Run the command now, without --mode, and tell the user what it recorded.";
+var QUIET_MS = 30 * 60 * 1000;
+var ROLE_AT_WORK_MS = 2 * 60 * 60 * 1000;
+function atWork(ctx, work, now) {
+  const roles = loadEvidence(ctx.paths, work.id).evidence.roles ?? [];
+  const out = (entriesOut(ctx.paths, ctx.sessionId, roles) ?? []).filter((e) => now.getTime() - Date.parse(e.at) < ROLE_AT_WORK_MS);
+  if (out.length)
+    return rolesOutText(countRoles(out));
+  return runPermit(ctx.paths, work.id, ctx.sessionId, [])?.command ?? null;
+}
 function judgementAsk(id, missing, turn) {
   if (turn)
     return ` ${turn}.`;
@@ -30014,13 +30146,14 @@ function onStop(ctx, payload = {}) {
   if (payload.stop_hook_active === false)
     session.stopBlocks = 0;
   let heldOpen;
+  let quiet = false;
   const done = (response, withNotices = false) => updateSession(ctx.paths, ctx.sessionId, (fresh) => {
     fresh.stopBlocks = session.stopBlocks;
     if (session.runPermits)
       fresh.runPermits = session.runPermits;
     if (heldOpen !== undefined)
       fresh.heldOpen = heldOpen;
-    if (heldOpen === true)
+    if (heldOpen === true || quiet)
       fresh.personTurn = false;
     if (owner)
       fresh.scheduled = scheduledPrompts(payload.session_crons);
@@ -30148,7 +30281,23 @@ function onStop(ctx, payload = {}) {
       return mailHold(`Crew: blocker ${blocker.id} from ${blocker.from.project}: ${subjectQuoted(blocker.subject)}. Read it (crew mail read ${blocker.id}) and say it to the user before anything else.`);
     }
   }
-  if (owner && work && work.awaiting === "role" && !active?.tampered) {
+  const onOpencode = work?.persistent?.runtime === "opencode";
+  if (owner && work && onOpencode && !active?.tampered) {
+    const now = ctx.now?.() ?? new Date;
+    const what = atWork(ctx, work, now);
+    if (what && payload.quiet_over)
+      return ownerHold(`Crew: 30 minutes passed and ${what} has not ended, as far as the crew was told. Do not launch it again while it runs: go on with what work ${work.id} needs meanwhile, or end the turn to keep waiting. A role can be asked how it stands through its session id.`);
+    if (what) {
+      quiet = true;
+      heldOpen = false;
+      const left = Date.parse(work.persistent?.until ?? "") - now.getTime();
+      return done({
+        wakeAfterSeconds: Math.max(1, Math.ceil(Math.min(QUIET_MS, left) / 1000)),
+        ...notes.length ? { systemMessage: `Crew: ${notes.join("; ")}.` } : {}
+      });
+    }
+  }
+  if (owner && work && !onOpencode && work.awaiting === "role" && !active?.tampered) {
     const out = rolesOut(ctx.paths, ctx.sessionId, loadEvidence(ctx.paths, work.id).evidence.roles ?? []);
     if (out.length)
       return ownerHold(`Crew: the Persistent mode holds this turn while the roles it launched have not all answered: ${rolesOutText(out)}. Wait for them inside this turn with crew await ${work.id} role --here, then read their answers and go on.`);
@@ -37847,7 +37996,9 @@ async function dispatch(parsed, io) {
       raw = {};
     }
     const engineEvent = ENGINE_EVENTS.includes(event) ? event : null;
-    const payload = engineEvent ? runtime.readPayload(engineEvent, raw, io.cwd) : typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+    const launch = event === "agent-spawn" && runtime.name === "opencode";
+    const readAs = launch ? "subagent-stop" : engineEvent;
+    const payload = readAs ? runtime.readPayload(readAs, raw, io.cwd) : typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
     if (typeof payload.cwd !== "string")
       payload.cwd = io.cwd;
     const response = handleHook(event, payload, io.env);
