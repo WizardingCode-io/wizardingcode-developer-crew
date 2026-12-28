@@ -34,7 +34,9 @@ export const ERROR_MAX = 200;
  *   no answer when it failed, was interrupted or left no text (item 2026-12-24-001). With a
  *   Persistent mode on, the parent's end waits for both to reach the engine. An answer that lets a
  *   turn end with `wakeAfterSeconds` sets a timer: unless the session starts a turn before it, the
- *   plugin then runs `stop` again with `quiet_over`, and a block reopens the turn.
+ *   plugin then runs `stop` again with `quiet_over`, and a block reopens the turn. A turn cut short
+ *   during the wait, by a failure and not by the person, leaves a new timer of the same length
+ *   (item 2026-12-25-001).
  *
  * It decides two things alone, both about its runtime and neither a rule: where a form cannot be
  * shown (a child session, a call too long once drawn), and which busy period is a turn's end. A
@@ -72,6 +74,7 @@ const EVENTS = [
   "session.deleted",
   "session.execution.started",
   "session.step.started",
+  "session.compaction.started",
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
@@ -550,12 +553,15 @@ export default {
       }
     });
 
-    // The work of each session in order, how many model steps of it started, and the wake of a
-    // turn the engine let end while something it launched is at work (item 2026-12-24-001). A step
-    // is what tells a turn from a compaction, so a step alone takes a wake away.
+    // The work of each session in order, how many times it moved, and the wake of a turn the
+    // engine let end while something it launched is at work (item 2026-12-24-001). A model step
+    // moves a session, since it tells a turn from a compaction, and so does a turn cut short: each
+    // takes the wake away, and what the engine answers to one it still judges is late.
     const tails = new Map();
-    const steps = new Map();
+    const moves = new Map();
     const wakes = new Map();
+    // How long the last wait the engine gave each session is, in milliseconds, while it stands.
+    const waitMs = new Map();
     const controller = new AbortController();
     const queued = (id, work) => {
       tails.set(id, (tails.get(id) || Promise.resolve()).then(work).catch(() => {}));
@@ -565,13 +571,13 @@ export default {
       wakes.delete(id);
     };
     const moved = (id) => {
-      steps.set(id, (steps.get(id) || 0) + 1);
+      moves.set(id, (moves.get(id) || 0) + 1);
       calm(id);
     };
     const wakeIn = (id, record, ms) => {
       calm(id);
       if (controller.signal.aborted) return;
-      const step = steps.get(id);
+      const step = moves.get(id);
       const due = () => {
         wakes.delete(id);
         queued(id, () => wake(id, record, step));
@@ -581,13 +587,21 @@ export default {
     // The wake: the engine is asked again, and one it could not judge or deliver is tried again,
     // since nobody else would start this session's next turn.
     const wake = async (id, record, step) => {
-      if (steps.get(id) !== step) return;
+      if (moves.get(id) !== step) return;
       let done = false;
       try {
         done = await hold(id, record, step, true);
       } finally {
-        if (!done && steps.get(id) === step) wakeIn(id, record, WAKE_RETRY_MS);
+        if (!done && moves.get(id) === step) wakeIn(id, record, WAKE_RETRY_MS);
       }
+    };
+    // A turn cut short has no end the engine judges, so a wait that stands gets one new wake of its
+    // length: a model that is down is tried once per wait.
+    const waitAfterCut = (id, step) => {
+      const record = sessions.get(id);
+      if (!record || !waitMs.has(id) || moves.get(id) !== step) return;
+      wakeIn(id, record, waitMs.get(id));
+      note({ kind: "hold", session: id, outcome: "renewed" });
     };
     // Waits for the launches and the ends of a session's roles that have not reached the engine
     // yet, a role whose session is still being read included.
@@ -597,7 +611,7 @@ export default {
     };
 
     // A top-level session's end: the engine judges it, and a block reopens the turn. At a wake no
-    // turn ended (\`quiet\`), and a model step since \`step\` was read makes the answer late.
+    // turn ended (\`quiet\`), and a move since \`step\` was read makes the answer late.
     // True once an answer was carried out: a wake with none is tried again.
     const hold = async (id, record, step, quiet = false) => {
       const turn = record.turn;
@@ -622,10 +636,12 @@ export default {
         ...(await tokens.then((n) => (n === undefined ? {} : { session_tokens: n }))),
       });
       if (!answer) return false;
-      const late = steps.get(id) !== step;
+      const late = moves.get(id) !== step;
       if (answer.decision !== "block") {
         const seconds = answer.wakeAfterSeconds;
         const waits = typeof seconds === "number" && seconds > 0;
+        if (waits) waitMs.set(id, seconds * 1000);
+        else waitMs.delete(id);
         if (waits && !late) wakeIn(id, record, seconds * 1000);
         note({ kind: "hold", session: id, outcome: waits ? "waiting" : "released" });
         return true;
@@ -634,6 +650,8 @@ export default {
         note({ kind: "failed", session: id, outcome: "stop", error: "block with no reason" });
         return false;
       }
+      // A block at a turn's end is the engine's new word; at a wake, what was awaited is still missing.
+      if (!quiet) waitMs.delete(id);
       // A prompt that arrived while the engine judged is a new turn: the late reason is dropped.
       if (record.turn !== turn || (quiet && late)) {
         note({ kind: "hold", session: id, outcome: "late" });
@@ -684,7 +702,8 @@ export default {
       if (record && record.kind === "role") await file(id, record, true);
     };
     // A busy period the plugin saw start and that had no model step (a manual compaction) is no
-    // turn's end: nothing is judged. One whose start it did not see is judged.
+    // turn's end: nothing is judged. One whose start it did not see is judged. A period cut short
+    // is read by its compaction event instead, since a turn can be cut before its first step too.
     const ended = async (id, period, step) => {
       const record = await known(id);
       if (record.kind === "role") return file(id, record);
@@ -721,17 +740,34 @@ export default {
               else tails.delete(id);
               sessions.delete(id);
               periods.delete(id);
+              waitMs.delete(id);
               moved(id);
             }
             if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               const record = sessions.get(id);
               if (record && record.forms) for (const pending of record.forms) pending.over = true;
               // A period another replaced goes on in the next one: the role has not ended.
-              if (event.data.reason !== "superseded") queued(id, () => cutOff(id));
+              if (event.data.reason !== "superseded") {
+                const period = periods.get(id);
+                queued(id, () => cutOff(id));
+                // A compaction the person asked for is no turn: the wait stays as it is. A turn cut
+                // short counts from now, so a wake being judged reopens nothing; what becomes of the
+                // wait goes in the queue, after an answer that may still set it.
+                if (!period || period.stepped || !period.compacts) {
+                  moved(id);
+                  const step = moves.get(id);
+                  const byPerson = event.data.reason === "user";
+                  queued(id, () => (byPerson ? waitMs.delete(id) : waitAfterCut(id, step)));
+                }
+              }
             }
             if (event.type === "session.execution.started") {
-              periods.set(id, { stepped: false });
+              periods.set(id, { stepped: false, compacts: false });
               queued(id, () => launched(id));
+            }
+            if (event.type === "session.compaction.started" && event.data.reason === "manual") {
+              const open = periods.get(id);
+              if (open) open.compacts = true;
             }
             if (event.type === "session.step.started") {
               const open = periods.get(id);
@@ -746,7 +782,7 @@ export default {
             periods.delete(id);
             if (event.type !== "session.execution.succeeded") continue;
             // One session's ends in order, apart from the loop; a call that fails holds nothing.
-            const step = steps.get(id);
+            const step = moves.get(id);
             queued(id, () => ended(id, period, step));
           }
         } catch {

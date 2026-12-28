@@ -1321,6 +1321,7 @@ test("SP6-T4 AC-4: the OpenCode plugin text is a V2 definition, runs crew hook w
     "session.deleted",
     "session.execution.started",
     "session.step.started",
+    "session.compaction.started",
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
@@ -2180,6 +2181,7 @@ test("2026-12-17-004 AC-4: the OpenCode 2 plugin subscribes again after the stre
       "session.deleted",
       "session.execution.started",
       "session.step.started",
+      "session.compaction.started",
       "session.execution.succeeded",
       "session.execution.failed",
       "session.execution.interrupted",
@@ -2481,9 +2483,9 @@ const traced = (path: string): Obj[] =>
         .filter(Boolean)
         .map((line) => JSON.parse(line) as Obj)
     : [];
-const ocEnded = (sessionID: string, how = "succeeded") => ({
+const ocEnded = (sessionID: string, how = "succeeded", reason?: string) => ({
   type: `session.execution.${how}`,
-  data: { sessionID },
+  data: { sessionID, ...(reason ? { reason } : {}) },
 });
 const fastPause = () => tick(1);
 const ocSetup = async (
@@ -3044,7 +3046,7 @@ test("2026-12-17-003 AC-39: a block that arrives after a new prompt is dropped, 
   cleanup();
 });
 
-test("2026-12-17-003 AC-42: the plugin subscribes to five session events alone, runs no session-start from a creation, files a role's end as before, and forgets a deleted session", async () => {
+test("2026-12-17-003 AC-42: the plugin subscribes to its listed session events alone, runs no session-start from a creation, files a role's end as before, and forgets a deleted session", async () => {
   const c = oc("/work", {
     top: { info: TOP("/work"), messages: said("x") },
     kid: { messages: said("the ruling") },
@@ -3056,6 +3058,7 @@ test("2026-12-17-003 AC-42: the plugin subscribes to five session events alone, 
     "session.deleted",
     "session.execution.started",
     "session.step.started",
+    "session.compaction.started",
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
@@ -4430,6 +4433,10 @@ const handTimers = () => {
   };
 };
 const stepStarted = (sessionID: string) => ({ type: "session.step.started", data: { sessionID } });
+const compacting = (sessionID: string, reason: "auto" | "manual" = "manual") => ({
+  type: "session.compaction.started",
+  data: { sessionID, reason },
+});
 /** A top-level session whose first turn has ended, with the engine's Stop answers in order and the wakes by hand. */
 const waitingTop = async (stop: unknown[], gate?: Record<string, Promise<void>>) => {
   const c = oc("/work", { top: { info: TOP("/work"), messages: said("waiting") } });
@@ -4450,15 +4457,18 @@ const WAIT = { wakeAfterSeconds: 1800 };
 
 const WAKE_MS = 1_800_000;
 const RETRY_MS = 60_000;
-/** What the contract asks of a session after a step: the wakes due, how many were ever set (so none is put off), the Stops asked and the messages sent to reopen the turn. */
-type WaitModel = { due: number[]; set: number; stops: number; woken: number };
-/** One session played step by step against the contract's model; the first difference, or null. */
-const playWaits = async (seed: number): Promise<string | null> => {
+/** The length of the wait a Stop's answer leaves, in milliseconds; 0 for none. */
+const waitOf = (answer: unknown) =>
+  ((answer as { wakeAfterSeconds?: number }).wakeAfterSeconds ?? 0) * 1000;
+/** What the contracts ask of a session after a step: the wakes due, how many were ever set (so none is put off), the Stops asked, the messages sent to reopen the turn, and the length of the wait that still stands (0 for none). */
+type WaitModel = { due: number[]; set: number; stops: number; woken: number; wait: number };
+/** One session played step by step against the contracts' model, with turns that are cut short when `cuts`; the first difference, or null. */
+const playWaits = async (seed: number, cuts = false): Promise<string | null> => {
   const next = seeded(seed);
   const stop: unknown[] = [WAIT];
   const gate: Record<string, Promise<void>> = {};
   const w = await waitingTop(stop, gate);
-  const m: WaitModel = { due: [WAKE_MS], set: 1, stops: 1, woken: 0 };
+  const m: WaitModel = { due: [WAKE_MS], set: 1, stops: 1, woken: 0, wait: WAKE_MS };
   const log: string[] = [];
   const now = () =>
     JSON.stringify([
@@ -4481,6 +4491,23 @@ const playWaits = async (seed: number): Promise<string | null> => {
     m.stops += 1;
     m.set += due.length;
     m.due = due;
+    m.wait = waitOf(answer);
+  };
+  /** The turn is cut short, and not by the person: a wait that stands has one new wake of its length. */
+  const cut = (how: string, reason?: string) => {
+    w.c.push(ocEnded("top", how, reason));
+    m.due = m.wait ? [m.wait] : [];
+    m.set += m.due.length;
+  };
+  /** The person stops the turn: the wait is over. */
+  const stopped = () => {
+    w.c.push(ocEnded("top", "interrupted", "user"));
+    m.due = [];
+    m.wait = 0;
+  };
+  const beginCut = () => {
+    begin();
+    m.due = [];
   };
   const fire = (answer: unknown, due: number[]) => {
     stop[0] = answer;
@@ -4488,30 +4515,113 @@ const playWaits = async (seed: number): Promise<string | null> => {
     m.stops += 1;
     m.set += due.length;
     m.due = due;
+    if (answer === WAIT || !Object.keys(answer as object).length) m.wait = waitOf(answer);
   };
-  /** A turn that begins while the engine judges what `ask` asked it: the answer is another turn's. */
-  const overtaken = async (ask: () => void) => {
+  /** The engine's answer to what `ask` asks it is held while `during` happens; what differed before that, or null. */
+  const whileJudged = async (ask: () => void, during: () => void) => {
     let open: () => void = () => {};
     gate.stop = new Promise<void>((r) => (open = r));
     ask();
     const asked = await differs();
-    begin();
+    during();
     await tick(3);
     delete gate.stop;
     open();
-    const wrong = asked ?? (await differs());
+    return asked;
+  };
+  /** A turn that begins while the engine judges what `ask` asked it: the answer is another turn's. */
+  const overtaken = async (ask: () => void) => {
+    const wrong = (await whileJudged(ask, begin)) ?? (await differs());
     end(WAIT, [WAKE_MS]);
     return wrong;
   };
+  /** A turn that waits, and the next one cut while the engine still judges the first. */
+  const cutWhileJudged = (ended: unknown, then = () => {}) =>
+    whileJudged(
+      () => {
+        begin();
+        end(WAIT, []);
+      },
+      () => {
+        begin();
+        w.c.push(ended);
+        then();
+      },
+    );
+  /** A turn cut before its first step while the engine judges a wake: the answer reopens nothing, and the cut says what follows. */
+  const cutAtWake = (answer: unknown, cutting: () => void) =>
+    whileJudged(
+      () => fire(answer, []),
+      () => {
+        w.c.push(ocEnded("top", "started"));
+        cutting();
+      },
+    );
+  /** A compaction the person asked for: however it ends, the wait stays as it is. */
+  const compaction = (how?: string, reason?: string) =>
+    w.c.push(ocEnded("top", "started"), compacting("top"), ocEnded("top", how, reason));
   const steps: Record<string, () => unknown> = {
-    compaction: () => w.c.push(ocEnded("top", "started"), ocEnded("top")),
-    "failed compaction": () => w.c.push(ocEnded("top", "started"), ocEnded("top", "failed")),
-    "stopped compaction": () => w.c.push(ocEnded("top", "started"), ocEnded("top", "interrupted")),
+    compaction: () => compaction(),
+    "failed compaction": () => compaction("failed"),
+    "stopped compaction": () => compaction("interrupted", "user"),
     "turn that waits": () => (begin(), end(WAIT, [WAKE_MS])),
     "turn let end": () => (begin(), end({}, [])),
     "turn with no time": () => (begin(), end({ wakeAfterSeconds: 0 }, [])),
     "turn overtaken": () => (begin(), overtaken(() => end(WAIT, []))),
   };
+  if (cuts)
+    Object.assign(steps, {
+      "turn that waits less": () => (begin(), end({ wakeAfterSeconds: 600 }, [600_000])),
+      "turn that fails": () => (beginCut(), cut("failed")),
+      "turn cut for inactivity": () => (beginCut(), cut("interrupted", "inactivity")),
+      "turn the person stops": () => (beginCut(), stopped()),
+      "turn replaced, then failed": () => {
+        beginCut();
+        w.c.push(ocEnded("top", "interrupted", "superseded"));
+        begin();
+        cut("failed");
+      },
+      "turn held": () => {
+        begin();
+        end(OC_BLOCK, []);
+        m.woken += 1;
+      },
+      "turn cut by a shutdown": () => (beginCut(), cut("interrupted", "shutdown")),
+      "turn that fails before a step": () => (w.c.push(ocEnded("top", "started")), cut("failed")),
+      "turn that fails in its own compaction": () => (
+        w.c.push(ocEnded("top", "started"), compacting("top", "auto")), cut("failed")
+      ),
+      "turn the person stops before a step": () => (w.c.push(ocEnded("top", "started")), stopped()),
+      "turn that fails after a compaction": () => (
+        w.c.push(ocEnded("top", "started"), compacting("top"), stepStarted("top")), cut("failed")
+      ),
+      "turn that fails during a judgement": async () => {
+        const wrong = await cutWhileJudged(ocEnded("top", "failed"));
+        m.due = [WAKE_MS];
+        m.set += 1;
+        return wrong;
+      },
+      "turn the person stops during a judgement": async () => {
+        const wrong = await cutWhileJudged(ocEnded("top", "interrupted", "user"));
+        m.wait = 0;
+        return wrong;
+      },
+      // The stream ends in the turn: the plugin did not see this period start on the new one.
+      "turn that fails after a resubscription": async () => {
+        beginCut();
+        await untilTrue(() => w.timers.due().length === 0);
+        const streams = w.c.subscribed.length;
+        w.c.endStream();
+        await untilTrue(() => w.c.subscribed.length > streams);
+        cut("failed");
+      },
+      // Another turn starts before that failure is read: the wake is that turn's to leave.
+      "failure overtaken": async () => {
+        const wrong = (await cutWhileJudged(ocEnded("top", "failed"), begin)) ?? (await differs());
+        cut("failed");
+        return wrong;
+      },
+    });
   const wakes: Record<string, () => unknown> = {
     "wake that waits": () => fire(WAIT, [WAKE_MS]),
     "wake unjudged": () => fire("no JSON", [RETRY_MS]),
@@ -4531,6 +4641,17 @@ const playWaits = async (seed: number): Promise<string | null> => {
     },
     "wake overtaken": () => overtaken(() => fire(OC_BLOCK, [])),
   };
+  if (cuts)
+    for (const [answered, answer] of [
+      ["held", OC_BLOCK],
+      ["that waits", WAIT],
+      ["unjudged", "no JSON"],
+      ["let end", {}],
+    ] as const)
+      Object.assign(wakes, {
+        [`wake ${answered}, the person stopping`]: () => cutAtWake(answer, stopped),
+        [`wake ${answered}, the turn failing`]: () => cutAtWake(answer, () => cut("failed")),
+      });
   try {
     for (let k = 0; k < 10; k++) {
       const all = Object.entries(m.due.length ? { ...steps, ...wakes } : steps);
@@ -4559,6 +4680,59 @@ test("2026-12-24-001 AC-1: over many orders of turns, compactions and wakes, a s
     expect(wrong, `seed ${seed}`).toBeNull();
   }
 }, 120_000);
+
+test("2026-12-25-001 AC-1: over many orders of turns that end, fail or are stopped, a wait whose turn fails has one new wake of its length, and one the person stopped or the engine let end has none", async () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    let wrong: string | null;
+    try {
+      wrong = await playWaits(seed, true);
+    } catch (error) {
+      wrong = `the first wait: ${String(error)}`;
+    }
+    if (wrong) console.log(`\n2026-12-25-001 AC-1 counterexample: seed ${seed}: ${wrong}`);
+    expect(wrong, `seed ${seed}`).toBeNull();
+  }
+}, 120_000);
+
+test("2026-12-25-001 AC-1: the trace says when a turn cut short renewed the wait", async () => {
+  const w = await waitingTop([WAIT]);
+  await untilTrue(() => w.timers.due().length === 1);
+  w.c.push(ocEnded("top", "started"), stepStarted("top"), ocEnded("top", "failed"));
+  await untilTrue(() => w.timers.all.length === 2);
+  expect(w.outcomes()).toEqual(["waiting", "renewed"]);
+  w.cleanup();
+});
+
+test("2026-12-25-001 AC-1: a session that never waited, one deleted and the plugin's end get no wake from a turn that fails", async () => {
+  const fails = (w: Awaited<ReturnType<typeof waitingTop>>) =>
+    w.c.push(ocEnded("top", "started"), stepStarted("top"), ocEnded("top", "failed"));
+  const never = await waitingTop([{}]);
+  fails(never);
+  await tick();
+  expect(never.timers.all).toEqual([]);
+  never.cleanup();
+  const deleted = await waitingTop([WAIT]);
+  await untilTrue(() => deleted.timers.due().length === 1);
+  fails(deleted);
+  deleted.c.push({ ...ocEnded("top"), type: "session.deleted" });
+  await tick();
+  expect(deleted.timers.due()).toEqual([]);
+  deleted.cleanup();
+  // The failure is read and waits behind a judgement when the plugin ends.
+  const gate: Record<string, Promise<void>> = {};
+  const w = await waitingTop([WAIT, WAIT], gate);
+  await untilTrue(() => w.timers.due().length === 1);
+  let open: () => void = () => {};
+  gate.stop = new Promise<void>((r) => (open = r));
+  w.c.push(ocEnded("top", "started"), stepStarted("top"), ocEnded("top"));
+  await untilTrue(() => w.stops().length === 2);
+  fails(w);
+  await tick();
+  w.cleanup();
+  open();
+  await tick();
+  expect(w.timers.due()).toEqual([]);
+});
 
 test("2026-12-24-001 AC-3: at the wake time of a quiet end the plugin asks the engine again with quiet_over, and the block reopens the turn", async () => {
   const w = await waitingTop([WAIT, OC_BLOCK, {}]);
